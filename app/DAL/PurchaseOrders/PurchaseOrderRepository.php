@@ -24,7 +24,7 @@ interface PurchaseOrderRepository
     /**
      * @return Collection<int, PurchaseOrderItem>
      */
-    public function itemsForPurchaseOrderId(int $purchaseOrderId): Collection;
+    public function itemsForPurchaseOrderId(int $purchaseOrderId, bool $lockForUpdate = false): Collection;
 
     public function saveItem(PurchaseOrderItem $item): PurchaseOrderItem;
 
@@ -47,7 +47,7 @@ interface PurchaseOrderRepository
      */
     public function listForProductFilter(): Collection;
 
-    public function findByUuidOrFail(string $uuid): PurchaseOrder;
+    public function findByUuidOrFail(string $uuid, bool $lockForUpdate = false): PurchaseOrder;
 
     /**
      * @param  array<int, string>  $uuids

@@ -93,9 +93,15 @@ function churnTitle(person: CustomerRetentionPerson): string {
 </script>
 
 <template>
-    <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-        <table class="min-w-full text-left text-sm">
-            <thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+    <div
+        class="max-h-[70vh] overflow-auto rounded-lg border border-slate-200 bg-white"
+        data-testid="customer-retention-people-table-scroll"
+    >
+        <table class="min-w-full text-left text-sm" data-testid="customer-retention-people-table">
+            <thead
+                class="sticky top-0 z-20 bg-slate-50 text-xs uppercase tracking-wide text-slate-500 shadow-sm"
+                data-testid="customer-retention-people-table-header"
+            >
                 <tr>
                     <th class="px-3 py-2">
                         <button

@@ -65,7 +65,9 @@ final class PlamodPreorderMissingImageEnrichService
                     continue;
                 }
 
-                $imageUrl = trim((string) ($fields['image_url'] ?? ''));
+                $imageUrl = \App\Support\Plamod\PlamodProductImageUrl::toFullSize(
+                    trim((string) ($fields['image_url'] ?? '')),
+                ) ?? '';
                 $offers = is_array($fields['preorder_offers'] ?? null) ? $fields['preorder_offers'] : [];
                 if ($offers !== []) {
                     $this->offerUpserts->replaceForSku($sku, $offers);

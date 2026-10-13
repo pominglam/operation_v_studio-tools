@@ -95,6 +95,40 @@ export function parseRouteQuerySublines(query: LocationQuery): string[] {
     ];
 }
 
+export function parseRouteQuerySearchTerms(query: LocationQuery): string[] {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const term of [
+        ...parseRouteQueryStringArray(query, 'search_terms'),
+        ...parseRouteQueryStringArray(query, 'search_terms[]'),
+    ]) {
+        if (seen.has(term)) {
+            continue;
+        }
+        seen.add(term);
+        out.push(term);
+    }
+
+    return out;
+}
+
+export function buildProductsBulkSkuUrl(skus: string[]): string {
+    const params = new URLSearchParams();
+    params.set('filters_from', PRODUCTS_FILTERS_FROM_URL);
+    params.set('archived', 'all');
+    const seen = new Set<string>();
+    for (const sku of skus) {
+        const trimmed = sku.trim();
+        if (trimmed === '' || seen.has(trimmed) || seen.size >= 60) {
+            continue;
+        }
+        seen.add(trimmed);
+        params.append('search_terms[]', trimmed);
+    }
+
+    return `/products?${params.toString()}#products`;
+}
+
 function parseRouteQueryFlag(query: LocationQuery, key: string): boolean {
     const raw = query[key];
     if (raw === undefined) {

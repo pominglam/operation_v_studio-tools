@@ -23,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $qty_shipped
  * @property int|null $qty_received
  * @property int $qty_damaged
+ * @property int $qty_applied_to_inventory
  */
 final class PurchaseOrderItem extends Model
 {
@@ -41,6 +42,7 @@ final class PurchaseOrderItem extends Model
         'qty_shipped',
         'qty_received',
         'qty_damaged',
+        'qty_applied_to_inventory',
     ];
 
     /** @var array<string, string> */
@@ -52,6 +54,7 @@ final class PurchaseOrderItem extends Model
         'qty_shipped' => 'integer',
         'qty_received' => 'integer',
         'qty_damaged' => 'integer',
+        'qty_applied_to_inventory' => 'integer',
     ];
 
     /** @return BelongsTo<PurchaseOrder, self> */

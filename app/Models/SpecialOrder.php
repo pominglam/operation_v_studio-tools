@@ -13,6 +13,7 @@ use Illuminate\Support\Str;
  * @property string $customer_contact_media
  * @property string $customer_contact_value
  * @property string $product_name
+ * @property int $quantity
  * @property string|null $vendor
  * @property string|null $customer_visual_path
  * @property string|null $customer_visual_mime
@@ -97,6 +98,7 @@ final class SpecialOrder extends Model
         'customer_contact_media',
         'customer_contact_value',
         'product_name',
+        'quantity',
         'vendor',
         'customer_visual_path',
         'customer_visual_mime',
@@ -181,6 +183,7 @@ final class SpecialOrder extends Model
         'product_fx_rate_to_cad' => 'decimal:6',
         'shipping_fx_rate_to_cad' => 'decimal:6',
         'fx_rate_date' => 'date',
+        'quantity' => 'integer',
         'receive_delay_amount' => 'integer',
         'receive_delay_days' => 'integer',
         'actual_product_cost_amount' => 'decimal:2',

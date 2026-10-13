@@ -25,6 +25,7 @@ final class UpdateSpecialOrderRequest extends FormRequest
             'customer_contact_media' => ['sometimes', 'string', Rule::in(SpecialOrderContactMedia::ALL)],
             'customer_contact_value' => ['sometimes', 'string', 'max:255'],
             'product_name' => ['sometimes', 'string', 'max:255'],
+            'quantity' => ['sometimes', 'integer', 'min:1', 'max:999'],
             'vendor' => ['sometimes', 'nullable', 'string', 'max:255'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:5000'],
             'product_cost_amount' => ['sometimes', 'nullable', 'numeric', 'min:0'],

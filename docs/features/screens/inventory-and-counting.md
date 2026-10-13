@@ -1,10 +1,11 @@
 # Inventory check & counting
 
-This area spans **three user experiences**:
+This area spans **four user experiences**:
 
 1. **Admin — CSV-backed inventory checks** (`/inventory-check`, `/inventory-check/:id`)
 2. **Admin — unified apply API** reused by employee sessions ( **`POST .../inventory-check/{uuid}/apply`** )
 3. **Employee — barcode scan counting** (`/employee/inventory-count`)
+4. **Admin — Sites** (`/inventory-sites`, `/inventory-sites/:id`) — qty at cafe/event sites plus drop-off/return history; Available unchanged
 
 ---
 
@@ -18,6 +19,7 @@ This area spans **three user experiences**:
 - Optional **Session note** text field (stored on **`inventory_check.notes`**, max 2000 chars).
 - **`Import CSV`** posts **`multipart`** to **`POST /api/v1/products/import-inventory-check`** (fields: **`file`**, optional **`notes`**).
 - Outcome banner shows **`inventory_check`** uuid, **`rows_parsed`**, **`matched`**, **`applied`**, **`unmatched`**, **`ambiguous`**, plus **`not_applied`** metrics and downloadable row buckets with reasons.
+- Long Needs attention, Unmatched, and Ambiguous result buckets scroll independently with their column headers pinned.
 - Direct link hops to **`/inventory-check/{uuid}`** detail.
 
 ### History table
@@ -25,6 +27,8 @@ This area spans **three user experiences**:
 Loads **`GET /api/v1/inventory-check`** (paginates `per_page=50` in UI defaults).
 
 Shows counts per session (items/matched/unmatched/etc.) plus metadata timestamps and an editable **Note** column (**`PATCH /api/v1/inventory-check/{uuid}`** `{ notes }`).
+
+The history grid uses a capped-height scroll pane with a sticky column header.
 
 ### Delete session
 
@@ -46,20 +50,21 @@ Shows counts per session (items/matched/unmatched/etc.) plus metadata timestamps
 
 ### Line review grid
 
-Shows columns for handle/vendor/sku/type/names/qty snapshots/differences/notes + status chips (**matched / unmatched / ambiguous**) + **`applied`** flags.
+Shows columns for handle/vendor/sku/type/names, then **Selling price**, **Qty in store**, **Available amount**, **Difference**, then notes. **Available amount** sits immediately after the counted **Qty in store**. Status chips (**matched / unmatched / ambiguous**) and **`applied`** flags stay on the session.
+The line grid scrolls within a capped-height pane and keeps its column header visible.
 
 Interactions:
 
-| Action                                     | Endpoint                                                                                                                                                                                                                                                                     |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Edit qty + product name drafts per row     | **`PATCH /api/v1/inventory-check/{uuid}/items/{lineId}`** `{ quantity, product_name }`                                                                                                                                                                                       |
+| Action                                     | Endpoint                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Edit qty + product name drafts per row     | **`PATCH /api/v1/inventory-check/{uuid}/items/{lineId}`** `{ quantity, product_name }`                                                                                                                                                                                                          |
 | Resolve red “No active product found” rows | In-page **`InventoryCheckResolveProductDialog`** (**Resolve**, red) searches **`GET /api/v1/products`**, assigns with **`POST /api/v1/inventory-check/{uuid}/items/{lineId}/assign-product`** `{ product_id }`, or creates through **`POST /api/v1/products`** before assigning the new product |
-| Reassign matched / ambiguous rows | Same dialog opened via **Reassign** (neutral) on any row while session **`workflow_state`** is not **`applied`**; backend assign endpoint replaces the linked product and refreshes row snapshots |
-| **Apply session** modal confirm            | **`POST /api/v1/inventory-check/{uuid}/apply`** `{ apply_quantity, apply_name, apply_quantity_mode ('overwrite'\|'increment') }` delegated to **`EmployeeInventoryCountService::applySessionQuantities`** (shared service path for consolidated apply behavior)              |
+| Reassign matched / ambiguous rows          | Same dialog opened via **Reassign** (neutral) on any row while session **`workflow_state`** is not **`applied`**; backend assign endpoint replaces the linked product and refreshes row snapshots                                                                                               |
+| **Apply session** dialog                   | **`POST /api/v1/inventory-check/{uuid}/apply`** `{ apply_quantity, apply_name, apply_quantity_mode ('overwrite'\|'increment'), pull_shopify (default true), push_shopify (default true), progress_token? }` via **`InventoryCheckApplyService`**: optional Shopify pull → **`EmployeeInventoryCountService::applySessionQuantities`** → optional Shopify push (same pull/push stack as Sites). Progress after 5s: **`GET /api/v1/inventory-check/{uuid}/sync-progress/{token}`**. |
 
-**Apply** confirms once via **`window.confirm`** before POST.
+**Apply quantities** opens a dialog (Shopify pull + push checkboxes default **on**). Toolbar: **Apply quantity** default on, **Apply name** default off, overwrite vs increment.
 
-Filters / search purely client-side: **applied / unmatched / ambiguous** subsets + textual search haystack assembled from row fields. The resolve dialog stays on `/inventory-check/:id`; successful assign/create refreshes the session data without clearing the page-level search/filter state.
+Filters / search purely client-side: **applied / unmatched / ambiguous** subsets + textual search haystack assembled from row fields. Column headers (except **Actions**) sort the filtered rows in the browser. Text columns start A→Z; **Selling price**, **Qty in store**, **Available amount**, and **Difference** start high→low. Click again to reverse. Empty values stay at the bottom. The resolve dialog stays on `/inventory-check/:id`; successful assign/create refreshes the session data without clearing the page-level search/filter state.
 
 ### Export matched product IDs
 
@@ -87,6 +92,7 @@ Barcode textbox (auto-refocus post-scan) submits **`POST .../sessions/{uuid}/sca
 **Visual affordances:**
 
 - If latest scan resolves to **`unmatched`** with message containing **`No active product found`** → **full viewport + nav red styling** warns operator (`employeeInventoryScanNotFoundBg`).
+- The **Scanned items** table keeps its column header below the sticky application navigation while the page scrolls through a long session.
 
 ### Quantity / label edits inline
 
@@ -103,6 +109,32 @@ Ends current ephemeral session (**`window.confirm`**) → creates fresh session 
 
 ---
 
+## 4) Sites (`/inventory-sites`)
+
+**Pages:** `InventorySitesPage.vue`, `InventorySiteDetailPage.vue`  
+**Spec:** **`docs/requirements/inventory-placements.md`**  
+**UI label:** Sites (nav: Catalog → Sites). API paths `/api/v1/inventory-sites`. Internal tables still `inventory_placements*` plus `inventory_sites`. Old `/inventory-placements` SPA routes redirect to `/inventory-sites`.
+
+### Create / list
+
+- Form: **Name**, optional **Note** → **`POST /api/v1/inventory-sites`**. Creates the site and an open drop-off bucket.
+- History: **`GET /api/v1/inventory-sites`** (product/unit counts still at the site). Sticky header scroll pane.
+- Delete (**`ConfirmDialog`**) → **`DELETE /api/v1/inventory-sites/{uuid}`** reverses remaining hold deltas then removes the site.
+
+### Detail — qty at site, drop-off / return
+
+- Load **`GET /api/v1/inventory-sites/{uuid}`** (current product qty + applications).
+- Header **Name / Note** → **`PATCH /api/v1/inventory-sites/{uuid}`**. Units-at-site counts stay read-only.
+- Products table: SKU, product, **Qty**. **View these products** opens `/products` in a **new tab** with bulk `search_terms[]` (`filters_from=url`).
+- Pick an inventory-check session + mode **drop_off** | **return** → **`POST .../apply-scan`** `{ inventory_check_id, mode, sync_shopify, progress_token? }`.
+  - Drop-off increases qty at the site and **increases** `hold_qty`; Available unchanged.
+  - Return reduces qty at the site and **decreases** hold.
+  - Same inventory-check UUID can be applied only once (any site).
+- **Sync Shopify** (default on): pull first (hold before this scan), apply, then **batch-push** sellable via `inventorySetQuantities`. Standalone **Sync Shopify now** → **`POST .../sync-shopify`**. Progress after 5s via **`GET .../sync-progress/{token}`**.
+- Do **not** use inventory-check **Apply quantities** for site drop-offs.
+
+---
+
 ## Closing notes — apply semantics divergence
 
 Imported historical CSV (“admin inventory check”) may auto-apply some fields during **`import-inventory-check`** whereas review screen offers **explicit apply** bridging into session apply service—when changing code, reconcile:
@@ -110,3 +142,4 @@ Imported historical CSV (“admin inventory check”) may auto-apply some fields
 - **`docs/requirements/inventory-check.md`** (CSV import baseline)
 - Service implementations under **`EmployeeInventoryCountService`** (merged apply pathways)
 - API tests **`InventoryCheck*`** + employee session specs
+- Sites: **`docs/requirements/inventory-placements.md`** + **`product-hold-qty.md`**

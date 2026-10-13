@@ -11,7 +11,8 @@ Reserve units on the side for big events / exclusives while keeping one ERP view
 | Field | Meaning |
 | --- | --- |
 | **`available`** | Total qty we have (Shopify-sellable + held). Unchanged semantics for receiving, inventory checks, PO apply, etc. |
-| **`hold`** | Qty withheld from online sale (`products.hold_qty`, editable in grid). |
+| **`hold`** | Total withheld from online sale (`products.hold_qty` = additional + qty at sites). |
+| **`additional_hold`** | Extra withhold not at a site (`products.additional_hold_qty`; the products-grid input). |
 | **`maintain`** | Unchanged — reorder target only; operator handles mentally alongside `available`. |
 
 **Shopify push qty:** `max(0, available - hold)`
@@ -26,7 +27,7 @@ Reserve units on the side for big events / exclusives while keeping one ERP view
 
 ## UI (when built)
 
-- Products grid: editable **Hold** column (inline, same pattern as Available / Maintain).
+- Products grid: read-only **site hold** rows when qty is at a site; editable **additional hold** input; **Total** when sites are involved.
 - Push inventory preview: show **Available**, **Hold**, **Push qty** (`available - hold`) per row.
 - Optional later: filter “has hold > 0”, bulk clear hold after event — not required for v1 unless requested.
 

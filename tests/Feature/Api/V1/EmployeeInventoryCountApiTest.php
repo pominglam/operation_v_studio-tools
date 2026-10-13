@@ -64,7 +64,11 @@ it('supports employee scan sessions and admin apply flow', function (): void {
         'product_name' => 'Updated From Inventory Count',
     ])->assertOk();
 
-    $this->postJson("/api/v1/inventory-check/{$sessionId}/apply", [])->assertOk();
+    $this->postJson("/api/v1/inventory-check/{$sessionId}/apply", [
+        'apply_name' => true,
+        'pull_shopify' => false,
+        'push_shopify' => false,
+    ])->assertOk();
     expect((int) Product::query()->where('id', $p->id)->value('available_qty'))->toBe(5);
     expect((string) Product::query()->where('id', $p->id)->value('description'))->toBe('Updated From Inventory Count');
 });
@@ -96,6 +100,8 @@ it('supports increment mode when applying inventory check quantities', function 
         'apply_quantity' => true,
         'apply_name' => false,
         'apply_quantity_mode' => 'increment',
+        'pull_shopify' => false,
+        'push_shopify' => false,
     ])->assertOk();
 
     expect((int) Product::query()->where('id', $p->id)->value('available_qty'))->toBe(5);

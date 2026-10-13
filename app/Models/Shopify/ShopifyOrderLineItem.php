@@ -11,6 +11,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 final class ShopifyOrderLineItem extends Model
 {
+    /** @var array{key: string, value: string} */
+    public const array STORE_PREORDER_ATTRIBUTE = [
+        'key' => '(PO)',
+        'value' => 'Pre-order',
+    ];
+
     protected $guarded = [];
 
     /**
@@ -44,5 +50,17 @@ final class ShopifyOrderLineItem extends Model
     {
         return app(\App\Services\Shopify\Admin\Orders\ShopifyOrderDemandEligibility::class)
             ->scopeDemandEligibleLineItems($query);
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeStorePreorder(Builder $query): Builder
+    {
+        return $query->whereJsonContains(
+            'payload_json->customAttributes',
+            self::STORE_PREORDER_ATTRIBUTE,
+        );
     }
 }

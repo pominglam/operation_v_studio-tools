@@ -125,23 +125,27 @@ final class PurchaseOrderWorkflowPrepareInventoryService
         foreach ($items as $item) {
             $sku = trim((string) $item->sku);
             $qtyReceived = $item->qty_received;
-            if ($qtyReceived === null) {
-                $issues[] = [
-                    'sku' => $sku !== '' ? $sku : '(unknown)',
-                    'reason' => 'missing_qty_received',
-                ];
-            }
-            if ((int) ($item->qty_damaged ?? 0) > (int) ($qtyReceived ?? 0)) {
+            $qtyDamaged = (int) ($item->qty_damaged ?? 0);
+            $qtyApplied = (int) ($item->qty_applied_to_inventory ?? 0);
+            $sellableReceived = max(0, (int) ($qtyReceived ?? 0) - $qtyDamaged);
+
+            if ($qtyDamaged > (int) ($qtyReceived ?? 0)) {
                 $issues[] = [
                     'sku' => $sku !== '' ? $sku : '(unknown)',
                     'reason' => 'qty_damaged_exceeds_received',
+                ];
+            }
+            if ($qtyApplied > $sellableReceived) {
+                $issues[] = [
+                    'sku' => $sku !== '' ? $sku : '(unknown)',
+                    'reason' => 'qty_applied_exceeds_sellable_received',
                 ];
             }
         }
 
         if ($issues !== []) {
             throw new PurchaseOrderWorkflowPrepareInventoryException(
-                'Every PO line must have a received quantity before adding to available inventory.',
+                'One or more PO lines has invalid received, damaged, or applied quantities.',
                 $issues,
             );
         }

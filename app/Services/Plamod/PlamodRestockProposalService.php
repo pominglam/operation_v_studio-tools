@@ -22,6 +22,7 @@ final class PlamodRestockProposalService
         private readonly PlamodRestockPlannedMaintainService $plannedMaintain,
         private readonly PlamodRestockReorderOverrideService $reorderOverrides,
         private readonly PlamodPreorderOfferResolver $preorderOffers,
+        private readonly PlamodPreorderEffectiveWindow $preorderWindows,
     ) {}
 
     /**
@@ -77,6 +78,14 @@ final class PlamodRestockProposalService
         $newMissingPriceCount = 0;
 
         if ($section !== 'existing') {
+            $newCandidateSkus = [];
+            foreach ($instockBySku as $sku => $instock) {
+                if (! isset($existingSkus[$sku])) {
+                    $newCandidateSkus[] = (string) $sku;
+                }
+            }
+            $preorderWindowsBySku = $this->preorderWindows->bySkus($newCandidateSkus);
+
             foreach ($instockBySku as $sku => $instock) {
                 if (isset($existingSkus[$sku])) {
                     continue;
@@ -126,6 +135,7 @@ final class PlamodRestockProposalService
                     $shippingPercent,
                     $status,
                     $plannedMaintainBySku[$instock->sku] ?? null,
+                    $preorderWindowsBySku[(string) $sku] ?? null,
                 );
             }
 
@@ -310,6 +320,7 @@ final class PlamodRestockProposalService
     }
 
     /**
+     * @param  array{po_due_date: string|null, eta_date: string|null, price_preorder: string|null}|null  $preorderWindow
      * @return array<string, mixed>
      */
     private function mapNewRow(
@@ -318,6 +329,7 @@ final class PlamodRestockProposalService
         float $shippingPercent,
         string $status,
         ?int $plannedMaintainQty = null,
+        ?array $preorderWindow = null,
     ): array {
         $newCosts = PlamodRestockCostCalculator::newLandedBreakdown(
             $instock->price_stock !== null ? (string) $instock->price_stock : null,
@@ -346,6 +358,9 @@ final class PlamodRestockProposalService
             'price_missing' => $instock->price_stock === null,
             'image_url' => $instock->source_image_url,
             'plamod_pdp_url' => $instock->plamod_pdp_url,
+            'po_due_date' => $preorderWindow['po_due_date'] ?? null,
+            'eta_date' => $preorderWindow['eta_date'] ?? null,
+            'price_preorder' => $preorderWindow['price_preorder'] ?? null,
         ];
     }
 

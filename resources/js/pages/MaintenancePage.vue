@@ -1660,7 +1660,8 @@ watch(
                 <div class="flex-1">
                     <div class="text-sm font-medium text-slate-900">Shopify sync & demand</div>
                     <div class="mt-1 text-sm text-slate-600">
-                        Order webhooks + scheduled reconcile, demand rollups, and inventory pull.
+                        Order webhooks + scheduled reconcile, demand rollups, and inventory pull
+                        (daily 03:15 ET).
                         <RouterLink to="/shopify/webhooks" class="ml-1 underline"
                             >Webhook logs</RouterLink
                         >
@@ -2038,13 +2039,18 @@ watch(
                         Custom Asia order — customer message template
                     </div>
                     <div class="mt-1 text-sm text-slate-600">
-                        DM template for special orders. Placeholders:
-                        <span
-                            v-for="placeholder in SPECIAL_ORDER_CUSTOMER_MESSAGE_PLACEHOLDERS"
-                            :key="placeholder"
-                            class="ml-1 font-mono text-xs text-slate-700"
-                            >{{ placeholder }}</span
-                        >
+                        DM template for special orders. Available placeholders:
+                        <ul class="mt-1 space-y-0.5">
+                            <li
+                                v-for="placeholder in SPECIAL_ORDER_CUSTOMER_MESSAGE_PLACEHOLDERS"
+                                :key="placeholder.token"
+                            >
+                                <span class="font-mono text-xs text-slate-800">{{
+                                    placeholder.token
+                                }}</span>
+                                <span class="text-slate-500"> — {{ placeholder.label }}</span>
+                            </li>
+                        </ul>
                     </div>
                 </div>
 

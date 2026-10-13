@@ -15,12 +15,12 @@ Unified UI for Laravel **Bus batches** surfaced through:
 
 Primary human workflows:
 
-| Origin | Typical batch contents |
-| --- | --- |
-| **Products → Sync missing PDP info** (`Sync missing PDP info`) | `sync_missing_pdp_info` (**`SyncPlamodAssetsJob`** chain) |
-| **Bulk rename Plamod assets** before Shopify content CSV | Rename job batches + **`auto_export` hook** (below) |
-| **Inventory-check detail bulk rename export** path | Same auto-export interplay |
-| **Purchase order bulk recrawl/export launch** parity | Mirrors product flow when routed here with `batch_id` query |
+| Origin                                                         | Typical batch contents                                      |
+| -------------------------------------------------------------- | ----------------------------------------------------------- |
+| **Products → Sync missing PDP info** (`Sync missing PDP info`) | `sync_missing_pdp_info` (**`SyncPlamodAssetsJob`** chain)   |
+| **Bulk rename Plamod assets** before Shopify content CSV       | Rename job batches + **`auto_export` hook** (below)         |
+| **Inventory-check detail bulk rename export** path             | Same auto-export interplay                                  |
+| **Purchase order bulk recrawl/export launch** parity           | Mirrors product flow when routed here with `batch_id` query |
 
 ## Query string ergonomics
 
@@ -39,15 +39,16 @@ Item pane:
 - Each row exposes **SKU / uuid / vendor / statuses / attempts / timings**.
 - Rows with textual **`debug_log`** open modal dialog (**`DebugLogDialog`**) prettifying multi-line crawler traces gathered during PDP sync jobs (`hasDebugLog` guard).
 
-Polling timer toggles whenever **`selectedId`** active—pauses teardown on route unmount.
+Polling timer toggles whenever **`selectedId`** active—pauses teardown on route unmount. Each status poll also updates that batch’s fraction in **Recent batches** (`total − pending` / `total`), so the list matches the progress panel without clicking **Refresh list**.
 
 ## Operator actions
 
-| Button | Calls |
-| --- | --- |
-| **Refresh list** | `loadList` |
-| **Cancel batch** cooperative | `cancel` POST |
-| **Resume** (when enabled UX-side) | `resume` POST (surfaces **`resumeMessage` / `resumeError`**) |
+| Button                            | Calls                                                        |
+| --------------------------------- | ------------------------------------------------------------ |
+| **Refresh list**                  | `loadList`                                                   |
+| **Cancel batch** cooperative      | `cancel` POST                                                |
+| **Resume** (recrawl batches) | `resume` POST requeues unfinished recrawl items |
+| **Retry failed** (`po_workflow_push_inventory` with failed rows and nothing still running) | Same `resume` POST. Queues a new batch with only the failed products. Images over Shopify's 20MB limit are left out so the rest of that product can finish. |
 
 ## Deep links surfaced elsewhere
 

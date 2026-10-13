@@ -19,7 +19,10 @@ use App\Services\Products\ProductSellingPriceService;
 use App\Services\StorePreorders\Exceptions\StorePreorderOpenException;
 use App\Services\StorePreorders\Listing\StorePreorderListingPhotoStagingService;
 use App\Support\Pricing\OpvStandardCatalogPrice;
+use App\Support\Shopify\ShopifyPublicBodyHtmlSanitizer;
+use App\Support\StorePreorders\StorePreorderCloseMode;
 use App\Support\StorePreorders\StorePreorderClosingDate;
+use App\Support\StorePreorders\StorePreorderFutureEta;
 use App\Support\StorePreorders\StorePreorderStatus;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -37,6 +40,7 @@ final class StorePreorderManualOpenService
         private readonly ProductExternalAssetRepository $assets,
         private readonly StorePreorderListingPhotoStagingService $staging,
         private readonly StorePreorderOpenPublishService $publish,
+        private readonly ShopifyPublicBodyHtmlSanitizer $bodySanitizer,
     ) {}
 
     /**
@@ -93,7 +97,11 @@ final class StorePreorderManualOpenService
             return;
         }
 
-        $this->descriptions->setForProduct($product->uuid, 'other', $html);
+        $this->descriptions->setForProduct(
+            $product->uuid,
+            'other',
+            $this->bodySanitizer->sanitize($html),
+        );
     }
 
     /**
@@ -151,6 +159,7 @@ final class StorePreorderManualOpenService
             'product_id' => $product->id,
             'plamod_sku' => $input['sku'],
             'status' => StorePreorderStatus::OPEN,
+            'close_mode' => StorePreorderCloseMode::WINDOW,
             'deposit_percent' => $input['deposit_percent'],
             'cap_qty' => $input['cap_qty'],
             'selling_price_cad' => $input['selling_price'],
@@ -196,7 +205,7 @@ final class StorePreorderManualOpenService
             'deposit_percent' => $this->normalizeDeposit($input['deposit_percent']),
             'cap_qty' => $input['cap_qty'],
             'window_ends_on' => $this->normalizeDay($input['window_ends_on'], 'Closing date is invalid.'),
-            'eta_date' => $this->normalizeDay($input['eta_date'], 'ETA is invalid.'),
+            'eta_date' => $this->normalizeEtaDay($input['eta_date']),
             'photo_ids' => $input['photo_ids'],
         ];
     }
@@ -226,6 +235,13 @@ final class StorePreorderManualOpenService
         }
 
         return $day;
+    }
+
+    private function normalizeEtaDay(?string $value): ?Carbon
+    {
+        $day = $this->normalizeDay($value, 'ETA is invalid.');
+
+        return StorePreorderFutureEta::normalizeCarbon($day);
     }
 
     private function nullableTrim(?string $value): ?string

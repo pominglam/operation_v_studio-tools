@@ -80,27 +80,54 @@ final class ShopifyProductMirrorBySkuResolver
             ])
             ->get();
 
-        $mirrors = [];
+        $erpHandlesBySku = DB::table('products')
+            ->whereIn('sku', $skus)
+            ->pluck('handle', 'sku')
+            ->map(static fn (mixed $handle): string => is_string($handle) ? trim($handle) : '')
+            ->all();
+
+        /** @var array<string, list<object>> $candidatesBySku */
+        $candidatesBySku = [];
         foreach ($rows as $row) {
             $sku = is_string($row->sku ?? null) ? trim($row->sku) : '';
-            if ($sku === '' || isset($mirrors[$sku])) {
+            if ($sku === '') {
+                continue;
+            }
+            $candidatesBySku[$sku][] = $row;
+        }
+
+        $mirrors = [];
+        foreach ($candidatesBySku as $sku => $candidates) {
+            $erpHandle = $erpHandlesBySku[$sku] ?? '';
+            $chosen = null;
+            if ($erpHandle !== '') {
+                foreach ($candidates as $row) {
+                    $shopifyHandle = is_string($row->shopify_handle ?? null) ? trim($row->shopify_handle) : '';
+                    if ($shopifyHandle === $erpHandle) {
+                        $chosen = $row;
+                        break;
+                    }
+                }
+            }
+            $chosen ??= $candidates[0] ?? null;
+            if ($chosen === null) {
                 continue;
             }
 
-            $productGid = is_string($row->product_gid ?? null) ? trim($row->product_gid) : '';
-            $variantGid = is_string($row->variant_gid ?? null) ? trim($row->variant_gid) : '';
+            $productGid = is_string($chosen->product_gid ?? null) ? trim($chosen->product_gid) : '';
+            $variantGid = is_string($chosen->variant_gid ?? null) ? trim($chosen->variant_gid) : '';
             if ($productGid === '' || $variantGid === '') {
                 continue;
             }
 
-            $inventoryItemGid = is_string($row->inventory_item_gid ?? null) ? trim($row->inventory_item_gid) : '';
+            $inventoryItemGid = is_string($chosen->inventory_item_gid ?? null) ? trim($chosen->inventory_item_gid) : '';
 
             $mirrors[$sku] = [
                 'product_gid' => $productGid,
                 'variant_gid' => $variantGid,
                 'inventory_item_gid' => $inventoryItemGid !== '' ? $inventoryItemGid : null,
-                'shopify_handle' => is_string($row->shopify_handle ?? null) ? trim($row->shopify_handle) : null,
-                'shopify_status' => is_string($row->shopify_status ?? null) ? trim($row->shopify_status) : null,
+                'shopify_handle' => is_string($chosen->shopify_handle ?? null) ? trim($chosen->shopify_handle) : null,
+                'shopify_status' => is_string($chosen->shopify_status ?? null) ? trim($chosen->shopify_status) : null,
             ];
         }
 

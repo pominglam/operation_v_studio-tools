@@ -9,7 +9,7 @@ This folder is the **navigation hub** for **what each screen does**, how users m
 | **Product taxonomy research and verification** | [screens/products.md#canonical-taxonomy-review-productstaxonomy](screens/products.md#canonical-taxonomy-review-productstaxonomy) |
 | **Purchase orders** | [screens/purchase-orders.md](screens/purchase-orders.md) |
 | **Special orders (Asia request + quote)** | [screens/special-orders.md](screens/special-orders.md) |
-| **Admin inventory CSV + sessions + employee count** | [screens/inventory-and-counting.md](screens/inventory-and-counting.md) |
+| **Admin inventory CSV + sessions + employee count + sites** | [screens/inventory-and-counting.md](screens/inventory-and-counting.md) |
 | **Competitor pricing** | [screens/price-research.md](screens/price-research.md) |
 | **Shopify sales orders (list)** | [screens/shopify-orders.md](screens/shopify-orders.md) |
 | **Staff orders (POS / channels)** | [screens/staff-orders-report.md](screens/staff-orders-report.md) |
@@ -76,6 +76,8 @@ Shopify **Online Store theme** workflows (draft theme, static About page handoff
 | `/special-orders/new`, `/special-orders/:id` | `SpecialOrderDetailPage.vue` |
 | `/inventory-check` | `InventoryCheckPage.vue` |
 | `/inventory-check/:id` | `InventoryCheckDetailPage.vue` |
+| `/inventory-sites` | `InventorySitesPage.vue` |
+| `/inventory-sites/:id` | `InventorySiteDetailPage.vue` |
 | `/employee/inventory-count` | `EmployeeInventoryCountPage.vue` |
 | `/price-research` | `PriceResearchPage.vue` |
 | `/price-research/reports` | `PriceResearchReportsPage.vue` |

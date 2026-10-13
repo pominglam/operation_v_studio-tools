@@ -135,7 +135,7 @@ it('exports selected products as Shopify CSV without inventory columns', functio
     expect($header)->not->toContain('Variant Inventory Policy');
 
     expect($row[$idx['Variant SKU']] ?? null)->toBe('EXP-SEL-SHOPIFY-NO-INV-1');
-    expect($row[$idx['Body (HTML)']] ?? null)->toBe('<p>Selected body.</p><p>No extra break.</p>');
+    expect($row[$idx['Body (HTML)']] ?? null)->toBe('<p>Selected body.</p><br><p>No extra break.</p>');
     expect($row[$idx['Price']] ?? null)->toBe('15.00');
     expect($row[$idx['Published']] ?? null)->toBe('TRUE');
     expect($row[$idx['Status']] ?? null)->toBe('active');

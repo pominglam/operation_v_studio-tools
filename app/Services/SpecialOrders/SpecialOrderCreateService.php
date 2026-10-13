@@ -7,6 +7,7 @@ namespace App\Services\SpecialOrders;
 use App\DAL\SpecialOrders\SpecialOrderRepository;
 use App\Models\SpecialOrder;
 use App\Support\SpecialOrders\SpecialOrderContactMedia;
+use App\Support\SpecialOrders\SpecialOrderQuantity;
 use App\Support\SpecialOrders\SpecialOrderReceiveDelayUnit;
 use App\Support\SpecialOrders\SpecialOrderShippingCost;
 
@@ -23,6 +24,7 @@ final class SpecialOrderCreateService
      *   customer_contact_media: string,
      *   customer_contact_value: string,
      *   product_name: string,
+     *   quantity?: int|string|null,
      *   vendor?: string|null,
      *   notes?: string|null
      * }  $input
@@ -50,6 +52,9 @@ final class SpecialOrderCreateService
             'customer_contact_media' => $media,
             'customer_contact_value' => $value,
             'product_name' => $productName,
+            'quantity' => array_key_exists('quantity', $input)
+                ? SpecialOrderQuantity::normalize($input['quantity'])
+                : SpecialOrderQuantity::DEFAULT,
             'vendor' => isset($input['vendor']) && is_string($input['vendor']) && trim($input['vendor']) !== ''
                 ? trim($input['vendor'])
                 : null,

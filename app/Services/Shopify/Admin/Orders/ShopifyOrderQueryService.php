@@ -182,6 +182,16 @@ final class ShopifyOrderQueryService
         if ($key === 'online_store') {
             $query->where('source_name', 'web');
             $this->excludeCashAndNtSales($query);
+            $this->excludeStorePreorderSignals($query);
+            $this->excludeSpecialOrderSignals($query);
+
+            return;
+        }
+
+        if ($key === 'store_preorder') {
+            $query->where('source_name', 'web');
+            $this->applyStorePreorderTag($query);
+            $this->excludeSpecialOrderSignals($query);
 
             return;
         }
@@ -334,6 +344,28 @@ final class ShopifyOrderQueryService
         $query->whereRaw(
             "LOWER(CAST(JSON_EXTRACT(COALESCE(payload_json, JSON_OBJECT()), '$.tags') AS CHAR)) NOT LIKE ?",
             ['%special-balance%'],
+        );
+    }
+
+    /**
+     * @param  Builder<ShopifyOrder>  $query
+     */
+    private function applyStorePreorderTag(Builder $query): void
+    {
+        $query->whereRaw(
+            "LOWER(CAST(JSON_EXTRACT(COALESCE(payload_json, JSON_OBJECT()), '$.tags') AS CHAR)) REGEXP ?",
+            ['"preorder"'],
+        );
+    }
+
+    /**
+     * @param  Builder<ShopifyOrder>  $query
+     */
+    private function excludeStorePreorderSignals(Builder $query): void
+    {
+        $query->whereRaw(
+            "LOWER(CAST(JSON_EXTRACT(COALESCE(payload_json, JSON_OBJECT()), '$.tags') AS CHAR)) NOT REGEXP ?",
+            ['"preorder"'],
         );
     }
 

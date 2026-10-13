@@ -232,6 +232,42 @@ it('falls back to plamod preorders snapshot when offer rows are missing', functi
     expect($row['preorder_shipments'][0]['quantity'])->toBe(3);
 });
 
+it('does not expose a parent carton quantity when the current offer says zero ordered', function (): void {
+    PlamodInstockItem::query()->create([
+        'sku' => 'ZERO-PREORDER',
+        'product_name' => 'Zero Preorder Kit',
+        'price_stock' => '9.00',
+        'last_seen_at' => now(),
+    ]);
+    Product::query()->create([
+        'uuid' => (string) Str::uuid(),
+        'sku' => 'ZERO-PREORDER',
+        'description' => 'Zero Preorder Kit',
+        'vendor' => 'Plamod',
+        'available_qty' => 0,
+        'maintain_qty' => 1,
+    ]);
+    PlamodPreorder::query()->create([
+        'sku' => 'ZERO-PREORDER',
+        'product_name' => 'Zero Preorder Kit',
+        'quantity_preorder' => 80,
+        'last_seen_at' => now(),
+    ]);
+    PlamodPreorderOffer::query()->create([
+        'sku' => 'ZERO-PREORDER',
+        'offer_key' => 'current-zero',
+        'quantity' => 0,
+        'price_preorder' => '5.25',
+        'last_seen_at' => now(),
+    ]);
+
+    $row = collect($this->getJson('/api/v1/plamod/restock/proposal')->json('data.existing'))
+        ->firstWhere('sku', 'ZERO-PREORDER');
+
+    expect($row['preorder_committed_qty'])->toBe(0)
+        ->and($row['preorder_shipments'])->toBe([]);
+});
+
 it('returns extended new product fields and missing price meta', function (): void {
     PlamodInstockItem::query()->create([
         'sku' => 'NEW-META',

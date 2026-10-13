@@ -50,7 +50,7 @@ final class PurchaseOrderWorkflowPushInventoryFinalizeService
             }
         }
 
-        $failed = (int) $batch->failedJobs;
+        $failed = max((int) $batch->failedJobs, (int) ($itemSummary['counts']['failed'] ?? 0));
         $succeededFromItems = (int) ($itemSummary['counts']['succeeded'] ?? 0);
         $succeeded = $succeededFromItems > 0
             ? $succeededFromItems

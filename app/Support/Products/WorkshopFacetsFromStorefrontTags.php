@@ -47,6 +47,8 @@ final class WorkshopFacetsFromStorefrontTags
                 $facets['tweezer_line'] = substr($tag, strlen(StorefrontTag::TWEEZER_LINE_PREFIX));
             } elseif (str_starts_with($tag, StorefrontTag::SCRIBING_TYPE_PREFIX)) {
                 $facets['scribing_type'] = substr($tag, strlen(StorefrontTag::SCRIBING_TYPE_PREFIX));
+            } elseif (str_starts_with($tag, StorefrontTag::SCRATCH_BUILDING_TYPE_PREFIX)) {
+                $facets['scratch_building_type'] = substr($tag, strlen(StorefrontTag::SCRATCH_BUILDING_TYPE_PREFIX));
             } elseif (str_starts_with($tag, StorefrontTag::ADHESIVE_TYPE_PREFIX)) {
                 $facets['adhesive_type'] = substr($tag, strlen(StorefrontTag::ADHESIVE_TYPE_PREFIX));
             } elseif (str_starts_with($tag, StorefrontTag::ADHESIVE_FLOW_PREFIX)) {

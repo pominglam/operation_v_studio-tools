@@ -46,11 +46,26 @@ final class ModelKitStorefrontTagResolver
             ];
         }
 
+        if ($this->isFigureRise($product)) {
+            $tags = [
+                StorefrontTag::MK_DEPT_MODEL_KITS,
+                StorefrontTag::MK_LINE_FIGURE_RISE,
+            ];
+            $series = StorefrontTag::slugify(is_string($product->series) ? $product->series : null);
+            if ($series !== null) {
+                $tags[] = StorefrontTag::mkSeries($series);
+            }
+
+            return $tags;
+        }
+
         if (mb_strtolower(trim((string) $product->main_type)) !== 'model kit') {
             return [];
         }
 
         $tags = [StorefrontTag::MK_DEPT_MODEL_KITS];
+
+        $sdSubline = $this->resolveSdSublineFromDescription($product);
 
         $grade = StorefrontTag::slugify(is_string($product->grade) ? $product->grade : null);
         $typeSlug = StorefrontTag::slugify(is_string($product->type) ? $product->type : null);
@@ -59,22 +74,25 @@ final class ModelKitStorefrontTagResolver
             $grade = $typeSlug;
         }
 
+        if ($sdSubline === 'g_generation') {
+            $grade = 'sd';
+        }
+
         if ($grade === null && $this->isPokemonPlamo($product)) {
             $grade = 'pokemon';
         }
 
-        if ($grade !== null) {
+        if ($this->isKeroroFranchise($product)) {
+            $tags[] = StorefrontTag::mkGrade('keroro');
+        } elseif ($grade !== null) {
             $tags[] = StorefrontTag::mkGrade($grade);
         }
 
         $subline = StorefrontTag::slugify(is_string($product->subline) ? $product->subline : null);
-        if ($subline === null && $typeSlug !== null && $typeSlug !== $grade) {
-            $subline = $typeSlug;
-        }
-
-        $sdSubline = $this->resolveSdSublineFromDescription($product);
         if ($sdSubline !== null) {
-            $subline = $subline ?? $sdSubline;
+            $subline = $sdSubline;
+        } elseif ($subline === null && $typeSlug !== null && $typeSlug !== $grade) {
+            $subline = $typeSlug;
         }
 
         if ($subline !== null) {
@@ -84,7 +102,10 @@ final class ModelKitStorefrontTagResolver
         }
 
         $series = StorefrontTag::slugify(is_string($product->series) ? $product->series : null);
-        if ($series !== null) {
+        $sdFranchiseSeries = $this->sdFranchiseSeriesSlug($subline);
+        if ($sdFranchiseSeries !== null) {
+            $tags[] = StorefrontTag::mkSeries($sdFranchiseSeries);
+        } elseif ($series !== null && $this->shouldEmitMkSeriesTag($product, $grade, $series)) {
             $tags[] = StorefrontTag::mkSeries($series);
         }
 
@@ -386,5 +407,61 @@ final class ModelKitStorefrontTagResolver
             || str_contains($productLine, 'pokemon')
             || $franchise === 'pokémon'
             || $franchise === 'pokemon';
+    }
+
+    private function isFigureRise(Product $product): bool
+    {
+        $productLine = mb_strtolower(trim((string) ($product->product_line ?? '')));
+        $type = mb_strtoupper(trim((string) ($product->type ?? '')));
+        $description = mb_strtoupper(trim((string) $product->description));
+
+        if ($productLine === 'figure-rise standard') {
+            return true;
+        }
+
+        if ($type === 'FIGURE-RISE' || str_contains($type, 'FIGURE-RISE')) {
+            return true;
+        }
+
+        return preg_match('/\bFIGURE-?RISE\b/', $description) === 1;
+    }
+
+    private function isKeroroFranchise(Product $product): bool
+    {
+        $franchise = mb_strtolower(trim((string) ($product->franchise ?? '')));
+        if ($franchise === 'sgt. frog' || $franchise === 'sgt frog') {
+            return true;
+        }
+
+        $series = mb_strtolower(trim((string) ($product->series ?? '')));
+        if ($series === 'keroro') {
+            return true;
+        }
+
+        $description = mb_strtoupper(trim((string) $product->description));
+
+        return preg_match('/\b(?:KERORO|SGT\.?\s*FROG)\b/', $description) === 1
+            && preg_match('/\bGUNDAM\b/', $description) !== 1;
+    }
+
+    /**
+     * SD is a grade; generic "SD Gundam" on ERP is a staff bucket (not mk:series). SDW / Sangoku are franchise series.
+     */
+    private function shouldEmitMkSeriesTag(Product $product, ?string $grade, string $seriesSlug): bool
+    {
+        if ($seriesSlug === 'sd_gundam') {
+            return false;
+        }
+
+        return true;
+    }
+
+    private function sdFranchiseSeriesSlug(?string $subline): ?string
+    {
+        return match ($subline) {
+            'sangoku_soketsuden' => 'gundam_world_sangoku_soketsuden',
+            'sdw' => 'sd_gundam_world_heroes',
+            default => null,
+        };
     }
 }

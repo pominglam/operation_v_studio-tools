@@ -6,6 +6,8 @@ namespace App\Services\Jobs;
 
 use App\DAL\Jobs\JobBatchItemRepository;
 use App\Services\Products\ProductsRecrawlSelectedService;
+use App\Services\PurchaseOrders\Exceptions\PurchaseOrderWorkflowPushInventoryException;
+use App\Services\PurchaseOrders\PurchaseOrderWorkflowPushInventoryQueueService;
 use Illuminate\Support\Facades\Bus;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
@@ -16,6 +18,7 @@ final class JobBatchResumeService
     public function __construct(
         private readonly JobBatchItemRepository $items,
         private readonly ProductsRecrawlSelectedService $recrawl,
+        private readonly PurchaseOrderWorkflowPushInventoryQueueService $inventoryPush,
     ) {}
 
     /**
@@ -42,6 +45,10 @@ final class JobBatchResumeService
                 'queued' => 0,
                 'reason' => 'batch_cancelled',
             ];
+        }
+
+        if ($batch->name === PurchaseOrderWorkflowPushInventoryQueueService::BATCH_NAME) {
+            return $this->resumeInventoryPush($batchId);
         }
 
         if ($batch->name !== 'recrawl_selected_products') {
@@ -79,6 +86,22 @@ final class JobBatchResumeService
             'queued' => $res->queued,
             'reason' => null,
         ];
+    }
+
+    /**
+     * @return array{resumed: bool, new_batch_id: string|null, queued: int, reason: string|null}
+     */
+    private function resumeInventoryPush(string $batchId): array
+    {
+        try {
+            return $this->inventoryPush->retryFailed($batchId);
+        } catch (PurchaseOrderWorkflowPushInventoryException $e) {
+            if ($e->getMessage() === 'batch_still_running') {
+                throw new ConflictHttpException('batch_still_running');
+            }
+
+            throw new BadRequestHttpException($e->getMessage());
+        }
     }
 
     /**

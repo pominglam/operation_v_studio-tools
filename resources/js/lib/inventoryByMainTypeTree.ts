@@ -523,6 +523,16 @@ function toolsJobForShelf(shelf: string): {
     if (shelf === 'drills & bits' || shelf === 'drills') {
         return jobShelf('customization', 'Customization', 40, 'drills', 'Drills', 20);
     }
+    if (shelf === 'scratch-building' || shelf === 'scratch building') {
+        return jobShelf(
+            'customization',
+            'Customization',
+            40,
+            'scratch-building',
+            'Scratch-building',
+            30,
+        );
+    }
     if (
         shelf === '' ||
         shelf === 'other' ||

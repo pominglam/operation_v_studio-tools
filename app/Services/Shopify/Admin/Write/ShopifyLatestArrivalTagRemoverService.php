@@ -9,6 +9,7 @@ use App\Exceptions\Shopify\ShopifyGraphQlException;
 use App\Models\Product;
 use App\Services\Products\ProductExportService;
 use App\Services\Shopify\Admin\GraphQl\ShopifyAdminGraphQlMutations;
+use App\Support\Shopify\ShopifyProductPublicationContract;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -118,6 +119,7 @@ final class ShopifyLatestArrivalTagRemoverService
 
     private function removeTagFromProductGid(string $productGid, string $sku): void
     {
+        ShopifyProductPublicationContract::assertTag(ProductExportService::LATEST_ARRIVAL_TAG);
         $startedAt = microtime(true);
         Log::channel('shopify')->info('shopify.write.tags_remove.start', [
             'sku' => $sku,

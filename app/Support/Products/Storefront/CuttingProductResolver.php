@@ -21,7 +21,10 @@ final class CuttingProductResolver
             return null;
         }
 
-        if ($type === 'NIPPER' || preg_match('/^GH-(?:PN|SPN)-/', $sku) === 1) {
+        if ($type === 'NIPPER'
+            || preg_match('/^GH-(?:PN|SPN)-/', $sku) === 1
+            || preg_match('/\bnippers?\b/', $description) === 1
+        ) {
             return 'nipper';
         }
 
@@ -146,6 +149,8 @@ final class CuttingProductResolver
         return preg_match('/^MS-10/', $sku) === 1
             || $sku === 'MS-103'
             || str_contains($description, 'single blade')
+            || str_contains($description, 'single edge')
+            || str_contains($description, 'single-edge')
             || str_contains($description, '单刃');
     }
 

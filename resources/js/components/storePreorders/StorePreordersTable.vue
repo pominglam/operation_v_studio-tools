@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { formatTorontoDate, formatTorontoDateTime } from '../../lib/datetime';
 import { formatMoney2OrEmpty } from '../../lib/money';
+import { buildPlamodPdpUrl } from '../../lib/pdpSources';
 import type { StorePreorderRow } from '../../types/storePreorder';
 
 const props = defineProps<{
@@ -10,6 +11,8 @@ const props = defineProps<{
     selectedIds: string[];
     capDraftById: Record<string, string>;
     savingCapId: string | null;
+    orderedDraftById: Record<string, string>;
+    savingOrderedId: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -17,6 +20,8 @@ const emit = defineEmits<{
     (e: 'toggle-row', id: string, checked: boolean): void;
     (e: 'update-cap-draft', row: StorePreorderRow, value: string): void;
     (e: 'save-cap', row: StorePreorderRow): void;
+    (e: 'update-ordered-draft', row: StorePreorderRow, value: string): void;
+    (e: 'save-ordered', row: StorePreorderRow): void;
     (e: 'close-row', row: StorePreorderRow): void;
     (e: 'delete-row', row: StorePreorderRow): void;
 }>();
@@ -40,16 +45,38 @@ function capDraft(row: StorePreorderRow): string {
     return props.capDraftById[row.id] ?? (row.cap_qty === null ? '' : String(row.cap_qty));
 }
 
+function orderedDraft(row: StorePreorderRow): string {
+    return props.orderedDraftById[row.id] ?? String(row.already_ordered_qty ?? 0);
+}
+
 function isSelected(id: string): boolean {
     return props.selectedIds.includes(id);
+}
+
+function isPlamodRow(row: StorePreorderRow): boolean {
+    const vendor = (row.vendor ?? '').trim().toLowerCase();
+    if (vendor === 'plamod') {
+        return true;
+    }
+    // Explicit non-Plamod vendors (e.g. Other/multi) never link.
+    if (vendor !== '') {
+        return false;
+    }
+    // Missing vendor: Plamod pick-list SKUs are never OVS-* manual offers.
+    const sku = (row.sku || row.plamod_sku || '').trim();
+    return sku !== '' && !sku.toUpperCase().startsWith('OVS-');
 }
 </script>
 
 <template>
-    <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-        <table class="min-w-full text-left text-sm">
+    <div
+        class="max-h-[70vh] overflow-auto rounded-lg border border-slate-200 bg-white"
+        data-testid="store-preorders-table-scroll"
+    >
+        <table class="min-w-full text-left text-sm" data-testid="store-preorders-table">
             <thead
-                class="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-600"
+                class="sticky top-0 z-20 border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-600 shadow-sm"
+                data-testid="store-preorders-table-header"
             >
                 <tr>
                     <th class="w-10 px-3 py-2">
@@ -70,6 +97,7 @@ function isSelected(id: string): boolean {
                     <th class="px-3 py-2">Product</th>
                     <th class="px-3 py-2">Status</th>
                     <th class="px-3 py-2">Units</th>
+                    <th class="px-3 py-2">Ordered</th>
                     <th class="px-3 py-2">Cap</th>
                     <th class="px-3 py-2">Deposit</th>
                     <th class="px-3 py-2">Sell $</th>
@@ -113,7 +141,20 @@ function isSelected(id: string): boolean {
                         <div class="font-medium text-slate-900">
                             {{ row.product_name ?? '—' }}
                         </div>
-                        <div class="mt-0.5 font-mono text-xs text-slate-600">{{ row.sku }}</div>
+                        <div class="mt-0.5 font-mono text-xs text-slate-600">
+                            <a
+                                v-if="isPlamodRow(row)"
+                                :href="buildPlamodPdpUrl(row.sku) ?? undefined"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="text-sky-700 hover:text-sky-900 hover:underline"
+                                data-testid="store-preorder-plamod-link"
+                                :title="`Open ${row.sku} on Plamod`"
+                            >
+                                {{ row.sku }}
+                            </a>
+                            <template v-else>{{ row.sku }}</template>
+                        </div>
                     </td>
                     <td class="px-3 py-2 align-middle">
                         <span
@@ -135,6 +176,30 @@ function isSelected(id: string): boolean {
                             {{ row.order_count }}
                             {{ row.order_count === 1 ? 'order' : 'orders' }}
                         </div>
+                    </td>
+                    <td class="px-3 py-2 align-middle">
+                        <label class="block">
+                            <span class="sr-only">Already ordered for {{ row.sku }}</span>
+                            <input
+                                :value="orderedDraft(row)"
+                                type="text"
+                                inputmode="numeric"
+                                :aria-label="`Already ordered for ${row.sku}`"
+                                placeholder="0"
+                                class="h-8 w-20 rounded-md border border-slate-300 bg-white px-2 text-sm text-slate-900 disabled:opacity-60"
+                                :disabled="savingOrderedId === row.id"
+                                :data-testid="`store-preorder-ordered-${row.plamod_sku}`"
+                                @input="
+                                    emit(
+                                        'update-ordered-draft',
+                                        row,
+                                        ($event.target as HTMLInputElement).value,
+                                    )
+                                "
+                                @keydown.enter.prevent="emit('save-ordered', row)"
+                                @blur="emit('save-ordered', row)"
+                            />
+                        </label>
                     </td>
                     <td class="px-3 py-2 align-middle">
                         <label v-if="row.status === 'open'" class="block">
@@ -173,7 +238,10 @@ function isSelected(id: string): boolean {
                         {{ formatMoney2OrEmpty(row.selling_price_cad) }}
                     </td>
                     <td class="px-3 py-2 whitespace-nowrap align-middle">
-                        {{ row.window_ends_on ? formatTorontoDate(row.window_ends_on) : '—' }}
+                        <span v-if="row.close_mode === 'until_sold'">Until sold</span>
+                        <span v-else>{{
+                            row.window_ends_on ? formatTorontoDate(row.window_ends_on) : '—'
+                        }}</span>
                         <div v-if="row.opened_at" class="text-xs text-slate-500">
                             Opened {{ formatTorontoDateTime(row.opened_at) }}
                         </div>
@@ -204,7 +272,7 @@ function isSelected(id: string): boolean {
                     </td>
                 </tr>
                 <tr v-if="!loading && rows.length === 0">
-                    <td colspan="11" class="px-3 py-8 text-center text-slate-500">
+                    <td colspan="12" class="px-3 py-8 text-center text-slate-500">
                         No store preorders yet.
                     </td>
                 </tr>

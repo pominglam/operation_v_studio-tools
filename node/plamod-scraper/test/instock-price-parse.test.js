@@ -3,6 +3,8 @@
 const assert = require('node:assert/strict');
 const {
   parseInStockPriceFromCardText,
+  parsePreorderOrderedQuantity,
+  preorderOrderedQuantityFromObject,
   isPreorderOnlyPriceBlock,
 } = require('../src/plamod');
 
@@ -25,5 +27,15 @@ const preorderOnly = 'PREORDER OFFER PO PRICE $8.50 ORDERED: 0';
 assert.equal(parseInStockPriceFromCardText(preorderOnly), '');
 assert.equal(isPreorderOnlyPriceBlock(preorderOnly), true);
 assert.equal(isPreorderOnlyPriceBlock(offerClosedCard), false);
+assert.equal(
+  parsePreorderOrderedQuantity('PREORDER OFFER ORDERED: 2 CARTON: 80 0 TOTAL PO PRICE $4.16'),
+  '2',
+);
+assert.equal(
+  parsePreorderOrderedQuantity('PREORDER OFFER CARTON: 80 0 TOTAL PO PRICE $4.16 OFFER CLOSED'),
+  '0',
+);
+assert.equal(preorderOrderedQuantityFromObject({ quantity: 80 }), '0');
+assert.equal(preorderOrderedQuantityFromObject({ quantity: 80, ordered: 2 }), '2');
 
 console.log('instock-price-parse.test.js ok');

@@ -6,6 +6,7 @@ namespace App\Http\Middleware;
 
 use App\Services\Maintenance\ExternalAccessAuthService;
 use App\Services\Maintenance\ExternalAccessSettingsService;
+use App\Support\MerchantCenter\MerchantCenterDirectFeedPublicPath;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -27,6 +28,10 @@ final class ExternalAccessPasswordMiddleware
         }
 
         if ($this->isShopifyOAuthCallbackPath($request)) {
+            return $next($request);
+        }
+
+        if ($this->isMerchantCenterDirectFeedPath($request)) {
             return $next($request);
         }
 
@@ -164,6 +169,15 @@ final class ExternalAccessPasswordMiddleware
         }
 
         return $path === '/shopify/oauth/callback';
+    }
+
+    private function isMerchantCenterDirectFeedPath(Request $request): bool
+    {
+        if (! $request->isMethod('GET')) {
+            return false;
+        }
+
+        return MerchantCenterDirectFeedPublicPath::matchesRequest($request);
     }
 
     public static function isLoopbackBypassHostRequest(Request $request): bool

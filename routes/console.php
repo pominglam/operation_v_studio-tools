@@ -25,6 +25,18 @@ Schedule::command('store-preorders:refresh-missing-photos')
     ->name('store-preorders:refresh-missing-photos-daily')
     ->withoutOverlapping(120);
 
+Schedule::command('shopify:inventory-pull-to-products')
+    ->dailyAt('03:15')
+    ->timezone('America/Toronto')
+    ->name('shopify:inventory-pull-to-products-daily')
+    ->withoutOverlapping(120);
+
+Schedule::command('merchant-center:direct-feed --write')
+    ->dailyAt((string) config('merchant_center.direct_feed.schedule_time', '04:00'))
+    ->timezone('America/Toronto')
+    ->name('merchant-center:direct-feed-daily')
+    ->withoutOverlapping(120);
+
 Schedule::command('storefront:model-kit-index-rebuild')
     ->dailyAt('03:45')
     ->timezone('America/Toronto')
@@ -36,6 +48,12 @@ Schedule::command('plamod:instock-sync')
     ->timezone('America/Toronto')
     ->name('plamod:instock-sync-daily')
     ->withoutOverlapping(180);
+
+Schedule::command('store-preorders:close-missing-instock')
+    ->dailyAt('08:30')
+    ->timezone('America/Toronto')
+    ->name('store-preorders:close-missing-instock-daily')
+    ->withoutOverlapping(30);
 
 Schedule::command('plamod:preorders-sync')
     ->dailyAt('06:00')

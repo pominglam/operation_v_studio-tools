@@ -28,8 +28,12 @@ const searchQuery = ref('');
 
 const selectedSet = computed<Set<string>>(() => new Set(props.modelValue));
 const allOptionValues = computed<string[]>(() => props.options.map((o) => o.value));
-const allSelected = computed<boolean>(() => props.options.length > 0 && props.modelValue.length === props.options.length);
-const someSelected = computed<boolean>(() => props.modelValue.length > 0 && props.modelValue.length < props.options.length);
+const allSelected = computed<boolean>(
+    () => props.options.length > 0 && props.modelValue.length === props.options.length,
+);
+const someSelected = computed<boolean>(
+    () => props.modelValue.length > 0 && props.modelValue.length < props.options.length,
+);
 const filteredOptions = computed<MultiSelectOption[]>(() => {
     const q = searchQuery.value.trim().toLowerCase();
     if (q === '') return props.options;
@@ -72,7 +76,8 @@ function clear(): void {
 
 function selectAll(): void {
     // When searching, select all matches; otherwise select all options.
-    const values = searchQuery.value.trim() !== '' ? filteredOptionValues.value : allOptionValues.value;
+    const values =
+        searchQuery.value.trim() !== '' ? filteredOptionValues.value : allOptionValues.value;
     const next = new Set(props.modelValue);
     for (const v of values) next.add(v);
     emit('update:modelValue', Array.from(next));
@@ -107,7 +112,8 @@ onMounted(() => {
 watch([open, someSelected, filteredSomeSelected], () => {
     if (!open.value) return;
     if (selectAllEl.value) {
-        selectAllEl.value.indeterminate = searchQuery.value.trim() !== '' ? filteredSomeSelected.value : someSelected.value;
+        selectAllEl.value.indeterminate =
+            searchQuery.value.trim() !== '' ? filteredSomeSelected.value : someSelected.value;
     }
 });
 
@@ -130,7 +136,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <div ref="rootEl" class="relative" :data-testid="props.testId">
+    <div
+        ref="rootEl"
+        class="relative"
+        :class="open ? 'z-30' : undefined"
+        :data-testid="props.testId"
+    >
         <div class="text-xs font-semibold uppercase tracking-wide text-slate-600">{{ label }}</div>
         <button
             class="mt-1 inline-flex w-full items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 hover:bg-slate-50"
@@ -144,7 +155,7 @@ onBeforeUnmount(() => {
 
         <div
             v-if="open"
-            class="absolute z-20 mt-2 w-[28rem] max-w-[calc(100vw-2rem)] rounded-md border border-slate-200 bg-white p-2 shadow-lg"
+            class="absolute z-30 mt-2 w-[28rem] max-w-[calc(100vw-2rem)] rounded-md border border-slate-200 bg-white p-2 shadow-lg"
             :data-testid="props.testId ? `${props.testId}-panel` : undefined"
         >
             <div class="flex items-center justify-between gap-2 px-1 pb-2">
@@ -181,8 +192,12 @@ onBeforeUnmount(() => {
                             :checked="searchQuery.trim() !== '' ? filteredAllSelected : allSelected"
                             :aria-checked="
                                 searchQuery.trim() !== ''
-                                    ? (filteredSomeSelected ? 'mixed' : filteredAllSelected)
-                                    : (someSelected ? 'mixed' : allSelected)
+                                    ? filteredSomeSelected
+                                        ? 'mixed'
+                                        : filteredAllSelected
+                                    : someSelected
+                                      ? 'mixed'
+                                      : allSelected
                             "
                             @click.stop
                             @change="allSelected ? clear() : selectAll()"
@@ -227,10 +242,7 @@ onBeforeUnmount(() => {
                         </span>
                     </div>
                 </label>
-                <div
-                    v-if="options.length === 0"
-                    class="px-2 py-2 text-sm text-slate-600"
-                >
+                <div v-if="options.length === 0" class="px-2 py-2 text-sm text-slate-600">
                     No options.
                 </div>
                 <div

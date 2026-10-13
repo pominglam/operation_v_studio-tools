@@ -119,14 +119,39 @@ function stopPolling(): void {
     }
 }
 
+function applyStatusToRecentBatch(next: JobBatchStatus): void {
+    const index = batches.value.findIndex((batch) => batch.id === next.id);
+    if (index < 0) return;
+
+    const row = batches.value[index];
+    if (
+        row.total_jobs === next.total_jobs &&
+        row.pending_jobs === next.pending_jobs &&
+        row.failed_jobs === next.failed_jobs
+    ) {
+        return;
+    }
+
+    batches.value[index] = {
+        ...row,
+        total_jobs: next.total_jobs,
+        pending_jobs: next.pending_jobs,
+        failed_jobs: next.failed_jobs,
+    };
+}
+
 async function loadList(): Promise<void> {
     listLoading.value = true;
     listError.value = null;
     try {
-        const res = await api.get<{ ok: boolean; data: JobBatchListItem[] }>('/api/v1/job-batches', {
-            params: { limit: 50 },
-        });
+        const res = await api.get<{ ok: boolean; data: JobBatchListItem[] }>(
+            '/api/v1/job-batches',
+            {
+                params: { limit: 50 },
+            },
+        );
         batches.value = res.data.data ?? [];
+        if (status.value) applyStatusToRecentBatch(status.value);
     } catch {
         listError.value = 'Failed to load job batches.';
     } finally {
@@ -141,8 +166,11 @@ async function loadStatus(id: string): Promise<void> {
     resumeMessage.value = null;
     resumeError.value = null;
     try {
-        const res = await api.get<{ ok: boolean; data: JobBatchStatus }>(`/api/v1/job-batches/${id}`);
+        const res = await api.get<{ ok: boolean; data: JobBatchStatus }>(
+            `/api/v1/job-batches/${id}`,
+        );
         status.value = res.data.data;
+        applyStatusToRecentBatch(res.data.data);
     } catch {
         status.value = null;
         statusError.value = 'Failed to load batch status (not found or expired).';
@@ -155,9 +183,12 @@ async function loadItems(id: string): Promise<void> {
     itemsLoading.value = true;
     itemsError.value = null;
     try {
-        const res = await api.get<{ ok: boolean; data: JobBatchItemsSummary }>(`/api/v1/job-batches/${id}/items`, {
-            params: { limit: 25 },
-        });
+        const res = await api.get<{ ok: boolean; data: JobBatchItemsSummary }>(
+            `/api/v1/job-batches/${id}/items`,
+            {
+                params: { limit: 25 },
+            },
+        );
         items.value = res.data.data;
     } catch {
         items.value = null;
@@ -174,7 +205,8 @@ async function cancelBatch(): Promise<void> {
     statusError.value = null;
     try {
         await api.post(`/api/v1/job-batches/${selectedId.value}/cancel`);
-        cancelMessage.value = 'Cancelled. Any in-progress job may finish, but pending jobs will stop.';
+        cancelMessage.value =
+            'Cancelled. Any in-progress job may finish, but pending jobs will stop.';
         await loadStatus(selectedId.value);
         stopPolling();
     } catch {
@@ -196,24 +228,44 @@ const canResume = computed(() => {
     return true;
 });
 
+const canRetryFailed = computed(() => {
+    if (!selectedId.value || !status.value) return false;
+    if (status.value.cancelled || status.value.cancelled_at) return false;
+    if (status.value.name !== 'po_workflow_push_inventory') return false;
+    if ((items.value?.counts?.running ?? 0) > 0) return false;
+    if ((items.value?.counts?.queued ?? 0) > 0) return false;
+    return (items.value?.counts?.failed ?? 0) > 0 || (status.value.failed_jobs ?? 0) > 0;
+});
+
 async function resumeBatch(): Promise<void> {
     if (!selectedId.value) return;
+    const retryingFailed = canRetryFailed.value;
     resumeBusy.value = true;
     resumeMessage.value = null;
     resumeError.value = null;
     try {
         const res = await api.post<{
             ok: boolean;
-            data: { resumed: boolean; new_batch_id: string | null; queued: number; reason: string | null };
+            data: {
+                resumed: boolean;
+                new_batch_id: string | null;
+                queued: number;
+                reason: string | null;
+            };
         }>(`/api/v1/job-batches/${selectedId.value}/resume`);
 
         const out = res.data.data;
         if (!out.resumed || !out.new_batch_id) {
-            resumeMessage.value = out.reason ? `Nothing to resume (${out.reason}).` : 'Nothing to resume.';
+            resumeMessage.value = out.reason
+                ? `Nothing to resume (${out.reason}).`
+                : 'Nothing to resume.';
             return;
         }
 
-        resumeMessage.value = `Resumed: queued ${out.queued} item(s) in new batch ${out.new_batch_id.slice(0, 8)}…`;
+        resumeMessage.value = retryingFailed
+            ? `Retrying ${out.queued} failed item(s) in a new batch.`
+            : `Resumed: queued ${out.queued} item(s) in new batch ${out.new_batch_id.slice(0, 8)}…`;
+        await loadList();
         selectBatch(out.new_batch_id);
     } catch (e: any) {
         const msg = typeof e?.response?.data?.error === 'string' ? e.response.data.error : null;
@@ -250,7 +302,9 @@ function runningForLabel(startedAt: string | null): string | null {
 }
 
 const progressBarWidth = computed(() => `${status.value?.progress_percent ?? 0}%`);
-const isDone = computed(() => !!(status.value?.finished_at || status.value?.cancelled_at || status.value?.cancelled));
+const isDone = computed(
+    () => !!(status.value?.finished_at || status.value?.cancelled_at || status.value?.cancelled),
+);
 
 function autoExportTypeFromQuery(): string | null {
     const raw = typeof route.query.auto_export === 'string' ? route.query.auto_export.trim() : '';
@@ -287,7 +341,8 @@ async function maybeAutoExport(): Promise<void> {
 
     if (ids.length === 0) {
         autoExportBusy.value = false;
-        autoExportError.value = 'Auto-export could not start (missing selected product ids). Please export manually.';
+        autoExportError.value =
+            'Auto-export could not start (missing selected product ids). Please export manually.';
         return;
     }
 
@@ -397,8 +452,8 @@ onUnmounted(() => stopPolling());
             <div>
                 <div class="text-lg font-semibold text-slate-900">Sync Progress</div>
                 <div class="text-sm text-slate-600">
-                    Shows progress for tracked runs (job batches). Older runs started before batching won't show a true
-                    percent—start a new sync to track it.
+                    Shows progress for tracked runs (job batches). Older runs started before
+                    batching won't show a true percent—start a new sync to track it.
                 </div>
             </div>
             <button
@@ -431,11 +486,16 @@ onUnmounted(() => stopPolling());
                     </button>
                 </div>
 
-                <div v-if="listError" class="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+                <div
+                    v-if="listError"
+                    class="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+                >
                     {{ listError }}
                 </div>
 
-                <div class="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-600">Recent batches</div>
+                <div class="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-600">
+                    Recent batches
+                </div>
                 <div class="mt-2 max-h-[420px] divide-y divide-slate-100 overflow-auto">
                     <button
                         v-for="b in batches"
@@ -453,14 +513,21 @@ onUnmounted(() => stopPolling());
                             </div>
                             <div class="mt-1 text-xs text-slate-600">
                                 {{ b.total_jobs - b.pending_jobs }}/{{ b.total_jobs }}
-                                <span v-if="b.failed_jobs > 0" class="text-rose-700"> · failed {{ b.failed_jobs }}</span>
+                                <span v-if="b.failed_jobs > 0" class="text-rose-700">
+                                    · failed {{ b.failed_jobs }}</span
+                                >
                             </div>
                         </div>
                         <div class="text-xs text-slate-500">
-                            <span v-if="selectedId === b.id" class="font-semibold text-slate-900">Viewing</span>
+                            <span v-if="selectedId === b.id" class="font-semibold text-slate-900"
+                                >Viewing</span
+                            >
                         </div>
                     </button>
-                    <div v-if="!listLoading && batches.length === 0" class="px-2 py-3 text-sm text-slate-600">
+                    <div
+                        v-if="!listLoading && batches.length === 0"
+                        class="px-2 py-3 text-sm text-slate-600"
+                    >
                         No batches found yet.
                     </div>
                 </div>
@@ -474,16 +541,28 @@ onUnmounted(() => stopPolling());
                     </div>
                 </div>
 
-                <div v-if="statusError" class="mb-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+                <div
+                    v-if="statusError"
+                    class="mb-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+                >
                     {{ statusError }}
                 </div>
-                <div v-if="cancelMessage" class="mb-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+                <div
+                    v-if="cancelMessage"
+                    class="mb-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
+                >
                     {{ cancelMessage }}
                 </div>
-                <div v-if="resumeMessage" class="mb-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+                <div
+                    v-if="resumeMessage"
+                    class="mb-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
+                >
                     {{ resumeMessage }}
                 </div>
-                <div v-if="resumeError" class="mb-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+                <div
+                    v-if="resumeError"
+                    class="mb-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+                >
                     {{ resumeError }}
                 </div>
                 <div
@@ -505,8 +584,12 @@ onUnmounted(() => stopPolling());
                             <span class="font-semibold text-slate-900">{{ status.name }}</span>
                         </div>
                         <div class="tabular-nums">
-                            {{ status.progress_percent }}% ({{ status.processed_jobs }}/{{ status.total_jobs }})
-                            <span v-if="status.failed_jobs > 0" class="text-rose-700"> · failed {{ status.failed_jobs }}</span>
+                            {{ status.progress_percent }}% ({{ status.processed_jobs }}/{{
+                                status.total_jobs
+                            }})
+                            <span v-if="status.failed_jobs > 0" class="text-rose-700">
+                                · failed {{ status.failed_jobs }}</span
+                            >
                         </div>
                     </div>
 
@@ -515,24 +598,40 @@ onUnmounted(() => stopPolling());
                     </div>
 
                     <div class="text-xs text-slate-600">
-                        Pending: <span class="font-medium text-slate-900">{{ status.pending_jobs }}</span>
-                        · Processed: <span class="font-medium text-slate-900">{{ status.processed_jobs }}</span>
-                        · Total: <span class="font-medium text-slate-900">{{ status.total_jobs }}</span>
+                        Pending:
+                        <span class="font-medium text-slate-900">{{ status.pending_jobs }}</span> ·
+                        Processed:
+                        <span class="font-medium text-slate-900">{{ status.processed_jobs }}</span>
+                        · Total:
+                        <span class="font-medium text-slate-900">{{ status.total_jobs }}</span>
                     </div>
 
                     <div class="flex items-center justify-between">
                         <div class="text-xs text-slate-600">
-                            <span v-if="status.cancelled || status.cancelled_at" class="text-rose-700 font-semibold">Cancelled</span>
+                            <span
+                                v-if="status.cancelled || status.cancelled_at"
+                                class="text-rose-700 font-semibold"
+                                >Cancelled</span
+                            >
                         </div>
                         <div class="flex items-center gap-2">
                             <button
-                                v-if="canResume"
+                                v-if="canResume || canRetryFailed"
                                 class="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 transition hover:bg-slate-50 disabled:opacity-50"
                                 type="button"
                                 :disabled="resumeBusy"
+                                data-testid="sync-progress-retry-failed"
                                 @click="resumeBatch"
                             >
-                                {{ resumeBusy ? 'Resuming…' : 'Resume batch' }}
+                                {{
+                                    resumeBusy
+                                        ? canRetryFailed
+                                            ? 'Retrying…'
+                                            : 'Resuming…'
+                                        : canRetryFailed
+                                          ? 'Retry failed'
+                                          : 'Resume batch'
+                                }}
                             </button>
                             <button
                                 v-if="!isDone"
@@ -547,127 +646,231 @@ onUnmounted(() => stopPolling());
                     </div>
 
                     <div v-if="status.finished_at" class="text-xs text-emerald-700">
-                        Finished at: <span class="font-medium">{{ formatTorontoDateTime(status.finished_at) }}</span>
+                        Finished at:
+                        <span class="font-medium">{{
+                            formatTorontoDateTime(status.finished_at)
+                        }}</span>
                     </div>
                     <div v-else-if="status.cancelled_at" class="text-xs text-rose-700">
-                        Cancelled at: <span class="font-medium">{{ formatTorontoDateTime(status.cancelled_at) }}</span>
+                        Cancelled at:
+                        <span class="font-medium">{{
+                            formatTorontoDateTime(status.cancelled_at)
+                        }}</span>
                     </div>
-                    <div v-else class="text-xs text-slate-600">
-                        Running… (auto-refreshing)
-                    </div>
+                    <div v-else class="text-xs text-slate-600">Running… (auto-refreshing)</div>
 
                     <div class="mt-4 border-t border-slate-100 pt-4">
-                    <div class="mb-2 flex items-center justify-between">
-                        <div class="text-sm font-semibold text-slate-900">Details</div>
-                        <div v-if="items" class="text-xs text-slate-600 tabular-nums">
-                            Queued: <span class="font-semibold text-slate-900">{{ items.counts.queued }}</span>
-                            · Running: <span class="font-semibold text-slate-900">{{ items.counts.running }}</span>
-                            · Done: <span class="font-semibold text-slate-900">{{ items.counts.succeeded + items.counts.failed + items.counts.skipped }}</span>
-                            <span v-if="items.counts.failed > 0" class="text-rose-700"> · failed {{ items.counts.failed }}</span>
-                        </div>
-                    </div>
-
-                    <div v-if="itemsError" class="mb-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
-                        {{ itemsError }}
-                    </div>
-
-                    <div v-else-if="itemsLoading && !items" class="text-sm text-slate-600">Loading item details…</div>
-
-                    <div v-else-if="items" class="grid grid-cols-1 gap-3 lg:grid-cols-3">
-                        <div class="rounded-md border border-slate-200 bg-white p-3">
-                            <div class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Queued</div>
-                            <div v-if="items.queued.length === 0" class="text-sm text-slate-600">—</div>
-                            <ul v-else class="space-y-2 text-sm">
-                                <li v-for="it in items.queued" :key="it.product_uuid" class="flex items-start justify-between gap-3">
-                                    <div class="min-w-0">
-                                        <div class="truncate font-medium text-slate-900">{{ it.sku ?? it.product_uuid }}</div>
-                                        <div v-if="it.product_name" class="truncate text-xs text-slate-700">
-                                            {{ it.product_name }}
-                                        </div>
-                                        <div class="text-xs text-slate-600">
-                                            <span v-if="it.vendor">{{ it.vendor }}</span>
-                                            <span v-else>—</span>
-                                        </div>
-                                    </div>
-                                    <div class="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">queued</div>
-                                </li>
-                            </ul>
+                        <div class="mb-2 flex items-center justify-between">
+                            <div class="text-sm font-semibold text-slate-900">Details</div>
+                            <div v-if="items" class="text-xs text-slate-600 tabular-nums">
+                                Queued:
+                                <span class="font-semibold text-slate-900">{{
+                                    items.counts.queued
+                                }}</span>
+                                · Running:
+                                <span class="font-semibold text-slate-900">{{
+                                    items.counts.running
+                                }}</span>
+                                · Done:
+                                <span class="font-semibold text-slate-900">{{
+                                    items.counts.succeeded +
+                                    items.counts.failed +
+                                    items.counts.skipped
+                                }}</span>
+                                <span v-if="items.counts.failed > 0" class="text-rose-700">
+                                    · failed {{ items.counts.failed }}</span
+                                >
+                            </div>
                         </div>
 
-                        <div class="rounded-md border border-slate-200 bg-white p-3">
-                            <div class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Processing</div>
-                            <div v-if="items.running.length === 0" class="text-sm text-slate-600">—</div>
-                            <ul v-else class="space-y-2 text-sm">
-                                <li v-for="it in items.running" :key="it.product_uuid" class="flex items-start justify-between gap-3">
-                                    <div class="min-w-0">
-                                        <div class="truncate font-medium text-slate-900">{{ it.sku ?? it.product_uuid }}</div>
-                                        <div v-if="it.product_name" class="truncate text-xs text-slate-700">
-                                            {{ it.product_name }}
-                                        </div>
-                                        <div class="text-xs text-slate-600">
-                                            <span v-if="it.vendor">{{ it.vendor }} · </span>
-                                            attempts {{ it.attempts }}
-                                            <span v-if="it.started_at"> · started {{ formatTorontoDateTime(it.started_at) }}</span>
-                                            <span v-if="it.started_at"> · running for {{ runningForLabel(it.started_at) }}</span>
-                                        </div>
-                                        <div v-if="hasDebugLog(it)" class="mt-1">
-                                            <button
-                                                type="button"
-                                                class="text-xs font-semibold text-slate-700 underline underline-offset-2 hover:text-slate-900"
-                                                @click="openDebugDialog(it)"
-                                            >
-                                                View details
-                                            </button>
-                                        </div>
-                                    </div>
-                                    <div class="shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800">running</div>
-                                </li>
-                            </ul>
+                        <div
+                            v-if="itemsError"
+                            class="mb-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+                        >
+                            {{ itemsError }}
                         </div>
 
-                        <div class="rounded-md border border-slate-200 bg-white p-3">
-                            <div class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Processed (recent)</div>
-                            <div v-if="items.done.length === 0" class="text-sm text-slate-600">—</div>
-                            <ul v-else class="space-y-2 text-sm">
-                                <li v-for="it in items.done" :key="it.product_uuid" class="flex items-start justify-between gap-3">
-                                    <div class="min-w-0">
-                                        <div class="truncate font-medium text-slate-900">{{ it.sku ?? it.product_uuid }}</div>
-                                        <div v-if="it.product_name" class="truncate text-xs text-slate-700">
-                                            {{ it.product_name }}
-                                        </div>
-                                        <div class="text-xs text-slate-600">
-                                            <span v-if="it.finished_at">finished {{ formatTorontoDateTime(it.finished_at) }}</span>
-                                            <span v-if="it.last_error && it.status !== 'skipped'"> · <span class="text-rose-700">{{ it.last_error }}</span></span>
-                                        </div>
-                                        <div v-if="hasDebugLog(it)" class="mt-1">
-                                            <button
-                                                type="button"
-                                                class="text-xs font-semibold text-slate-700 underline underline-offset-2 hover:text-slate-900"
-                                                @click="openDebugDialog(it)"
-                                            >
-                                                View details
-                                            </button>
-                                        </div>
-                                    </div>
-                                    <div
-                                        class="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold"
-                                        :class="
-                                            it.status === 'succeeded'
-                                                ? 'bg-emerald-100 text-emerald-800'
-                                                : it.status === 'failed'
-                                                  ? 'bg-rose-100 text-rose-800'
-                                                  : it.status === 'skipped'
-                                                    ? 'bg-amber-100 text-amber-800'
-                                                    : 'bg-slate-100 text-slate-700'
-                                        "
+                        <div v-else-if="itemsLoading && !items" class="text-sm text-slate-600">
+                            Loading item details…
+                        </div>
+
+                        <div v-else-if="items" class="grid grid-cols-1 gap-3 lg:grid-cols-3">
+                            <div class="rounded-md border border-slate-200 bg-white p-3">
+                                <div
+                                    class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500"
+                                >
+                                    Queued
+                                </div>
+                                <div
+                                    v-if="items.queued.length === 0"
+                                    class="text-sm text-slate-600"
+                                >
+                                    —
+                                </div>
+                                <ul v-else class="space-y-2 text-sm">
+                                    <li
+                                        v-for="it in items.queued"
+                                        :key="it.product_uuid"
+                                        class="flex items-start justify-between gap-3"
                                     >
-                                        {{ it.status === 'skipped' && it.last_error === 'no_sources_found' ? 'not found' : it.status }}
-                                    </div>
-                                </li>
-                            </ul>
+                                        <div class="min-w-0">
+                                            <div class="truncate font-medium text-slate-900">
+                                                {{ it.sku ?? it.product_uuid }}
+                                            </div>
+                                            <div
+                                                v-if="it.product_name"
+                                                class="truncate text-xs text-slate-700"
+                                            >
+                                                {{ it.product_name }}
+                                            </div>
+                                            <div class="text-xs text-slate-600">
+                                                <span v-if="it.vendor">{{ it.vendor }}</span>
+                                                <span v-else>—</span>
+                                            </div>
+                                        </div>
+                                        <div
+                                            class="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700"
+                                        >
+                                            queued
+                                        </div>
+                                    </li>
+                                </ul>
+                            </div>
+
+                            <div class="rounded-md border border-slate-200 bg-white p-3">
+                                <div
+                                    class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500"
+                                >
+                                    Processing
+                                </div>
+                                <div
+                                    v-if="items.running.length === 0"
+                                    class="text-sm text-slate-600"
+                                >
+                                    —
+                                </div>
+                                <ul v-else class="space-y-2 text-sm">
+                                    <li
+                                        v-for="it in items.running"
+                                        :key="it.product_uuid"
+                                        class="flex items-start justify-between gap-3"
+                                    >
+                                        <div class="min-w-0">
+                                            <div class="truncate font-medium text-slate-900">
+                                                {{ it.sku ?? it.product_uuid }}
+                                            </div>
+                                            <div
+                                                v-if="it.product_name"
+                                                class="truncate text-xs text-slate-700"
+                                            >
+                                                {{ it.product_name }}
+                                            </div>
+                                            <div class="text-xs text-slate-600">
+                                                <span v-if="it.vendor">{{ it.vendor }} · </span>
+                                                attempts {{ it.attempts }}
+                                                <span v-if="it.started_at">
+                                                    · started
+                                                    {{ formatTorontoDateTime(it.started_at) }}</span
+                                                >
+                                                <span v-if="it.started_at">
+                                                    · running for
+                                                    {{ runningForLabel(it.started_at) }}</span
+                                                >
+                                            </div>
+                                            <div v-if="hasDebugLog(it)" class="mt-1">
+                                                <button
+                                                    type="button"
+                                                    class="text-xs font-semibold text-slate-700 underline underline-offset-2 hover:text-slate-900"
+                                                    @click="openDebugDialog(it)"
+                                                >
+                                                    View details
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div
+                                            class="shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800"
+                                        >
+                                            running
+                                        </div>
+                                    </li>
+                                </ul>
+                            </div>
+
+                            <div class="rounded-md border border-slate-200 bg-white p-3">
+                                <div
+                                    class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500"
+                                >
+                                    Processed (recent)
+                                </div>
+                                <div v-if="items.done.length === 0" class="text-sm text-slate-600">
+                                    —
+                                </div>
+                                <ul v-else class="space-y-2 text-sm">
+                                    <li
+                                        v-for="it in items.done"
+                                        :key="it.product_uuid"
+                                        class="flex items-start justify-between gap-3"
+                                    >
+                                        <div class="min-w-0">
+                                            <div class="truncate font-medium text-slate-900">
+                                                {{ it.sku ?? it.product_uuid }}
+                                            </div>
+                                            <div
+                                                v-if="it.product_name"
+                                                class="truncate text-xs text-slate-700"
+                                            >
+                                                {{ it.product_name }}
+                                            </div>
+                                            <div class="text-xs text-slate-600">
+                                                <span v-if="it.finished_at"
+                                                    >finished
+                                                    {{
+                                                        formatTorontoDateTime(it.finished_at)
+                                                    }}</span
+                                                >
+                                                <span
+                                                    v-if="it.last_error && it.status !== 'skipped'"
+                                                >
+                                                    ·
+                                                    <span class="text-rose-700">{{
+                                                        it.last_error
+                                                    }}</span></span
+                                                >
+                                            </div>
+                                            <div v-if="hasDebugLog(it)" class="mt-1">
+                                                <button
+                                                    type="button"
+                                                    class="text-xs font-semibold text-slate-700 underline underline-offset-2 hover:text-slate-900"
+                                                    @click="openDebugDialog(it)"
+                                                >
+                                                    View details
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div
+                                            class="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold"
+                                            :class="
+                                                it.status === 'succeeded'
+                                                    ? 'bg-emerald-100 text-emerald-800'
+                                                    : it.status === 'failed'
+                                                      ? 'bg-rose-100 text-rose-800'
+                                                      : it.status === 'skipped'
+                                                        ? 'bg-amber-100 text-amber-800'
+                                                        : 'bg-slate-100 text-slate-700'
+                                            "
+                                        >
+                                            {{
+                                                it.status === 'skipped' &&
+                                                it.last_error === 'no_sources_found'
+                                                    ? 'not found'
+                                                    : it.status
+                                            }}
+                                        </div>
+                                    </li>
+                                </ul>
+                            </div>
                         </div>
                     </div>
-                </div>
                 </div>
 
                 <div v-else class="text-sm text-slate-600">
@@ -686,5 +889,3 @@ onUnmounted(() => stopPolling());
         :on-close="closeDebugDialog"
     />
 </template>
-
-

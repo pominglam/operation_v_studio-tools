@@ -915,7 +915,12 @@ it('renames image assets to SEO filenames before pushing images', function (): v
         static fn (array $call): bool => is_array($call['productSet'] ?? null),
     );
     expect($productSetCall)->not->toBeNull();
-    expect($productSetCall['productSet']['files'][0]['filename'] ?? null)->toBe($asset->filename);
+    expect($productSetCall['productSet']['files'][0]['filename'] ?? null)
+        ->toMatch('/^rg-test-kit-\d{2}\.png$/')
+        ->not->toContain('-'.$asset->id.'.');
+    expect($productSetCall['productSet']['files'][0]['originalSource'] ?? null)
+        ->toStartWith('https://tunnel.example/shopify-images/public/')
+        ->not->toMatch('/shopify-images\/\d+\//');
     expect($productSetCall['productSet'])->not->toHaveKey('tags');
 });
 

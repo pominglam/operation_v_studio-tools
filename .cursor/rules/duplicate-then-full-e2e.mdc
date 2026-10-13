@@ -1,0 +1,30 @@
+---
+description: Do not shortcut QA — duplicate the live product, reproduce the bug, finish the full flow, then purge
+alwaysApply: true
+---
+
+# Duplicate the live product, then go all the way
+
+Stopping at Cancel, skipping confirm, or inventing a blank `E2E-*` that is **not** a copy of the reported row is a **shortcut**. Shortcuts cost more tokens, more time, and more operator frustration than doing the full path once.
+
+## When the live product is off-limits
+
+Do **not** skip the flow. Do **not** stop at the dialog. Do this:
+
+1. **Duplicate** the live/operator row (same screen, same fields, same dialog path). SKU/name it `E2E-*`.
+2. **Replicate the bug** on that copy — same click, same required fields, same stuck button / wrong value.
+3. **Go all the way** — fill, enable, click the primary action, wait for success/error, prove the next surface (list / API / Shopify).
+4. **Purge** the duplicate and any Shopify/ERP debris before handoff (`agent-test-cleanup.mdc`).
+
+## Forbidden shortcuts
+
+- “I won’t touch live, so I won’t click Confirm”
+- Opening the operator dialog, Esc, and calling it QA
+- A made-up fixture that does **not** copy the reported product’s shape (wrong screen, empty fields, different SKU type)
+- Proving only the first step (dialog opens) and leaving persist / Shopify / delete untested
+
+## Related
+
+- `e2e-primary-action-mandatory.mdc` — fill, enable, click, prove
+- `operator-expectations.mdc` — live operator rows are not test data
+- `agent-test-cleanup.mdc` — purge `E2E-*` after the run

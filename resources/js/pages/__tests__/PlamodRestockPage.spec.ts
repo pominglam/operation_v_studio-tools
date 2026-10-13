@@ -251,6 +251,116 @@ describe('PlamodRestockPage', () => {
         ).toEqual(expect.objectContaining({ activeTab: 'new' }));
     });
 
+    it('includes cart-eligible new Bulk selections in the PLAMOD cart SKU count', async () => {
+        apiGet.mockImplementation(async (url: string) => {
+            if (url === '/api/v1/plamod/restock/proposal') {
+                return {
+                    data: {
+                        ok: true,
+                        data: {
+                            snapshot: {
+                                sync_log_id: 1,
+                                synced_at: '2026-07-27T12:00:00Z',
+                                item_count: 1,
+                            },
+                            shipping_percent: 5,
+                            exclusions: {
+                                excluded_series: [],
+                                excluded_product_terms: [],
+                            },
+                            existing: [],
+                            new_products: [
+                                {
+                                    sku: 'NEW-INCLUDED-1',
+                                    product_name: 'Included new kit',
+                                    barcode: null,
+                                    series: null,
+                                    category: null,
+                                    release_date: null,
+                                    release_date_label: null,
+                                    is_recent_release: false,
+                                    status: 'included',
+                                    order_qty: 2,
+                                    planned_maintain_qty: 1,
+                                    last_landed_cost: null,
+                                    new_landed_cost: {
+                                        product: '15.00',
+                                        shipping: '0.75',
+                                        landed: '15.75',
+                                    },
+                                    line_total: {
+                                        product: '30.00',
+                                        shipping: '1.50',
+                                        landed: '31.50',
+                                    },
+                                    cost_delta_high: false,
+                                    cost_delta_percent: null,
+                                    price_missing: false,
+                                    image_url: null,
+                                    plamod_pdp_url: null,
+                                },
+                            ],
+                            totals: {
+                                unique_products: 1,
+                                units: 2,
+                                product: '30.00',
+                                shipping: '1.50',
+                                landed: '31.50',
+                                lines_with_missing_price: 0,
+                                existing: {
+                                    unique_products: 0,
+                                    units: 0,
+                                    product: '0.00',
+                                    shipping: '0.00',
+                                    landed: '0.00',
+                                    lines_with_missing_price: 0,
+                                },
+                                new_products: {
+                                    unique_products: 1,
+                                    units: 2,
+                                    product: '30.00',
+                                    shipping: '1.50',
+                                    landed: '31.50',
+                                    lines_with_missing_price: 0,
+                                },
+                            },
+                            meta: {
+                                existing_count: 0,
+                                new_count: 1,
+                                dismissed_count: 0,
+                                undecided_new_count: 0,
+                                included_new_count: 1,
+                                new_missing_price_count: 0,
+                            },
+                        },
+                    },
+                };
+            }
+            if (url === '/api/v1/plamod/restock/sync-status') {
+                return { data: { data: { status: 'never' } } };
+            }
+            return { data: { data: { status: 'never' } } };
+        });
+
+        const wrapper = mount(PlamodRestockPage);
+        await flushPromises();
+
+        await wrapper.get('[data-testid="restock-tab-new"]').trigger('click');
+        await wrapper.get('[data-testid="restock-new-select-NEW-INCLUDED-1"]').setValue(true);
+        await flushPromises();
+
+        expect(wrapper.find('[data-testid="restock-cart-selection-bar"]').exists()).toBe(true);
+        expect(wrapper.get('[data-testid="restock-cart-selection-bar"]').text()).toContain(
+            '1 SKU(s) selected',
+        );
+        expect(wrapper.get('[data-testid="restock-cart-selection-bar"]').text()).toContain(
+            '2 unit(s)',
+        );
+        expect(wrapper.get('[data-testid="restock-add-to-plamod-cart"]').text()).toBe(
+            'Set selected in PLAMOD cart (1)',
+        );
+    });
+
     it('shows sync progress while refresh is running', async () => {
         apiGet.mockImplementation(async (url: string) => {
             if (url === '/api/v1/plamod/restock/proposal') {

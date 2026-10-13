@@ -1,0 +1,31 @@
+---
+description: Long-running frontend actions must show live progress after 5 seconds
+globs:
+  - "**/*.vue"
+  - "**/*.ts"
+  - "**/resources/js/**"
+alwaysApply: false
+---
+
+# Long-running frontend actions — progress after 5 seconds
+
+A spinner or disabled button labeled “Applying…” / “Saving…” is **not enough** when the wait can exceed **5 seconds**.
+
+## Required
+
+When a user-triggered action may take **more than 5 seconds** (Shopify sync, bulk push, large apply, import):
+
+1. **Immediate busy state** on the control (disabled + verb).
+2. After **5 seconds**, show a **status / progress line** that updates as work continues (step name, `N of M`, or percent). Frozen “Applying…” with no further change is a failed UX.
+3. Prefer a **progress endpoint** or streamed/polled status when the request itself is long — do not leave the operator staring at a single stuck label.
+4. On finish, replace progress with the outcome (success, skipped, errors).
+
+## Forbidden
+
+- Only toggling the button to “Applying…” for Shopify pull/push or other multi-SKU work.
+- A progress bar that never moves while SKUs are still being processed.
+
+## Related
+
+- `spa-list-mutation-performance.mdc` — per-row busy for fast mutations
+- `operator-expectations.mdc` — operator is not QA; they should see work happening

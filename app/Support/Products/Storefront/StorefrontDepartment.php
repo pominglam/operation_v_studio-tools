@@ -14,6 +14,8 @@ final class StorefrontDepartment
 
     public const string SCRIBING = 'scribing';
 
+    public const string SCRATCH_BUILDING = 'scratch-building';
+
     public const string ADHESIVES = 'adhesives';
 
     public const string WORKSHOP_MISC = 'workshop-misc';

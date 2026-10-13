@@ -6,6 +6,7 @@ namespace App\DAL\StorePreorders;
 
 use App\Models\Product;
 use App\Models\StorePreorder;
+use App\Support\StorePreorders\StorePreorderCloseMode;
 use App\Support\StorePreorders\StorePreorderIndexSort;
 use App\Support\StorePreorders\StorePreorderStatus;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -114,10 +115,24 @@ final class EloquentStorePreorderRepository implements StorePreorderRepository
             ->get();
     }
 
+    public function listOpenUntilSold(): Collection
+    {
+        return StorePreorder::query()
+            ->with(['product'])
+            ->where('status', StorePreorderStatus::OPEN)
+            ->where('close_mode', StorePreorderCloseMode::UNTIL_SOLD)
+            ->orderBy('id')
+            ->get();
+    }
+
     public function findByPlamodSku(string $sku): ?StorePreorder
     {
         /** @var StorePreorder|null $offer */
-        $offer = StorePreorder::query()->where('plamod_sku', '=', trim($sku))->first();
+        $offer = StorePreorder::query()
+            ->where('plamod_sku', '=', trim($sku))
+            ->orderByRaw('status = ? DESC', [StorePreorderStatus::OPEN])
+            ->orderByDesc('id')
+            ->first();
 
         return $offer;
     }
@@ -184,6 +199,8 @@ final class EloquentStorePreorderRepository implements StorePreorderRepository
 
         return StorePreorder::query()
             ->whereIn('plamod_sku', $skus)
+            ->orderByRaw('status = ?', [StorePreorderStatus::OPEN])
+            ->orderBy('id')
             ->get()
             ->keyBy(static fn (StorePreorder $row): string => (string) $row->plamod_sku);
     }
@@ -198,6 +215,7 @@ final class EloquentStorePreorderRepository implements StorePreorderRepository
             ->pluck('plamod_sku')
             ->map(static fn (mixed $sku): string => trim((string) $sku))
             ->filter(static fn (string $sku): bool => $sku !== '')
+            ->unique()
             ->values()
             ->all();
     }
@@ -271,6 +289,11 @@ final class EloquentStorePreorderRepository implements StorePreorderRepository
                 ->where(function (QueryBuilder $match): void {
                     $match->whereColumn('shopify_order_line_items.product_id', 'store_preorders.product_id')
                         ->orWhereColumn('shopify_order_line_items.sku', 'store_preorders.plamod_sku');
+                })
+                ->whereColumn('shopify_orders.ordered_at_shop_tz', '>=', 'store_preorders.opened_at')
+                ->where(function (QueryBuilder $window): void {
+                    $window->whereNull('store_preorders.closed_at')
+                        ->orWhereColumn('shopify_orders.ordered_at_shop_tz', '<=', 'store_preorders.closed_at');
                 });
         });
     }

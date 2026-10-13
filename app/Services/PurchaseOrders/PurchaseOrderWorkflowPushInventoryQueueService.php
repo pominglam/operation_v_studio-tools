@@ -6,10 +6,9 @@ namespace App\Services\PurchaseOrders;
 
 use App\DAL\Jobs\JobBatchItemRepository;
 use App\DAL\Products\ProductRepository;
-use App\DTOs\Shopify\ShopifyProductPushOptionsDTO;
 use App\Exceptions\Shopify\ShopifyAdminConfigurationException;
+use App\Jobs\PurchaseOrderWorkflowPushInventoryBulkJob;
 use App\Jobs\PurchaseOrderWorkflowPushInventoryFinalizeJob;
-use App\Jobs\PushSelectedProductToShopifyJob;
 use App\Services\PurchaseOrders\Exceptions\PurchaseOrderWorkflowPushInventoryException;
 use App\Services\Shopify\Admin\Write\ShopifyWriteScopeGuard;
 use Illuminate\Bus\Batch;
@@ -22,6 +21,8 @@ final class PurchaseOrderWorkflowPushInventoryQueueService
     public const string BATCH_NAME = 'po_workflow_push_inventory';
 
     private const string CACHE_PREFIX = 'po_workflow_push_inventory:';
+
+    private const string CONTEXT_PREFIX = 'po_workflow_push_inventory:context:';
 
     public function __construct(
         private readonly PurchaseOrderWorkflowPushInventoryService $pushInventory,
@@ -54,69 +55,51 @@ final class PurchaseOrderWorkflowPushInventoryQueueService
             throw new PurchaseOrderWorkflowPushInventoryException('No eligible products to push.');
         }
 
-        try {
-            $this->scopeGuard->assertWriteProductsScope();
-            $this->scopeGuard->assertWriteInventoryScope();
-        } catch (ShopifyAdminConfigurationException $e) {
-            throw new PurchaseOrderWorkflowPushInventoryException($e->getMessage());
+        return $this->dispatchPushBatch($purchaseOrderUuid, $uuids, [
+            'location_gid' => $preview['location_gid'],
+            'location_name' => $preview['location_name'],
+            'images_enabled' => (bool) ($preview['images_enabled'] ?? false),
+            'skipped' => count($preview['products']) - count($uuids),
+        ]);
+    }
+
+    /**
+     * Queue a new batch containing only the failed products from a finished push batch.
+     *
+     * @return array{resumed: bool, new_batch_id: string|null, queued: int, reason: string|null}
+     */
+    public function retryFailed(string $batchId): array
+    {
+        $batch = Bus::findBatch($batchId);
+        if ($batch === null) {
+            throw new PurchaseOrderWorkflowPushInventoryException('Push batch not found.');
+        }
+        if ($batch->cancelled()) {
+            return $this->retryResult(false, null, 0, 'batch_cancelled');
+        }
+        $this->batchItems->backfillFromQueueTables($batchId);
+        if ($this->batchItems->listProductUuidsByStatus($batchId, ['running', 'queued']) !== []) {
+            throw new PurchaseOrderWorkflowPushInventoryException('batch_still_running');
         }
 
-        $pushOptions = ShopifyProductPushOptionsDTO::allEnabled()->toArray();
-        $optionsLine = '[job] push_options=info,images,quantities,price,publish_status,sales_channels';
-
-        $jobs = [];
-        $itemProducts = [];
-        $existing = $this->products->findByUuids($uuids)->keyBy('uuid');
-
-        foreach ($uuids as $uuid) {
-            $product = $existing->get($uuid);
-            if ($product === null) {
-                continue;
-            }
-
-            $jobs[] = new PushSelectedProductToShopifyJob(
-                (string) Str::uuid(),
-                (string) $uuid,
-                $pushOptions,
-            );
-
-            $itemProducts[] = [
-                'product_uuid' => (string) $uuid,
-                'sku' => is_string($product->sku ?? null) ? (string) $product->sku : null,
-                'vendor' => is_string($product->vendor ?? null) ? (string) $product->vendor : null,
-                'debug_log' => $optionsLine,
-            ];
+        $failed = $this->batchItems->listProductUuidsByStatus($batchId, ['failed']);
+        if ($failed === []) {
+            return $this->retryResult(false, null, 0, 'nothing_to_resume');
         }
 
-        if ($jobs === []) {
-            throw new PurchaseOrderWorkflowPushInventoryException('No eligible products to push.');
+        $cached = Cache::get($this->cacheKey($batchId));
+        $purchaseOrderUuid = is_array($cached) && is_string($cached['purchase_order_uuid'] ?? null)
+            ? $cached['purchase_order_uuid']
+            : '';
+        if ($purchaseOrderUuid === '') {
+            throw new PurchaseOrderWorkflowPushInventoryException('push_batch_metadata_missing');
         }
 
-        $batch = Bus::batch($jobs)
-            ->name(self::BATCH_NAME)
-            ->allowFailures()
-            ->finally(function (Batch $batch) use ($purchaseOrderUuid): void {
-                PurchaseOrderWorkflowPushInventoryFinalizeJob::dispatch($purchaseOrderUuid, $batch->id);
-            })
-            ->dispatch();
+        /** @var array<string, mixed> $previewMeta */
+        $previewMeta = is_array($cached['preview_meta'] ?? null) ? $cached['preview_meta'] : [];
+        $queued = $this->dispatchPushBatch($purchaseOrderUuid, $failed, $previewMeta);
 
-        $this->batchItems->insertQueued($batch->id, $itemProducts);
-
-        Cache::put($this->cacheKey($batch->id), [
-            'purchase_order_uuid' => $purchaseOrderUuid,
-            'finalize_status' => 'pending',
-            'preview_meta' => [
-                'location_gid' => $preview['location_gid'],
-                'location_name' => $preview['location_name'],
-                'images_enabled' => (bool) ($preview['images_enabled'] ?? false),
-                'skipped' => count($preview['products']) - count($uuids),
-            ],
-        ], now()->addHours(24));
-
-        return [
-            'batch_id' => $batch->id,
-            'queued' => count($itemProducts),
-        ];
+        return $this->retryResult(true, $queued['batch_id'], $queued['queued'], null);
     }
 
     /**
@@ -134,11 +117,16 @@ final class PurchaseOrderWorkflowPushInventoryQueueService
             throw new PurchaseOrderWorkflowPushInventoryException('Push batch not found.');
         }
 
-        $total = (int) $batch->totalJobs;
-        $pending = (int) $batch->pendingJobs;
+        $usesBulkProgress = array_key_exists('bulk_progress_percent', $cached);
+        $total = $usesBulkProgress ? (int) ($cached['bulk_total'] ?? 0) : (int) $batch->totalJobs;
+        $processed = $usesBulkProgress
+            ? (int) ($cached['bulk_processed'] ?? 0)
+            : max(0, (int) $batch->totalJobs - (int) $batch->pendingJobs);
+        $pending = max(0, $total - $processed);
         $failed = (int) $batch->failedJobs;
-        $processed = max(0, $total - $pending);
-        $percent = $total > 0 ? (int) round(($processed / $total) * 100) : 100;
+        $percent = $usesBulkProgress
+            ? (int) $cached['bulk_progress_percent']
+            : ($total > 0 ? (int) round(($processed / $total) * 100) : 100);
 
         $batchPayload = [
             'id' => $batch->id,
@@ -182,12 +170,125 @@ final class PurchaseOrderWorkflowPushInventoryQueueService
         return [
             'phase' => 'pushing',
             'batch' => $batchPayload,
+            'message' => is_string($cached['bulk_message'] ?? null) ? $cached['bulk_message'] : null,
+        ];
+    }
+
+    /**
+     * @param  array<int, string>  $uuids
+     * @param  array<string, mixed>  $previewMeta
+     * @return array{batch_id: string, queued: int}
+     */
+    private function dispatchPushBatch(string $purchaseOrderUuid, array $uuids, array $previewMeta): array
+    {
+        try {
+            $this->scopeGuard->assertWriteProductsScope();
+            $this->scopeGuard->assertWriteInventoryScope();
+        } catch (ShopifyAdminConfigurationException $e) {
+            throw new PurchaseOrderWorkflowPushInventoryException($e->getMessage());
+        }
+
+        [$productUuids, $itemProducts] = $this->queuedItems($uuids);
+        if ($productUuids === []) {
+            throw new PurchaseOrderWorkflowPushInventoryException('No eligible products to push.');
+        }
+
+        $contextId = (string) Str::uuid();
+        Cache::put(self::contextKey($contextId), [
+            'purchase_order_uuid' => $purchaseOrderUuid,
+            'product_uuids' => $productUuids,
+            'location_gid' => $previewMeta['location_gid'] ?? '',
+            'preview_meta' => $previewMeta,
+        ], now()->addHours(24));
+
+        $batch = Bus::batch([new PurchaseOrderWorkflowPushInventoryBulkJob($contextId)])
+            ->name(self::BATCH_NAME)
+            ->allowFailures()
+            ->finally(function (Batch $batch) use ($purchaseOrderUuid): void {
+                PurchaseOrderWorkflowPushInventoryFinalizeJob::dispatch($purchaseOrderUuid, $batch->id);
+            })
+            ->dispatch();
+
+        $this->batchItems->insertQueued($batch->id, $itemProducts);
+        Cache::put($this->cacheKey($batch->id), [
+            'purchase_order_uuid' => $purchaseOrderUuid,
+            'finalize_status' => 'pending',
+            'preview_meta' => $previewMeta,
+            'bulk_total' => count($productUuids),
+            'bulk_processed' => 0,
+            'bulk_progress_percent' => 0,
+            'bulk_message' => 'Preparing Shopify bulk push…',
+        ], now()->addHours(24));
+
+        return [
+            'batch_id' => $batch->id,
+            'queued' => count($itemProducts),
+        ];
+    }
+
+    /**
+     * @param  array<int, string>  $uuids
+     * @return array{0: list<string>, 1: list<array{product_uuid: string, sku: string|null, vendor: string|null, debug_log: string}>}
+     */
+    private function queuedItems(array $uuids): array
+    {
+        $optionsLine = '[job] push_options=info,images,quantities,price,publish_status,sales_channels bulk=productSet';
+        $itemProducts = [];
+        $productUuids = [];
+        $existing = $this->products->findByUuids($uuids)->keyBy('uuid');
+        foreach ($uuids as $uuid) {
+            $product = $existing->get($uuid);
+            if ($product === null) {
+                continue;
+            }
+            $productUuids[] = (string) $uuid;
+            $itemProducts[] = [
+                'product_uuid' => (string) $uuid,
+                'sku' => is_string($product->sku ?? null) ? (string) $product->sku : null,
+                'vendor' => is_string($product->vendor ?? null) ? (string) $product->vendor : null,
+                'debug_log' => $optionsLine,
+            ];
+        }
+
+        return [$productUuids, $itemProducts];
+    }
+
+    /**
+     * @return array{resumed: bool, new_batch_id: string|null, queued: int, reason: string|null}
+     */
+    private function retryResult(bool $resumed, ?string $batchId, int $queued, ?string $reason): array
+    {
+        return [
+            'resumed' => $resumed,
+            'new_batch_id' => $batchId,
+            'queued' => $queued,
+            'reason' => $reason,
         ];
     }
 
     public function cacheKey(string $batchId): string
     {
         return self::CACHE_PREFIX.$batchId;
+    }
+
+    public static function contextKey(string $contextId): string
+    {
+        return self::CONTEXT_PREFIX.$contextId;
+    }
+
+    public function storeBulkProgress(string $batchId, int $processed, int $total, string $message): void
+    {
+        $cached = Cache::get($this->cacheKey($batchId));
+        if (! is_array($cached)) {
+            return;
+        }
+
+        $percent = $total > 0 ? (int) floor(($processed / $total) * 100) : 0;
+        $cached['bulk_total'] = $total;
+        $cached['bulk_processed'] = $processed;
+        $cached['bulk_progress_percent'] = min(99, $percent);
+        $cached['bulk_message'] = $message;
+        Cache::put($this->cacheKey($batchId), $cached, now()->addHours(24));
     }
 
     /**

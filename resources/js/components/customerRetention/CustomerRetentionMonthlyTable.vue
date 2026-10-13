@@ -21,7 +21,10 @@ function barWidth(part: number, whole: number): string {
 </script>
 
 <template>
-    <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+    <div
+        class="max-h-[70vh] overflow-auto rounded-lg border border-slate-200 bg-white"
+        data-testid="customer-retention-monthly-table-scroll"
+    >
         <div class="border-b border-slate-100 px-3 py-2">
             <h2 class="text-sm font-semibold text-slate-900">Month by month</h2>
             <p class="mt-0.5 text-xs text-slate-500">
@@ -31,8 +34,11 @@ function barWidth(part: number, whole: number): string {
                 low until people have had time to come back.
             </p>
         </div>
-        <table class="min-w-full text-left text-sm">
-            <thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+        <table class="min-w-full text-left text-sm" data-testid="customer-retention-monthly-table">
+            <thead
+                class="sticky top-0 z-20 bg-slate-50 text-xs uppercase tracking-wide text-slate-500 shadow-sm"
+                data-testid="customer-retention-monthly-table-header"
+            >
                 <tr>
                     <th class="px-3 py-2 font-medium">Month</th>
                     <th class="px-3 py-2 text-right font-medium">New</th>

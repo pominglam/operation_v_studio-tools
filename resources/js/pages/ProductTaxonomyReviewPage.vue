@@ -187,6 +187,56 @@ function applyFilters(filters: TaxonomyReviewFilterPayload): void {
     void loadItems();
 }
 
+function mergeApprovedVerification(
+    current: TaxonomyVerification,
+    next: TaxonomyVerification,
+): TaxonomyVerification {
+    return {
+        ...current,
+        ...next,
+        series_resolution: next.series_resolution ?? current.series_resolution,
+        product: {
+            ...current.product,
+            ...next.product,
+        },
+    };
+}
+
+function shiftSummaryCount(
+    status: TaxonomyVerification['status'],
+    delta: number,
+    confidence: number,
+): void {
+    if (status === 'proposed') {
+        summary.value.proposed = Math.max(0, summary.value.proposed + delta);
+        if (confidence <= 75) {
+            summary.value.low_confidence = Math.max(0, summary.value.low_confidence + delta);
+        }
+        return;
+    }
+    if (status === 'verified') {
+        summary.value.verified = Math.max(0, summary.value.verified + delta);
+        return;
+    }
+    summary.value.overridden = Math.max(0, summary.value.overridden + delta);
+}
+
+function applyApprovalLocally(current: TaxonomyVerification, next: TaxonomyVerification): void {
+    const merged = mergeApprovedVerification(current, next);
+    if (current.status !== merged.status) {
+        shiftSummaryCount(current.status, -1, current.overall_confidence);
+        shiftSummaryCount(merged.status, 1, current.overall_confidence);
+    }
+    const statusFilter = reviewFilters.value.status;
+    if (statusFilter === '' || merged.status === statusFilter) {
+        items.value = items.value.map((row) => (row.id === current.id ? merged : row));
+        return;
+    }
+    items.value = items.value.filter((row) => row.id !== current.id);
+    totalMatching.value = Math.max(0, totalMatching.value - 1);
+    selectedIds.value = selectedIds.value.filter((id) => id !== current.id);
+}
+
 async function approve(
     item: TaxonomyVerification,
     values: TaxonomyValues | null,
@@ -195,15 +245,18 @@ async function approve(
     busyId.value = item.id;
     error.value = null;
     try {
-        await api.patch(`/api/v1/products/taxonomy/verifications/${item.id}/approve`, {
-            values: values ?? {},
-            operator: 'local-operator',
-            notes,
-        });
+        const response = await api.patch<{ data: TaxonomyVerification }>(
+            `/api/v1/products/taxonomy/verifications/${item.id}/approve`,
+            {
+                values: values ?? {},
+                operator: 'local-operator',
+                notes,
+            },
+        );
+        applyApprovalLocally(item, response.data.data);
         notice.value = values
             ? `Saved override for ${item.product.sku}.`
             : `Approved ${item.product.sku}.`;
-        await Promise.all([loadSummary(), loadItems()]);
     } catch {
         error.value = `Unable to approve ${item.product.sku}.`;
     } finally {
@@ -253,15 +306,18 @@ async function saveSeriesDecision(
     busyId.value = item.id;
     error.value = null;
     try {
-        await api.patch(`/api/v1/products/taxonomy/verifications/${item.id}/approve`, {
-            values: { series },
-            operator: 'local-operator',
-            notes,
-        });
+        const response = await api.patch<{ data: TaxonomyVerification }>(
+            `/api/v1/products/taxonomy/verifications/${item.id}/approve`,
+            {
+                values: { series },
+                operator: 'local-operator',
+                notes,
+            },
+        );
+        applyApprovalLocally(item, response.data.data);
         notice.value = `Saved series for ${item.product.sku}.`;
         seriesDialogOpen.value = false;
         seriesDialogItem.value = null;
-        await Promise.all([loadSummary(), loadItems()]);
     } catch {
         error.value = `Unable to save series for ${item.product.sku}.`;
     } finally {
@@ -358,9 +414,9 @@ onMounted(() => {
                 <p class="mt-1 max-w-3xl text-sm text-slate-600">
                     Verify evidence-backed canonical fields before Shopify receives additive
                     taxonomy metafields. Click a <strong>Series</strong> value to compare ERP,
-                    Plamod, rules, wiki, and Bandai sources, then save your decision. Select any
-                    row (including verified) for bulk updates or to re-run taxonomy research on
-                    only those SKUs.
+                    Plamod, rules, wiki, and Bandai sources, then save your decision. Select any row
+                    (including verified) for bulk updates or to re-run taxonomy research on only
+                    those SKUs.
                 </p>
             </div>
             <div class="flex flex-wrap gap-2">
@@ -398,9 +454,7 @@ onMounted(() => {
                     :disabled="loading || researchSelectedBusy || selectedIds.length === 0"
                     @click="researchSelectedOpen = true"
                 >
-                    Research selected{{
-                        selectedIds.length > 0 ? ` (${selectedIds.length})` : ''
-                    }}
+                    Research selected{{ selectedIds.length > 0 ? ` (${selectedIds.length})` : '' }}
                 </button>
             </div>
         </header>
@@ -439,16 +493,18 @@ onMounted(() => {
             class="text-sm text-slate-600"
             data-testid="taxonomy-result-count"
         >
-            Showing page {{ page }} of {{ lastPage }} —
-            <strong>{{ totalMatching }}</strong> row(s) match the active filters (latest research
-            run has {{ summary.total }} total).
+            Showing page {{ page }} of {{ lastPage }} — <strong>{{ totalMatching }}</strong> row(s)
+            match the active filters (latest research run has {{ summary.total }} total).
         </p>
 
         <section class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
             <div v-if="loading" class="p-8 text-center text-sm text-slate-500">
                 Loading taxonomy…
             </div>
-            <div v-else-if="items.length === 0" class="space-y-3 p-8 text-center text-sm text-slate-600">
+            <div
+                v-else-if="items.length === 0"
+                class="space-y-3 p-8 text-center text-sm text-slate-600"
+            >
                 <p>No taxonomy records match the <strong>active</strong> filters.</p>
                 <p class="mx-auto max-w-xl text-slate-700">
                     Loaded status filter:

@@ -1,0 +1,44 @@
+---
+description: When changing one surface, verify related ERP/storefront/API features in the same task
+globs:
+  - "**/*"
+alwaysApply: true
+---
+
+# Related features verification
+
+A fix or count on **one screen** is incomplete if **sibling surfaces** that share the same data still lie. Before handoff, map the change to the feature catalog (`docs/features/**`) and spot-check every related path.
+
+Complements **`intent-and-data-verification.mdc`**, **`verification-handoff-gate.mdc`**, and **`features-documentation-catalog.mdc`**.
+
+## When this applies
+
+Any task that touches **observable business data** (counts, money, status, caps, inventory, filters, CTAs) — not refactors with zero operator/customer difference.
+
+## Minimum workflow
+
+1. **Name the domain** (e.g. store preorders, PO costing, MK filters).
+2. **Open the feature doc** under `docs/features/` for that domain (cheat sheet in `docs/features/README.md`).
+3. **List related surfaces** from that doc (ERP route, API, Shopify mirror, storefront URL, jobs/webhooks).
+4. **Write one intent line per surface** — same contract style as intent verification.
+5. **Verify each** on real data (HTTP JSON, DB sample, browser on customer URL). A pass on only the screen the user named is **incomplete**.
+
+## Example — store preorders (5074303 / cap / units)
+
+| Surface | What to check |
+| --- | --- |
+| **`/store-preorders`** | `unit_qty` / `order_count` vs cap; status Open vs Closed |
+| **Shopify Admin** | Order count and line qty for the SKU; `(PO)` line properties |
+| **ERP mirror** | `shopify_order_line_items` + `StorePreorderOrderStatsService` rules (`opened_at`, preorder scope, not cancelled) |
+| **Order sync** | Missing rows → run reconcile / webhook path; do not assume UI math is wrong first |
+| **PDP** `/products/{handle}` | Deposit/ETA copy; **Pre-order** vs **Preorder full** vs **Preorder closed** when inventory 0 |
+| **`/collections/pre-orders`** | Card CTA matches PDP; filters still list the kit when spec says it should |
+| **`/orders`** | Pre-order filter includes eligible deposit orders |
+
+Cap hit with ERP still **Open** is **documented** (`docs/features/screens/store-preorders.md` — full at qty 0 until close date or operator Close). That is not a units bug; verify **PLP + PDP + search** show **Preorder full** (badge + button), not **Sold out** + **Pre-order**. See `ovs-shopify-theme/docs/storefront-store-preorder-cta-parity.md`.
+
+## Handoff
+
+Brief **Verified** note must mention **more than one layer** when the task was data/count/status (e.g. “Shopify 6 lines, ERP mirror 6 after reconcile, PDP Preorder full at cap 6”).
+
+If only one surface was checked, say **incomplete** and name the unchecked URLs/routes.

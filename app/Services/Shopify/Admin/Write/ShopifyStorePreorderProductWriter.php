@@ -8,6 +8,7 @@ use App\Contracts\Shopify\ShopifyAdminGraphQlClientInterface;
 use App\Exceptions\Shopify\ShopifyGraphQlException;
 use App\Services\Shopify\Admin\GraphQl\ShopifyAdminGraphQlMutations;
 use App\Support\Products\Storefront\StorefrontTag;
+use App\Support\Shopify\ShopifyProductPublicationContract;
 use Illuminate\Support\Facades\Log;
 
 final class ShopifyStorePreorderProductWriter
@@ -43,6 +44,8 @@ final class ShopifyStorePreorderProductWriter
             ];
         }
 
+        ShopifyProductPublicationContract::assertMetafieldSet($metafields);
+
         $response = $this->client->query(ShopifyAdminGraphQlMutations::METAFIELDS_SET, [
             'metafields' => $metafields,
         ]);
@@ -52,6 +55,7 @@ final class ShopifyStorePreorderProductWriter
     public function tag(string $productGid, string $sku): void
     {
         $this->assertCanWrite();
+        ShopifyProductPublicationContract::assertTag(StorefrontTag::STORE_PREORDER);
         $startedAt = microtime(true);
         Log::channel('shopify')->info('shopify.write.store_preorder.tag.start', [
             'sku' => $sku,
@@ -71,6 +75,7 @@ final class ShopifyStorePreorderProductWriter
     public function untag(string $productGid, string $sku): void
     {
         $this->assertCanWrite();
+        ShopifyProductPublicationContract::assertTag(StorefrontTag::STORE_PREORDER);
         $startedAt = microtime(true);
         Log::channel('shopify')->info('shopify.write.store_preorder.untag.start', [
             'sku' => $sku,

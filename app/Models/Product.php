@@ -48,6 +48,7 @@ use Illuminate\Support\Str;
  * @property int|null $filled_qty
  * @property int|null $available_qty
  * @property int|null $hold_qty
+ * @property int $additional_hold_qty
  * @property int|null $maintain_qty
  * @property string|null $extended
  * @property string|null $latest_unit_cost
@@ -56,6 +57,9 @@ use Illuminate\Support\Str;
  */
 final class Product extends Model
 {
+    /** @var list<array{id: string, name: string, qty: int}> */
+    public array $loadedSiteHolds = [];
+
     /** @var array<int, string> */
     protected $fillable = [
         'uuid',
@@ -94,6 +98,7 @@ final class Product extends Model
         'filled_qty',
         'available_qty',
         'hold_qty',
+        'additional_hold_qty',
         'maintain_qty',
         'extended',
         'latest_unit_cost',
@@ -106,6 +111,7 @@ final class Product extends Model
         'filled_qty' => 'integer',
         'available_qty' => 'integer',
         'hold_qty' => 'integer',
+        'additional_hold_qty' => 'integer',
         'maintain_qty' => 'integer',
         'yen_price' => 'integer',
         'bandai_launch_date' => 'date',
@@ -138,6 +144,9 @@ final class Product extends Model
             }
             if ($product->isDirty('hold_qty') && $product->hold_qty !== null) {
                 $product->hold_qty = max(0, (int) $product->hold_qty);
+            }
+            if ($product->isDirty('additional_hold_qty') && $product->additional_hold_qty !== null) {
+                $product->additional_hold_qty = max(0, (int) $product->additional_hold_qty);
             }
         });
     }

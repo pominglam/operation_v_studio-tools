@@ -11,11 +11,13 @@ use Illuminate\Support\Facades\DB;
 final class PlamodPreorderOfferUpsertService
 {
     /**
+     * JSON object keys that look numeric become int array keys in PHP.
+     *
      * @param  array<int, array<string, mixed>>  $offers
      */
-    public function replaceForSku(string $sku, array $offers): void
+    public function replaceForSku(string|int $sku, array $offers): void
     {
-        $sku = trim($sku);
+        $sku = trim((string) $sku);
         if ($sku === '') {
             return;
         }

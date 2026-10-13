@@ -6,6 +6,7 @@ namespace App\Services\StorePreorders\Listing;
 
 use App\DTOs\StorePreorders\StorePreorderListingPreview;
 use App\Services\StorePreorders\Exceptions\StorePreorderListingCrawlException;
+use App\Services\StorePreorders\StorePreorderSuggestedSellService;
 use App\Support\StorePreorders\StorePreorderManualSku;
 use Illuminate\Support\Facades\Http;
 
@@ -14,6 +15,7 @@ final class StorePreorderListingPreviewService
     public function __construct(
         private readonly StorePreorderListingCrawlerRegistry $crawlers,
         private readonly StorePreorderListingPhotoStagingService $photos,
+        private readonly StorePreorderSuggestedSellService $suggestedSell,
     ) {}
 
     public function preview(string $url): StorePreorderListingPreview
@@ -32,19 +34,48 @@ final class StorePreorderListingPreviewService
         $crawl = $crawler->crawl($url);
         $images = $this->stageImages($crawl->imageUrls);
         $price = $crawl->retailPriceCad;
+        $suggestedSku = trim((string) ($crawl->suggestedSku ?? ''));
+        if ($suggestedSku === '') {
+            $suggestedSku = StorePreorderManualSku::fromName($crawl->title);
+        }
+        $driver = $crawler->driver();
+        $catalog = $this->catalogSuggest($driver, $price);
 
         return new StorePreorderListingPreview(
             host: $host,
-            crawler: 'shopify',
+            crawler: $driver,
             title: $crawl->title,
-            suggestedSku: StorePreorderManualSku::fromName($crawl->title),
+            suggestedSku: $suggestedSku,
             descriptionHtml: $crawl->descriptionHtml,
             etaDate: $crawl->etaDate,
+            windowEndsOn: $crawl->windowEndsOn,
             retailPriceCad: $price,
             retailPriceNote: $price !== null ? $host.' $'.$price : null,
             images: $images,
             sourceUrl: $crawl->sourceUrl,
+            suggestedSellingPriceCad: $catalog['sell'],
+            estimatedLandedCad: $catalog['landed'],
+            shippingPercent: $catalog['shipping_percent'],
         );
+    }
+
+    /**
+     * Plamod PDP $ is PO/preorder cost. Same catalog snap as PO set-prices
+     * (`OpvStandardCatalogPrice`) via estimated landed + OPV margin.
+     *
+     * @return array{sell: ?string, landed: ?string, shipping_percent: ?float}
+     */
+    private function catalogSuggest(string $driver, ?string $poCost): array
+    {
+        if ($driver !== 'plamod') {
+            return ['sell' => null, 'landed' => null, 'shipping_percent' => null];
+        }
+
+        return [
+            'sell' => $this->suggestedSell->fromPoCost($poCost),
+            'landed' => $this->suggestedSell->estimatedLanded($poCost),
+            'shipping_percent' => $this->suggestedSell->shippingPercent(),
+        ];
     }
 
     /**

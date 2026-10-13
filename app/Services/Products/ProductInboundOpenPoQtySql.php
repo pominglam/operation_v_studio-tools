@@ -20,7 +20,11 @@ final class ProductInboundOpenPoQtySql
 
         return '(
             select coalesce(sum(
-                case when coalesce(poi.qty_ordered, 0) > 0 then coalesce(poi.qty_ordered, 0) else 0 end
+                case
+                    when coalesce(poi.qty_ordered, 0) - coalesce(poi.qty_applied_to_inventory, 0) > 0
+                    then coalesce(poi.qty_ordered, 0) - coalesce(poi.qty_applied_to_inventory, 0)
+                    else 0
+                end
             ), 0)
             from purchase_order_items poi
             inner join purchase_orders po on po.id = poi.purchase_order_id

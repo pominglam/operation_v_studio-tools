@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { api } from '../../lib/api';
 import { shopifyInvoiceLineTitle } from '../../lib/specialOrderShopifyInvoice';
+import { formatSpecialOrderProductQtyLabel } from '../../lib/specialOrderQuantity';
 import type { SpecialOrder } from '../../types/specialOrders';
 import type { ShopifyCustomerSuggestion } from '../../types/specialShopifyInvoices';
 
@@ -57,7 +58,10 @@ const summaryNote = computed(() => {
 });
 
 function resetForm(): void {
-    lineTitle.value = shopifyInvoiceLineTitle(props.kind, props.order.product_name);
+    lineTitle.value = shopifyInvoiceLineTitle(
+        props.kind,
+        formatSpecialOrderProductQtyLabel(props.order.product_name, props.order.quantity),
+    );
     customerMode.value = 'search';
     customerQuery.value = '';
     customerSuggestions.value = [];
@@ -188,7 +192,11 @@ async function submit(): Promise<void> {
         >
             <header class="cao-shopify-invoice-dialog__head">
                 <h3 class="cao-shopify-invoice-dialog__title">{{ dialogTitle }}</h3>
-                <button type="button" class="cao-shopify-invoice-dialog__close" @click="emit('close')">
+                <button
+                    type="button"
+                    class="cao-shopify-invoice-dialog__close"
+                    @click="emit('close')"
+                >
                     ×
                 </button>
             </header>
@@ -217,7 +225,10 @@ async function submit(): Promise<void> {
                     </div>
                 </div>
 
-                <div v-if="kind === 'balance' && order.shopify_invoices?.deposit" class="po-beta__hint">
+                <div
+                    v-if="kind === 'balance' && order.shopify_invoices?.deposit"
+                    class="po-beta__hint"
+                >
                     Deposit draft:
                     <a
                         v-if="order.shopify_invoices.deposit.admin_url"
@@ -240,7 +251,10 @@ async function submit(): Promise<void> {
                     </label>
                 </div>
 
-                <div v-if="needsCustomerPicker && customerMode === 'search'" class="cao-shopify-invoice-dialog__field">
+                <div
+                    v-if="needsCustomerPicker && customerMode === 'search'"
+                    class="cao-shopify-invoice-dialog__field"
+                >
                     <span class="po-beta__label">Shopify customer</span>
                     <div class="cao-shopify-invoice-dialog__suggest-wrap">
                         <input
@@ -280,11 +294,19 @@ async function submit(): Promise<void> {
                     <div class="cao-shopify-invoice-dialog__name-row">
                         <label class="cao-shopify-invoice-dialog__field">
                             <span class="po-beta__label">First name</span>
-                            <input v-model="customerFirstName" type="text" class="po-beta__control" />
+                            <input
+                                v-model="customerFirstName"
+                                type="text"
+                                class="po-beta__control"
+                            />
                         </label>
                         <label class="cao-shopify-invoice-dialog__field">
                             <span class="po-beta__label">Last name</span>
-                            <input v-model="customerLastName" type="text" class="po-beta__control" />
+                            <input
+                                v-model="customerLastName"
+                                type="text"
+                                class="po-beta__control"
+                            />
                         </label>
                     </div>
                 </template>

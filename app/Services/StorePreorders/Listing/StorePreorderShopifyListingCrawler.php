@@ -29,6 +29,11 @@ final class StorePreorderShopifyListingCrawler implements StorePreorderListingCr
         return self::HOSTS;
     }
 
+    public function driver(): string
+    {
+        return 'shopify';
+    }
+
     public function crawl(string $url): StorePreorderListingCrawlResult
     {
         $jsUrl = $this->productJsUrl($url);

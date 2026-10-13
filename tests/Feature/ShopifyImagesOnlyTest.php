@@ -83,6 +83,19 @@ it('serves signed shopify image URLs (and 404s without signature)', function ():
     $res3 = $this->get("/shopify-images/{$asset->id}/{$pathSigned['expires']}/{$pathSigned['signature']}/test.png");
     $res3->assertOk();
     $res3->assertHeader('Content-Type', 'image/png');
+
+    $publicToken = $signer->publicTokenFor((int) $asset->id);
+    expect($publicToken)
+        ->not->toContain('/'.$asset->id.'/')
+        ->and($signer->assetIdFromPublicToken($publicToken))->toBe((int) $asset->id);
+    $public = $this->get(
+        "/shopify-images/public/{$publicToken}/{$pathSigned['expires']}/{$pathSigned['signature']}/test.png",
+    );
+    $public->assertOk();
+    $public->assertHeader('Content-Type', 'image/png');
+    $this->get(
+        "/shopify-images/public/{$publicToken}x/{$pathSigned['expires']}/{$pathSigned['signature']}/test.png",
+    )->assertNotFound();
 });
 
 it('repairs missing storage_path on demand by checksum (serves image)', function (): void {

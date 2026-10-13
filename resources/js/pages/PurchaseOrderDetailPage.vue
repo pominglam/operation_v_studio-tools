@@ -68,6 +68,7 @@ type PurchaseOrderItem = {
     qty_shipped: number | null;
     qty_received: number | null;
     qty_damaged: number;
+    qty_applied_to_inventory: number;
     available: number | null;
     maintain: number | null;
     not_arrived: number | null;
@@ -1031,7 +1032,10 @@ async function pollPushInventoryStatus(batchId: string): Promise<void> {
         pushInventoryProgressPercent.value = percent;
 
         if (data.phase === 'pushing') {
-            pushInventoryPhaseLabel.value = `Pushing to Shopify… ${percent}%`;
+            pushInventoryPhaseLabel.value =
+                data.message && data.message !== ''
+                    ? data.message
+                    : `Pushing to Shopify… ${percent}%`;
             return false;
         }
         if (data.phase === 'finalizing') {
@@ -1824,12 +1828,10 @@ async function applyInventoryCheckToQtyReceived(): Promise<void> {
             ok: boolean;
             data: {
                 lines_updated: number;
+                total_received_added: number;
+                already_applied: boolean;
+                prior_total_received_added: number;
                 warnings: ApplyInventoryCheckWarning[];
-                reset?: {
-                    movements_deleted: number;
-                    lots_deleted: number;
-                    qty_received_cleared: number;
-                };
             };
         }>(
             `/api/v1/purchase-orders/${po.value.id}/apply-inventory-check`,
@@ -1844,21 +1846,22 @@ async function applyInventoryCheckToQtyReceived(): Promise<void> {
             res.data as {
                 data?: {
                     lines_updated: number;
+                    total_received_added: number;
+                    already_applied: boolean;
+                    prior_total_received_added: number;
                     warnings: ApplyInventoryCheckWarning[];
-                    reset?: {
-                        movements_deleted: number;
-                        lots_deleted: number;
-                        qty_received_cleared: number;
-                    };
                 };
             }
-        ).data ?? { lines_updated: 0, warnings: [] };
-        const r = data.reset;
-        const resetPart =
-            r != null
-                ? ` Cleared ${r.qty_received_cleared} line(s); removed ${r.lots_deleted} lot(s) and ${r.movements_deleted} movement(s).`
-                : '';
-        applyInventoryCheckSummary.value = `Updated qty received on ${data.lines_updated} line(s) from the selected inventory check.${resetPart}`;
+        ).data ?? {
+            lines_updated: 0,
+            total_received_added: 0,
+            already_applied: false,
+            prior_total_received_added: 0,
+            warnings: [],
+        };
+        applyInventoryCheckSummary.value = data.already_applied
+            ? `This inventory check was already applied to this PO (${data.prior_total_received_added} unit(s)); no quantities were added again.`
+            : `Added ${data.total_received_added} received unit(s) across ${data.lines_updated} PO line(s). Existing received quantities were kept.`;
         applyInventoryCheckWarnings.value = Array.isArray(data.warnings) ? data.warnings : [];
         for (const k of Object.keys(qtyReceivedDrafts)) {
             delete qtyReceivedDrafts[Number(k)];
@@ -1887,6 +1890,9 @@ async function applyReceivedQtyToAvailable(): Promise<void> {
                 skipped_missing_product_id: number;
                 skipped_non_positive_qty: number;
                 total_damaged: number;
+                total_already_applied: number;
+                lines_newly_applied: number;
+                lines_already_fully_applied: number;
             };
         }>(
             `/api/v1/purchase-orders/${po.value.id}/apply-received-to-available`,
@@ -1902,10 +1908,13 @@ async function applyReceivedQtyToAvailable(): Promise<void> {
         const productsUpdated = Number(apply.products_updated ?? 0);
         const totalAdded = Number(apply.total_added ?? 0);
         const totalDamaged = Number(apply.total_damaged ?? 0);
+        const alreadyApplied = Number(apply.total_already_applied ?? 0);
+        const linesNewlyApplied = Number(apply.lines_newly_applied ?? 0);
         const skippedNonPositive = Number(apply.skipped_non_positive_qty ?? 0);
         const skippedMissingProductId = Number(apply.skipped_missing_product_id ?? 0);
         applyReceivedSummary.value =
-            `Added ${totalAdded} sellable unit(s) to available qty across ${productsUpdated} product(s), excluding ${totalDamaged} damaged unit(s). ` +
+            `Added ${totalAdded} remaining sellable unit(s) to available qty across ${productsUpdated} product(s) from ${linesNewlyApplied} PO line(s). ` +
+            `${alreadyApplied} unit(s) were already applied; ${totalDamaged} damaged unit(s) remain excluded. ` +
             `Skipped ${skippedNonPositive} line(s) with no sellable received units and ${skippedMissingProductId} line(s) missing linked product.`;
         applyWorkflowPoResponse(data);
         await load();
@@ -1971,6 +1980,10 @@ const totalQtyShipped = computed<number>(() => {
 
 const totalQtyReceived = computed<number>(() => {
     return po.value?.items.reduce((sum, it) => sum + (it.qty_received ?? 0), 0) ?? 0;
+});
+
+const totalQtyAppliedToInventory = computed<number>(() => {
+    return po.value?.items.reduce((sum, it) => sum + it.qty_applied_to_inventory, 0) ?? 0;
 });
 
 const totalQtyDamaged = computed<number>(() => {
@@ -3608,16 +3621,14 @@ onMounted(() => {
 
                     <div class="mt-4 border-t border-slate-200 pt-4">
                         <div class="text-xs font-semibold text-slate-800">
-                            Qty received from inventory check
+                            Add package receipt from inventory check
                         </div>
                         <p class="mt-1 text-xs text-slate-600">
-                            First clears <span class="font-medium">Qty received</span> on every line
-                            and removes
-                            <span class="font-medium">PO-linked inventory lots</span> (and their
-                            movement rows), then sets qty received from the check by
-                            <span class="font-medium">SKU</span> (trimmed) using
-                            <span class="font-medium">Qty in store</span>. Product on-hand is not
-                            adjusted here. Shows warnings for mismatches and skipped lines.
+                            Adds the check's <span class="font-medium">Qty in store</span> to the
+                            PO's existing <span class="font-medium">Qty received</span> by trimmed
+                            SKU. Lines absent from this package stay unchanged. Each inventory check
+                            can be added once; product available inventory is updated separately by
+                            <span class="font-medium">Apply received</span>.
                         </p>
                         <div class="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
                             <div class="min-w-[min(100%,320px)] flex-1">
@@ -3662,7 +3673,7 @@ onMounted(() => {
                                 "
                                 @click="applyInventoryCheckToQtyReceived"
                             >
-                                {{ applyingInventoryCheck ? 'Applying…' : 'Apply to qty received' }}
+                                {{ applyingInventoryCheck ? 'Adding…' : 'Add package receipt' }}
                             </button>
                         </div>
                         <p v-if="applyInventoryCheckError" class="mt-2 text-sm text-rose-700">
@@ -3848,7 +3859,7 @@ onMounted(() => {
                                                 ? 'Sets latest_arrival in the ERP for non-tools; push adds the Shopify tag'
                                                 : row.key ===
                                                     'update_product_available_with_shopify_current_inventory_quantity'
-                                                  ? 'Validates qty received on all lines. If Shopify mirror data is stale, asks whether to pull fresh inventory for PO SKUs. Run before Apply received.'
+                                                  ? 'Validates received, damaged, and previously applied quantities. If Shopify mirror data is stale, asks whether to pull fresh inventory for PO SKUs. Apply received adds only the remaining unapplied units.'
                                                   : undefined
                                     "
                                     :disabled="
@@ -4717,6 +4728,28 @@ onMounted(() => {
                                     <button
                                         type="button"
                                         class="w-full text-right hover:underline"
+                                        :class="
+                                            poItemSortHeaderClass(
+                                                itemsSortBy,
+                                                'qty_applied_to_inventory',
+                                            )
+                                        "
+                                        data-testid="po-items-sort-qty-applied"
+                                        @click="toggleItemsSort('qty_applied_to_inventory')"
+                                    >
+                                        Applied to inventory{{
+                                            poItemSortIndicator(
+                                                itemsSortBy,
+                                                itemsSortDir,
+                                                'qty_applied_to_inventory',
+                                            )
+                                        }}
+                                    </button>
+                                </th>
+                                <th class="px-2 py-1 text-right">
+                                    <button
+                                        type="button"
+                                        class="w-full text-right hover:underline"
                                         :class="poItemSortHeaderClass(itemsSortBy, 'qty_damaged')"
                                         data-testid="po-items-sort-qty-damaged"
                                         @click="toggleItemsSort('qty_damaged')"
@@ -4735,7 +4768,7 @@ onMounted(() => {
                         <tbody class="text-slate-800">
                             <tr v-if="filteredPoItems.length === 0">
                                 <td
-                                    colspan="22"
+                                    colspan="23"
                                     class="px-2 py-4 text-center text-sm text-slate-500"
                                     data-testid="po-items-search-empty"
                                 >
@@ -5003,6 +5036,9 @@ onMounted(() => {
                                         @blur="commitQtyReceivedEdit(it.id)"
                                     />
                                 </td>
+                                <td class="px-2 py-1 text-right font-medium tabular-nums">
+                                    {{ it.qty_applied_to_inventory }}
+                                </td>
                                 <td class="px-2 py-1 text-right">
                                     <input
                                         class="w-20 rounded-md border border-slate-200 bg-white px-2 py-1 text-right text-xs tabular-nums text-slate-900 disabled:bg-slate-50 disabled:text-slate-400"
@@ -5060,6 +5096,9 @@ onMounted(() => {
                                 </td>
                                 <td class="px-2 py-2 text-right font-semibold tabular-nums">
                                     {{ totalQtyReceived }}
+                                </td>
+                                <td class="px-2 py-2 text-right font-semibold tabular-nums">
+                                    {{ totalQtyAppliedToInventory }}
                                 </td>
                                 <td class="px-2 py-2 text-right font-semibold tabular-nums">
                                     {{ totalQtyDamaged }}

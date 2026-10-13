@@ -44,7 +44,7 @@ If you created products, PO lines, taxonomy verifications, Plamod rows, or any E
 ## Allowed verification (without leaving debris)
 
 - Real browser / manual API on **existing real SKUs** when possible.
-- Temporary `E2E-*` rows only for in-session debugging — **purge before handoff**.
+- Temporary `E2E-*` rows only for in-session debugging or **required primary-action E2E**. Prefer a **duplicate of the reported live row** (`duplicate-then-full-e2e.mdc`), not a blank invented SKU. **Purge before handoff**.
 - Run existing project tests when useful; do not add new spec files.
 
 ## Exceptions

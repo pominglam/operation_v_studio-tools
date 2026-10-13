@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Support\MerchantCenter\MerchantCenterDirectFeedPublicPath;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -26,6 +27,9 @@ final class ShopifyImagesOnlyMiddleware
             $path = '/'.ltrim(substr($path, strlen('/index.php/')), '/');
         }
         if (str_starts_with($path, '/shopify-images/')) {
+            return $next($request);
+        }
+        if ($path === MerchantCenterDirectFeedPublicPath::configuredPath()) {
             return $next($request);
         }
 

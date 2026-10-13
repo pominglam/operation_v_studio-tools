@@ -51,9 +51,18 @@ function dayOrdersLabel(day: StoreEventDay): string {
 </script>
 
 <template>
-    <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-        <table class="min-w-full text-left text-sm">
-            <thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+    <div
+        class="max-h-[70vh] overflow-auto rounded-lg border border-slate-200 bg-white"
+        data-testid="store-events-table-scroll"
+    >
+        <table
+            class="min-w-full border-separate border-spacing-0 text-left text-sm"
+            data-testid="store-events-table"
+        >
+            <thead
+                class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 [&_th]:sticky [&_th]:top-0 [&_th]:z-30 [&_th]:bg-slate-50 [&_th]:shadow-[0_1px_0_rgb(226,232,240)]"
+                data-testid="store-events-table-header"
+            >
                 <tr>
                     <th class="px-3 py-2 font-medium">Event / order</th>
                     <th class="px-3 py-2 font-medium">When</th>

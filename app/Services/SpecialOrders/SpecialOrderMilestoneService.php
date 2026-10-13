@@ -58,7 +58,7 @@ final class SpecialOrderMilestoneService
         ]);
     }
 
-    public function markMerchandiserOrdered(string $uuid): SpecialOrder
+    public function markMerchandiserOrdered(string $uuid, ?string $orderedDate = null): SpecialOrder
     {
         $order = $this->orders->findByUuidOrFail($uuid);
 
@@ -70,11 +70,15 @@ final class SpecialOrderMilestoneService
             throw new \InvalidArgumentException('Complete the merchandiser quote before placing the order.');
         }
 
-        if ($order->merchandiser_ordered_at !== null) {
+        if ($order->merchandiser_ordered_at !== null && $orderedDate === null) {
             return $order;
         }
 
-        $orderedAt = Carbon::now('America/Toronto');
+        $orderedAt = $this->resolveMerchandiserOrderedAt($order, $orderedDate);
+
+        if ($order->merchandiser_ordered_at?->equalTo($orderedAt)) {
+            return $order;
+        }
 
         return $this->orders->update($order, [
             'merchandiser_ordered_at' => $orderedAt,
@@ -83,6 +87,22 @@ final class SpecialOrderMilestoneService
                 is_int($order->receive_delay_days) ? $order->receive_delay_days : null,
             ),
         ]);
+    }
+
+    private function resolveMerchandiserOrderedAt(
+        SpecialOrder $order,
+        ?string $orderedDate,
+    ): Carbon {
+        $now = Carbon::now('America/Toronto');
+
+        if ($orderedDate === null) {
+            return $now;
+        }
+
+        $timeSource = $order->merchandiser_ordered_at?->copy()->timezone('America/Toronto') ?? $now;
+
+        return Carbon::createFromFormat('Y-m-d', $orderedDate, 'America/Toronto')
+            ->setTime($timeSource->hour, $timeSource->minute, $timeSource->second);
     }
 
     public function markProductReceived(string $uuid): SpecialOrder

@@ -41,6 +41,7 @@ $files = [
     'snippets/header-mega-menu.liquid',
     'snippets/header-dropdown-menu.liquid',
     'snippets/header-drawer.liquid',
+    'snippets/ovs-header-competition-nav-item.liquid',
     'snippets/ovs-header-preorders-nav-item.liquid',
     'snippets/ovs-model-kits-mega-menu-poc.liquid',
     'snippets/ovs-tools-supplies-mega-menu-poc.liquid',

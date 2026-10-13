@@ -981,9 +981,16 @@ onMounted(() => {
             <p v-if="error" class="mt-3 text-sm text-red-700">{{ error }}</p>
             <p v-else-if="loading" class="mt-3 text-sm text-slate-600">Loading…</p>
 
-            <div v-else class="mt-3 overflow-x-auto">
-                <table class="min-w-full text-left text-sm">
-                    <thead class="text-slate-600">
+            <div
+                v-else
+                class="mt-3 max-h-[70vh] overflow-auto"
+                data-testid="purchase-orders-table-scroll"
+            >
+                <table class="min-w-full text-left text-sm" data-testid="purchase-orders-table">
+                    <thead
+                        class="sticky top-0 z-20 bg-white text-slate-600 shadow-sm"
+                        data-testid="purchase-orders-table-header"
+                    >
                         <tr>
                             <th class="px-2 py-2">
                                 <input

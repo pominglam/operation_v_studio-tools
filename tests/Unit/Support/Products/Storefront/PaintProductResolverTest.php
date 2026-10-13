@@ -38,6 +38,9 @@ it('classifies paint application and finish types', function (): void {
     $resolver = new PaintProductResolver;
 
     expect($resolver->resolveApplications(paintTestProduct(['sku' => 'XG-001', 'type' => 'PAINT', 'description' => 'Super White'])))->toBe(['pre-thinned-airbrush', 'airbrush'])
+        ->and($resolver->belongsToPaintsDepartment(paintTestProduct(['sku' => 'XSC-401', 'type' => 'Others', 'description' => 'Dspiae Pre Mixed Paint - Transparent Ice Blue'])))->toBeTrue()
+        ->and($resolver->resolveApplications(paintTestProduct(['sku' => 'XSC-401', 'type' => 'Others', 'description' => 'Dspiae Pre Mixed Paint - Transparent Ice Blue'])))->toBe(['pre-thinned-airbrush', 'airbrush'])
+        ->and($resolver->resolvePaintType(paintTestProduct(['sku' => 'XSC-401', 'type' => 'Others', 'description' => 'Dspiae Pre Mixed Paint - Transparent Ice Blue'])))->toBe('clear')
         ->and($resolver->resolveApplications(paintTestProduct(['sku' => 'MC-01', 'type' => 'PAINT', 'description' => 'Matte red'])))->toBe(['hand', 'airbrush'])
         ->and($resolver->resolveApplications(paintTestProduct(['sku' => 'MMC-01', 'type' => 'PAINT', 'description' => 'Zirconium Silver'])))->toBe(['hand', 'airbrush'])
         ->and($resolver->resolvePaintType(paintTestProduct(['sku' => 'XSM-001', 'type' => 'PAINT', 'description' => 'Metallic Red'])))->toBe('metallic')

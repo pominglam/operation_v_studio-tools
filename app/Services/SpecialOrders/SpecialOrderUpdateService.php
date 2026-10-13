@@ -8,6 +8,7 @@ use App\DAL\SpecialOrders\SpecialOrderRepository;
 use App\Models\SpecialOrder;
 use App\Support\SpecialOrders\SpecialOrderContactMedia;
 use App\Support\SpecialOrders\SpecialOrderCurrency;
+use App\Support\SpecialOrders\SpecialOrderQuantity;
 use App\Support\SpecialOrders\SpecialOrderReceiveDelayUnit;
 use App\Support\SpecialOrders\SpecialOrderShippingCost;
 
@@ -61,6 +62,10 @@ final class SpecialOrderUpdateService
         if (array_key_exists('notes', $input)) {
             $notes = $input['notes'];
             $attributes['notes'] = is_string($notes) && trim($notes) !== '' ? trim($notes) : null;
+        }
+
+        if (array_key_exists('quantity', $input)) {
+            $attributes['quantity'] = SpecialOrderQuantity::normalize($input['quantity']);
         }
 
         $productAmount = $order->product_cost_amount;
@@ -208,11 +213,14 @@ final class SpecialOrderUpdateService
             $attributes['actual_arrival_at'] = is_string($raw) && trim($raw) !== '' ? trim($raw) : null;
         }
 
+        $quantity = SpecialOrderQuantity::fromOrder($attributes['quantity'] ?? $order->quantity);
+
         $costs = $this->landedCost->compute(
             is_string($productAmount) ? $productAmount : null,
             is_string($productCurrency) ? $productCurrency : null,
             is_string($shippingAmount) ? $shippingAmount : null,
             is_string($shippingCurrency) ? $shippingCurrency : null,
+            $quantity,
         );
 
         $attributes = array_merge($attributes, $costs);
@@ -222,6 +230,7 @@ final class SpecialOrderUpdateService
             is_string($actualProductCurrency) ? $actualProductCurrency : null,
             is_string($actualShippingAmount) ? $actualShippingAmount : null,
             is_string($actualShippingCurrency) ? $actualShippingCurrency : null,
+            $quantity,
         );
 
         $attributes['actual_landed_cost_cad'] = $actualCosts['landed_cost_cad'];
@@ -286,6 +295,7 @@ final class SpecialOrderUpdateService
             is_string($actualProductCurrency) ? $actualProductCurrency : null,
             is_string($actualShippingAmount) ? $actualShippingAmount : null,
             is_string($actualShippingCurrency) ? $actualShippingCurrency : null,
+            SpecialOrderQuantity::fromOrder($order->quantity),
         );
 
         return array_merge($attributes, [

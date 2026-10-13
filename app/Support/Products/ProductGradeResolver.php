@@ -117,6 +117,9 @@ final class ProductGradeResolver
             return null;
         }
 
+        if (preg_match('/\bUCHG\b/i', $description) === 1) {
+            return 'UCHG';
+        }
         if (preg_match('/\bENTRY\s+GRADE\b/i', $description) === 1) {
             return 'EG';
         }

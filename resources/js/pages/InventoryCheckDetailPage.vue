@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../lib/api';
 import { formatTorontoDateTime } from '../lib/datetime';
@@ -7,6 +7,7 @@ import { formatMoney2OrEmpty } from '../lib/money';
 import BulkExportDialog, {
     type ProductsBulkExportType,
 } from '../components/products/BulkExportDialog.vue';
+import InventoryCheckApplyDialog from '../components/inventory/InventoryCheckApplyDialog.vue';
 import InventoryCheckResolveProductDialog, {
     type InventoryCheckResolveItem,
 } from '../components/inventory/InventoryCheckResolveProductDialog.vue';
@@ -60,8 +61,16 @@ const loading = ref(false);
 const error = ref<string | null>(null);
 const check = ref<InventoryCheck | null>(null);
 const applying = ref(false);
+const applyDialogOpen = ref(false);
+const pullShopify = ref(true);
+const pushShopify = ref(true);
+const applyBanner = ref<string | null>(null);
+const progressMessage = ref<string | null>(null);
+const progressVisible = ref(false);
+let progressTimer: number | null = null;
+let progressPoll: number | null = null;
 const applyQuantity = ref(true);
-const applyName = ref(true);
+const applyName = ref(false);
 const applyQuantityMode = ref<'overwrite' | 'increment'>('overwrite');
 const savingLine = ref<Record<number, true>>({});
 const quantityDrafts = ref<Record<number, string>>({});
@@ -80,6 +89,65 @@ const typeOptions = ref<string[]>([]);
 const filter = ref<'all' | 'applied' | 'unapplied' | 'unmatched' | 'ambiguous'>('all');
 const search = ref('');
 
+type InventoryCheckSortKey =
+    | 'handle'
+    | 'vendor'
+    | 'sku'
+    | 'type'
+    | 'product_name'
+    | 'selling_price'
+    | 'quantity_in_store'
+    | 'available_amount'
+    | 'difference'
+    | 'notes'
+    | 'match_error';
+
+const sortColumns: { key: InventoryCheckSortKey; label: string; align: 'left' | 'right' }[] = [
+    { key: 'handle', label: 'Handle', align: 'left' },
+    { key: 'vendor', label: 'Vendor', align: 'left' },
+    { key: 'sku', label: 'SKU', align: 'left' },
+    { key: 'type', label: 'Type', align: 'left' },
+    { key: 'product_name', label: 'Product Name', align: 'left' },
+    { key: 'selling_price', label: 'Selling price', align: 'right' },
+    { key: 'quantity_in_store', label: 'Qty in store', align: 'right' },
+    { key: 'available_amount', label: 'Available amount', align: 'right' },
+    { key: 'difference', label: 'Difference', align: 'right' },
+    { key: 'notes', label: 'Row notes (CSV)', align: 'left' },
+    { key: 'match_error', label: 'Error', align: 'left' },
+];
+
+const numericSortKeys = new Set<InventoryCheckSortKey>([
+    'selling_price',
+    'quantity_in_store',
+    'available_amount',
+    'difference',
+]);
+
+const sortBy = ref<InventoryCheckSortKey | null>(null);
+const sortDir = ref<'asc' | 'desc'>('asc');
+
+function toggleSort(key: InventoryCheckSortKey): void {
+    if (sortBy.value === key) {
+        sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc';
+        return;
+    }
+
+    sortBy.value = key;
+    sortDir.value = numericSortKeys.has(key) ? 'desc' : 'asc';
+}
+
+function sortIndicator(key: InventoryCheckSortKey): string {
+    if (sortBy.value !== key) return '';
+
+    return sortDir.value === 'asc' ? '▲' : '▼';
+}
+
+function ariaSort(key: InventoryCheckSortKey): 'ascending' | 'descending' | 'none' {
+    if (sortBy.value !== key) return 'none';
+
+    return sortDir.value === 'asc' ? 'ascending' : 'descending';
+}
+
 const filteredItems = computed(() => {
     if (!check.value) return [];
     const q = search.value.trim().toLowerCase();
@@ -94,6 +162,69 @@ const filteredItems = computed(() => {
             `${it.handle ?? ''} ${it.vendor ?? ''} ${it.sku} ${it.product_name ?? ''} ${it.english_name ?? ''} ${it.notes ?? ''}`.toLowerCase();
         return hay.includes(q);
     });
+});
+
+function sortValue(item: InventoryCheckItem, key: InventoryCheckSortKey): string | number | null {
+    if (key === 'product_name') {
+        const name = nameValueFor(item).trim();
+
+        return name === '' ? null : name;
+    }
+
+    if (key === 'quantity_in_store') {
+        const raw = qtyValueFor(item).trim();
+        if (raw === '') return null;
+        const parsed = Number.parseInt(raw, 10);
+
+        return Number.isFinite(parsed) ? parsed : null;
+    }
+
+    if (key === 'selling_price') {
+        const raw = (item.selling_price ?? '').trim();
+        if (raw === '') return null;
+        const parsed = Number.parseFloat(raw);
+
+        return Number.isFinite(parsed) ? parsed : null;
+    }
+
+    if (key === 'available_amount' || key === 'difference') {
+        return item[key];
+    }
+
+    const text = (item[key] ?? '').trim();
+
+    return text === '' ? null : text;
+}
+
+const sortedItems = computed(() => {
+    const items = filteredItems.value;
+    const key = sortBy.value;
+    if (key === null) return items;
+
+    const direction = sortDir.value === 'asc' ? 1 : -1;
+
+    return items
+        .map((item, index) => ({ item, index }))
+        .sort((left, right) => {
+            const leftValue = sortValue(left.item, key);
+            const rightValue = sortValue(right.item, key);
+            if (leftValue === null || rightValue === null) {
+                if (leftValue === null && rightValue === null) return left.index - right.index;
+
+                return leftValue === null ? 1 : -1;
+            }
+
+            const compared =
+                typeof leftValue === 'number' && typeof rightValue === 'number'
+                    ? leftValue - rightValue
+                    : String(leftValue).localeCompare(String(rightValue), undefined, {
+                          numeric: true,
+                          sensitivity: 'base',
+                      });
+
+            return compared === 0 ? left.index - right.index : compared * direction;
+        })
+        .map((row) => row.item);
 });
 
 const exportProductIds = computed<string[]>(() => {
@@ -123,28 +254,135 @@ function downloadCsv(): void {
     window.location.assign(`/api/v1/inventory-check/${id.value}/download`);
 }
 
-async function applySession(): Promise<void> {
+function newProgressToken(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+    }
+
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
+        const n = Math.floor(Math.random() * 16);
+        const v = ch === 'x' ? n : (n & 0x3) | 0x8;
+
+        return v.toString(16);
+    });
+}
+
+function stopProgress(): void {
+    if (progressTimer !== null) {
+        window.clearTimeout(progressTimer);
+        progressTimer = null;
+    }
+    if (progressPoll !== null) {
+        window.clearInterval(progressPoll);
+        progressPoll = null;
+    }
+    progressVisible.value = false;
+    progressMessage.value = null;
+}
+
+function startProgress(token: string): void {
+    stopProgress();
+    progressMessage.value = 'Syncing with Shopify…';
+    progressTimer = window.setTimeout(() => {
+        progressVisible.value = true;
+        void pollProgress(token);
+        progressPoll = window.setInterval(() => {
+            void pollProgress(token);
+        }, 1000);
+    }, 5000);
+}
+
+async function pollProgress(token: string): Promise<void> {
+    try {
+        const res = await api.get<{ data: { message: string; done: number; total: number } }>(
+            `/api/v1/inventory-check/${id.value}/sync-progress/${token}`,
+        );
+        const data = res.data.data;
+        const total = Math.max(1, data.total);
+        progressMessage.value = `${data.message} (${data.done} of ${total})`;
+    } catch {
+        // Keep last message while apply is in flight.
+    }
+}
+
+function openApplyDialog(): void {
+    if (!check.value || applying.value || loading.value) return;
+    if (!applyQuantity.value && !applyName.value) return;
+    applyDialogOpen.value = true;
+}
+
+function closeApplyDialog(): void {
+    if (applying.value) return;
+    applyDialogOpen.value = false;
+}
+
+function formatApplyBanner(data: {
+    applied: number;
+    skipped: number;
+    shopify?: {
+        push?: { pushed?: number; failed?: number; missing_mirror?: number } | null;
+    };
+}): string {
+    const parts = [`Applied ${data.applied} line(s).`];
+    if (data.skipped > 0) {
+        parts.push(`${data.skipped} skipped.`);
+    }
+    const push = data.shopify?.push;
+    if (push && typeof push.pushed === 'number') {
+        parts.push(`Pushed ${push.pushed} SKU(s) to Shopify.`);
+        if ((push.failed ?? 0) > 0 || (push.missing_mirror ?? 0) > 0) {
+            parts.push(
+                `${(push.failed ?? 0) + (push.missing_mirror ?? 0)} Shopify push issue(s) — check logs.`,
+            );
+        }
+    }
+
+    return parts.join(' ');
+}
+
+async function confirmApplySession(): Promise<void> {
     if (!check.value) return;
     if (applying.value) return;
 
-    const msg = `Apply selected fields for this session? Only products present in this session are updated.`;
-    if (!window.confirm(msg)) return;
-
     applying.value = true;
     error.value = null;
+    applyBanner.value = null;
+    const token = newProgressToken();
+    const shopifySync = pullShopify.value || pushShopify.value;
+    if (shopifySync) {
+        startProgress(token);
+    }
     try {
-        await api.post(`/api/v1/inventory-check/${id.value}/apply`, {
+        const res = await api.post<{
+            data: {
+                applied: number;
+                skipped: number;
+                shopify?: {
+                    push?: { pushed?: number; failed?: number; missing_mirror?: number } | null;
+                };
+            };
+        }>(`/api/v1/inventory-check/${id.value}/apply`, {
             apply_quantity: applyQuantity.value,
             apply_name: applyName.value,
             apply_quantity_mode: applyQuantityMode.value,
+            pull_shopify: pullShopify.value,
+            push_shopify: pushShopify.value,
+            progress_token: shopifySync ? token : null,
         });
+        applyBanner.value = formatApplyBanner(res.data.data);
+        applyDialogOpen.value = false;
         await load();
     } catch {
         error.value = 'Failed to apply this session.';
     } finally {
+        stopProgress();
         applying.value = false;
     }
 }
+
+onBeforeUnmount(() => {
+    stopProgress();
+});
 
 function isSavingLine(itemId: number): boolean {
     return savingLine.value[itemId] === true;
@@ -451,7 +689,8 @@ onMounted(() => {
                     type="button"
                     class="inline-flex items-center justify-center rounded-md bg-slate-900 px-4 py-2 text-sm text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
                     :disabled="loading || applying || (!applyQuantity && !applyName)"
-                    @click="applySession"
+                    data-testid="inventory-check-apply-open"
+                    @click="openApplyDialog"
                 >
                     {{ applying ? 'Applying…' : 'Apply quantities' }}
                 </button>
@@ -474,7 +713,28 @@ onMounted(() => {
             </div>
         </div>
 
+        <div
+            v-if="progressVisible && progressMessage"
+            class="rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-sm text-amber-900"
+            data-testid="inventory-check-apply-progress"
+        >
+            {{ progressMessage }}
+        </div>
+
+        <p v-if="applyBanner" class="text-sm text-emerald-800">{{ applyBanner }}</p>
+
         <p v-if="error" class="text-sm text-red-700">{{ error }}</p>
+
+        <InventoryCheckApplyDialog
+            :open="applyDialogOpen"
+            :busy="applying"
+            :pull-shopify="pullShopify"
+            :push-shopify="pushShopify"
+            @update:pull-shopify="pullShopify = $event"
+            @update:push-shopify="pushShopify = $event"
+            @confirm="confirmApplySession"
+            @cancel="closeApplyDialog"
+        />
         <p v-if="exportError" class="text-sm text-red-700">{{ exportError }}</p>
         <p v-else-if="loading" class="text-sm text-slate-600">Loading…</p>
 
@@ -543,27 +803,47 @@ onMounted(() => {
                     Product name and quantity save automatically when you leave the field.
                 </p>
 
-                <div class="mt-4 overflow-x-auto">
-                    <table class="min-w-full text-left text-xs">
-                        <thead class="text-slate-600">
+                <div
+                    class="mt-4 max-h-[70vh] overflow-auto"
+                    data-testid="inventory-check-detail-table-scroll"
+                >
+                    <table
+                        class="min-w-full text-left text-xs"
+                        data-testid="inventory-check-detail-table"
+                    >
+                        <thead
+                            class="sticky top-0 z-20 bg-white text-slate-600 shadow-sm"
+                            data-testid="inventory-check-detail-table-header"
+                        >
                             <tr>
-                                <th class="px-2 py-1">Handle</th>
-                                <th class="px-2 py-1">Vendor</th>
-                                <th class="px-2 py-1">SKU</th>
-                                <th class="px-2 py-1">Type</th>
-                                <th class="px-2 py-1">Product Name</th>
-                                <th class="px-2 py-1 text-right">Available amount</th>
-                                <th class="px-2 py-1 text-right">Selling price</th>
-                                <th class="px-2 py-1 text-right">Qty in store</th>
-                                <th class="px-2 py-1 text-right">Difference</th>
-                                <th class="px-2 py-1">Row notes (CSV)</th>
-                                <th class="px-2 py-1">Error</th>
+                                <th
+                                    v-for="column in sortColumns"
+                                    :key="column.key"
+                                    class="px-2 py-1"
+                                    :class="column.align === 'right' ? 'text-right' : ''"
+                                >
+                                    <button
+                                        type="button"
+                                        class="inline-flex items-center gap-1 hover:underline"
+                                        :class="
+                                            column.align === 'right' ? 'w-full justify-end' : ''
+                                        "
+                                        :data-testid="`inventory-check-sort-${column.key}`"
+                                        :aria-sort="ariaSort(column.key)"
+                                        @click="toggleSort(column.key)"
+                                    >
+                                        {{ column.label }}
+                                        <span v-if="sortBy === column.key" aria-hidden="true">{{
+                                            sortIndicator(column.key)
+                                        }}</span>
+                                    </button>
+                                </th>
                                 <th class="px-2 py-1 text-right">Actions</th>
                             </tr>
                         </thead>
                         <tbody class="text-slate-800">
                             <tr
-                                v-for="it in filteredItems"
+                                v-for="it in sortedItems"
                                 :key="it.id"
                                 :class="[
                                     'border-t border-slate-200',
@@ -592,9 +872,6 @@ onMounted(() => {
                                     />
                                 </td>
                                 <td class="px-2 py-1 text-right">
-                                    {{ it.available_amount ?? '' }}
-                                </td>
-                                <td class="px-2 py-1 text-right">
                                     {{ formatMoney2OrEmpty(it.selling_price) }}
                                 </td>
                                 <td class="px-2 py-1 text-right">
@@ -612,6 +889,9 @@ onMounted(() => {
                                         "
                                         @change="saveLine(it)"
                                     />
+                                </td>
+                                <td class="px-2 py-1 text-right">
+                                    {{ it.available_amount ?? '' }}
                                 </td>
                                 <td class="px-2 py-1 text-right">{{ it.difference ?? '' }}</td>
                                 <td class="px-2 py-1">{{ it.notes ?? '' }}</td>

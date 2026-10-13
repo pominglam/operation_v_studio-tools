@@ -530,4 +530,63 @@ query JobStatus($id: ID!) {
   }
 }
 GQL;
+
+    public const PUBLICATION_PRODUCTS_PAGE = <<<'GQL'
+query PublicationProducts($pubId: ID!, $first: Int!, $after: String) {
+  publication(id: $pubId) {
+    id
+    name
+    products(first: $first, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        id
+        handle
+        vendor
+        title
+        variants(first: 5) {
+          nodes {
+            sku
+            barcode
+            price
+            compareAtPrice
+          }
+        }
+      }
+    }
+  }
+}
+GQL;
+
+    public const PRODUCT_MERCHANT_VERIFY = <<<'GQL'
+query ProductMerchantVerify($id: ID!) {
+  product(id: $id) {
+    id
+    handle
+    title
+    vendor
+    productType
+    tags
+    descriptionHtml
+    variants(first: 5) {
+      nodes {
+        sku
+        barcode
+        price
+        compareAtPrice
+        inventoryQuantity
+      }
+    }
+  }
+}
+GQL;
+
+    public const SHOP_POLICIES_AND_CONTACT = <<<'GQL'
+query ShopPoliciesAndContact {
+  shop {
+    name
+    email
+    contactEmail
+  }
+}
+GQL;
 }

@@ -10,6 +10,7 @@ Layout note: **`App.vue`** removes max width constraint for **`/price-research`*
 ## Main table UX
 
 Loads **`GET /api/v1/price-research/products`** with pagination + filters persisted via **`clearPageState` / `loadPageState` / `savePageState`** helper (watchers serialize search, freshness multi-select, site checklist, **`disabledSiteKeys`**, sort keys, pagination).
+The product matrix scrolls within a capped-height pane and keeps its multi-site column header visible.
 
 ### Columns & derived math
 
@@ -97,6 +98,8 @@ Handled flag surfaces success/failure ephemeral messaging refs.
 | Paginates historical operator notes | **`GET /api/v1/price-research/reports`**                       |
 | Marks card handled after review     | **`PATCH /api/v1/price-research/reports/{numericId}/handled`** |
 
+The reports table scrolls within a capped-height pane and keeps its column header visible.
+
 Template includes breadcrumb **`Back to research`**.
 
 ---
@@ -107,6 +110,7 @@ Template includes breadcrumb **`Back to research`**.
 
 - Polls **`GET /api/v1/price-research/runs/{uuid}`** (run meta) concurrently with **`GET .../runs/{uuid}/logs`** paginated textual entries (per competitor attempt per SKU).
 - Colored **`status`** pill mapping for quick scan (**found/not_found/error/running** palette).
+- The crawl-log table scrolls within a capped-height pane and keeps its column header visible.
 - Use when diagnosing stuck runs referenced from main page link.
 
 📘 Crawler internals: **`docs/requirements/price-research.md`** & **`price-research-crawlers.md`**.

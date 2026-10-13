@@ -21,6 +21,7 @@ $themeGid = 'gid://shopify/OnlineStoreTheme/'.$themeId;
 
 $directFiles = [
     'snippets/ovs-store-preorder-attrs.liquid',
+    'snippets/ovs-store-preorder-series-filters.liquid',
     'snippets/ovs-store-preorder-collection-filters.liquid',
     'assets/ovs-store-preorder-collection-filters.js',
     'assets/ovs-store-preorder-collection-filters.css',

@@ -29,7 +29,6 @@ final class PlamodPreorderOfferResolver
         /** @var Collection<string, Collection<int, PlamodPreorderOffer>> $offersBySku */
         $offersBySku = PlamodPreorderOffer::query()
             ->whereIn('sku', $skus)
-            ->where('quantity', '>', 0)
             ->orderBy('eta_date')
             ->orderBy('offer_id')
             ->get()
@@ -37,6 +36,7 @@ final class PlamodPreorderOfferResolver
 
         /** @var Collection<string, PlamodPreorder> $preordersBySku */
         $preordersBySku = PlamodPreorder::query()
+            ->active()
             ->whereIn('sku', $skus)
             ->where('quantity_preorder', '>', 0)
             ->get()

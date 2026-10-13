@@ -103,7 +103,8 @@ final class ProductModelKitAccessoryResolver
             $kind === ModelKitAccessoryKind::DISPLAY_STAND => 'Action Base',
             $kind === ModelKitAccessoryKind::DETAIL_PARTS => 'Builders Parts HD',
             preg_match('/\bOPTION SYSTEM\b/', $text) === 1, str_starts_with($sku, 'OP-'), str_starts_with($sku, 'WAVOP-') => 'Option System',
-            preg_match('/\bOPTION PARTS SET\b/', $text) === 1 && str_contains($text, 'GUNDAM') => 'Gunpla',
+            preg_match('/\bOPTION PARTS SET\b/', $text) === 1
+                && (str_contains($text, 'GUNDAM') || preg_match('/\bGUNPLA\b/', $text) === 1) => 'Gunpla',
             default => null,
         };
     }
@@ -124,7 +125,7 @@ final class ProductModelKitAccessoryResolver
     private function franchise(string $text): ?string
     {
         return match (true) {
-            str_contains($text, 'GUNDAM') => 'Gundam',
+            str_contains($text, 'GUNDAM'), preg_match('/\bGUNPLA\b/', $text) === 1 => 'Gundam',
             ModelKitSeriesCatalog::textLooksLikeEvangelion($text) => 'Evangelion',
             default => null,
         };

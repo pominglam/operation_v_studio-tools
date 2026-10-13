@@ -372,7 +372,38 @@ final class EmployeeInventoryCountService
 
     /**
      * @param  array<int, int>|null  $lineIds
-     * @return array{applied:int,skipped:int,session:array<string,mixed>}
+     * @return list<string>
+     */
+    public function listEligibleApplySkus(
+        string $sessionUuid,
+        ?array $lineIds = null,
+        bool $applyQuantity = true,
+        bool $applyName = true,
+    ): array {
+        $session = $this->inventoryChecks->findByUuidOrFail($sessionUuid);
+        $session->load(['items', 'items.product']);
+
+        $allowed = $this->normalizeApplyLineIds($lineIds);
+        $skus = [];
+
+        /** @var InventoryCheckItem $item */
+        foreach ($session->items as $item) {
+            if (! $this->itemEligibleForApply($item, $allowed, $applyQuantity, $applyName)) {
+                continue;
+            }
+
+            $sku = trim((string) ($item->product?->sku ?? ''));
+            if ($sku !== '') {
+                $skus[$sku] = $sku;
+            }
+        }
+
+        return array_values($skus);
+    }
+
+    /**
+     * @param  array<int, int>|null  $lineIds
+     * @return array{applied:int,skipped:int,affected_skus:list<string>,session:array<string,mixed>}
      */
     public function applySessionQuantities(
         string $sessionUuid,
@@ -390,13 +421,11 @@ final class EmployeeInventoryCountService
             $session = $this->inventoryChecks->findByUuidOrFail($sessionUuid);
             $session->load(['items', 'items.product']);
 
-            $allowed = null;
-            if (is_array($lineIds) && $lineIds !== []) {
-                $allowed = array_values(array_unique(array_map(static fn ($v): int => (int) $v, $lineIds)));
-            }
+            $allowed = $this->normalizeApplyLineIds($lineIds);
 
             $applied = 0;
             $skipped = 0;
+            $affectedSkus = [];
             /** @var InventoryCheckItem $item */
             foreach ($session->items as $item) {
                 if ($allowed !== null && ! in_array((int) $item->id, $allowed, true)) {
@@ -439,6 +468,10 @@ final class EmployeeInventoryCountService
                 $item->applied_at = now();
                 $this->inventoryChecks->saveItem($item);
                 $applied++;
+                $sku = trim((string) $product->sku);
+                if ($sku !== '') {
+                    $affectedSkus[$sku] = $sku;
+                }
             }
 
             $session->workflow_state = 'applied';
@@ -448,9 +481,46 @@ final class EmployeeInventoryCountService
             return [
                 'applied' => $applied,
                 'skipped' => $skipped,
+                'affected_skus' => array_values($affectedSkus),
                 'session' => $this->sessionPayload((string) $session->uuid),
             ];
         });
+    }
+
+    /**
+     * @param  array<int, int>|null  $lineIds
+     * @return array<int, int>|null
+     */
+    private function normalizeApplyLineIds(?array $lineIds): ?array
+    {
+        if (! is_array($lineIds) || $lineIds === []) {
+            return null;
+        }
+
+        return array_values(array_unique(array_map(static fn ($v): int => (int) $v, $lineIds)));
+    }
+
+    /**
+     * @param  array<int, int>|null  $allowed
+     */
+    private function itemEligibleForApply(
+        InventoryCheckItem $item,
+        ?array $allowed,
+        bool $applyQuantity,
+        bool $applyName,
+    ): bool {
+        if ($allowed !== null && ! in_array((int) $item->id, $allowed, true)) {
+            return false;
+        }
+        if ((bool) $item->issue_flag === true || $item->product === null) {
+            return false;
+        }
+
+        $lineName = trim((string) ($item->product_name ?? ''));
+        $canApplyQuantity = $applyQuantity && $item->quantity_in_store !== null;
+        $canApplyName = $applyName && $lineName !== '';
+
+        return $canApplyQuantity || $canApplyName;
     }
 
     /**

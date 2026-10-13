@@ -9,8 +9,13 @@ import BulkPushShopifyDialog, {
     type BulkPushShopifyPreview,
     type ShopifyProductPushOptions,
 } from './BulkPushShopifyDialog.vue';
+import BulkStorePreorderDialog, {
+    type BulkStorePreorderResult,
+    type BulkStorePreorderSettings,
+} from './BulkStorePreorderDialog.vue';
 import { formatMoney2 } from '../../lib/money';
 import { parseNonNegativeIntOrNull } from '../../lib/numbers';
+import { buildPlamodPdpUrl } from '../../lib/pdpSources';
 import {
     defaultProductsTableVisibleColumns,
     isProductsTableColumnVisible,
@@ -20,6 +25,9 @@ import {
     type ProductsTableColumnKey,
 } from '../../lib/productsTableColumns';
 import ProductsColumnPicker from './ProductsColumnPicker.vue';
+import ProductSellingPriceDialog, {
+    type ProductSellingPriceDialogProduct,
+} from './ProductSellingPriceDialog.vue';
 
 const FILTER_EMPTY_MAIN_TYPE_TOKEN = '__empty__';
 
@@ -68,6 +76,8 @@ export type ProductRow = {
     shopify_orders_count?: number | null;
     available: number | null;
     hold?: number | null;
+    additional_hold?: number | null;
+    site_holds?: Array<{ id: string; name: string; qty: number }>;
     sold_4w?: number | null;
     maintain: number | null;
     not_arrived?: number | null;
@@ -88,6 +98,10 @@ function isMissingPdpDescription(p: ProductRow): boolean {
 
 function isMissingPdpImages(p: ProductRow): boolean {
     return (p.pdp?.plamod_image_count ?? 0) <= 0;
+}
+
+function isPlamodProduct(p: ProductRow): boolean {
+    return (p.vendor ?? '').trim().toLowerCase() === 'plamod';
 }
 
 function isMissingMaintainQty(p: ProductRow): boolean {
@@ -166,8 +180,7 @@ export type ProductSortKey =
     | 'demand'
     | 'maintain'
     | 'not_arrived'
-    | 'reorder'
-    | 'is_urgent';
+    | 'reorder';
 
 const props = defineProps<{
     loading: boolean;
@@ -177,6 +190,8 @@ const props = defineProps<{
     sortBy: ProductSortKey;
     sortDir: 'asc' | 'desc';
     onSortChange: (sortBy: ProductSortKey) => void;
+    urgentFilter?: boolean;
+    onUrgentFilterChange?: (next: boolean) => void;
     onRefresh: () => Promise<void>;
     onBulkDelete: (ids: string[]) => Promise<number>;
     onBulkArchive: (ids: string[]) => Promise<number>;
@@ -188,6 +203,11 @@ const props = defineProps<{
         ids: string[],
         pushOptions: ShopifyProductPushOptions,
     ) => Promise<void>;
+    onBulkOpenStorePreorders: (
+        ids: string[],
+        settings: BulkStorePreorderSettings,
+    ) => Promise<BulkStorePreorderResult>;
+    defaultStorePreorderDepositPercent: string;
     onCreateDraftPurchaseOrder?: (ids: string[]) => Promise<{
         purchase_order_uuid: string;
         vendor: string;
@@ -340,6 +360,8 @@ const bulkExportOpen = ref(false);
 const bulkRecrawlOpen = ref(false);
 const bulkShopifyPushOpen = ref(false);
 const bulkShopifyPushing = ref(false);
+const bulkStorePreorderOpen = ref(false);
+const bulkStorePreorderOpening = ref(false);
 
 const editingId = ref<string | null>(null);
 const draft = ref<UpdateProductPayload | null>(null);
@@ -364,6 +386,35 @@ const savingAvailableId = ref<string | null>(null);
 const savingHoldId = ref<string | null>(null);
 const savingMaintainId = ref<string | null>(null);
 const availableDrafts = ref<Record<string, string>>({});
+
+const sellingPriceDialogOpen = ref(false);
+const sellingPriceDialogProduct = ref<ProductSellingPriceDialogProduct | null>(null);
+
+function openSellingPriceDialog(p: ProductRow): void {
+    sellingPriceDialogProduct.value = {
+        id: p.id,
+        sku: p.sku,
+        description: p.description,
+        selling_price: p.selling_price,
+        latest_landed_unit_cost: p.latest_landed_unit_cost,
+        latest_unit_cost: p.latest_unit_cost,
+    };
+    sellingPriceDialogOpen.value = true;
+}
+
+function closeSellingPriceDialog(): void {
+    sellingPriceDialogOpen.value = false;
+    sellingPriceDialogProduct.value = null;
+}
+
+const emit = defineEmits<{
+    sellingPriceSaved: [productId: string, sellingPrice: string | null];
+}>();
+
+function onSellingPriceSaved(productId: string, sellingPrice: string | null): void {
+    emit('sellingPriceSaved', productId, sellingPrice);
+    closeSellingPriceDialog();
+}
 const holdDrafts = ref<Record<string, string>>({});
 const maintainDrafts = ref<Record<string, string>>({});
 
@@ -788,7 +839,6 @@ function sortLabel(key: ProductSortKey): string {
         maintain: 'Maintain',
         not_arrived: 'Not arrived',
         reorder: 'Reorder',
-        is_urgent: 'Urgent',
     };
     return map[key];
 }
@@ -954,6 +1004,19 @@ function requestBulkShopifyPush(): void {
     }
 
     bulkShopifyPushOpen.value = true;
+}
+
+function requestBulkStorePreorder(): void {
+    bulkError.value = null;
+    bulkMessage.value = null;
+
+    const ids = Array.from(selected.value);
+    if (ids.length === 0) {
+        bulkError.value = 'No products selected.';
+        return;
+    }
+
+    bulkStorePreorderOpen.value = true;
 }
 
 async function confirmBulkDelete(): Promise<void> {
@@ -1138,6 +1201,51 @@ async function confirmBulkShopifyPush(payload: {
     }
 }
 
+async function confirmBulkStorePreorder(settings: BulkStorePreorderSettings): Promise<void> {
+    bulkError.value = null;
+    bulkMessage.value = null;
+
+    const ids = Array.from(selected.value);
+    if (ids.length === 0) {
+        bulkError.value = 'No products selected.';
+        return;
+    }
+
+    bulkStorePreorderOpening.value = true;
+    try {
+        const result = await props.onBulkOpenStorePreorders(ids, settings);
+        const skipped = [
+            result.skipped_missing_price > 0
+                ? `${result.skipped_missing_price} without a selling price (${summarizeSkus(result.skipped_missing_price_skus)})`
+                : null,
+            result.skipped_archived > 0
+                ? `${result.skipped_archived} archived (${summarizeSkus(result.skipped_archived_skus)})`
+                : null,
+        ].filter((line): line is string => line !== null);
+        bulkMessage.value = [
+            `Opened ${result.opened}, reopened ${result.reopened}, skipped already open ${result.skipped_open}.`,
+            skipped.length > 0 ? `Skipped ${skipped.join('; ')}.` : null,
+            `Queued ${result.shopify_queued} Shopify push(es).`,
+        ]
+            .filter((line): line is string => line !== null)
+            .join(' ');
+        bulkStorePreorderOpen.value = false;
+        selected.value = new Set();
+        allMatchingSelected.value = false;
+        await props.onRefresh();
+        syncSelection();
+    } catch (e: unknown) {
+        bulkError.value = formatBulkError(e, 'Failed to open selected products as preorders.');
+    } finally {
+        bulkStorePreorderOpening.value = false;
+    }
+}
+
+function summarizeSkus(skus: string[]): string {
+    const sample = skus.slice(0, 5).join(', ');
+    return skus.length > 5 ? `${sample}, …` : sample;
+}
+
 async function createDraftPurchaseOrder(): Promise<void> {
     bulkError.value = null;
     bulkMessage.value = null;
@@ -1305,6 +1413,25 @@ onUnmounted(() => {
                             @click="requestBulkUpdate"
                         >
                             {{ bulkUpdating ? 'Updating…' : 'Update selected' }}
+                        </button>
+                        <button
+                            class="rounded-md bg-violet-700 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-violet-800 disabled:opacity-50"
+                            type="button"
+                            :disabled="
+                                bulkDeleting ||
+                                bulkArchiving ||
+                                bulkUpdating ||
+                                bulkExporting ||
+                                bulkStorePreorderOpening
+                            "
+                            data-testid="bulk-store-preorder-open"
+                            @click="requestBulkStorePreorder"
+                        >
+                            {{
+                                bulkStorePreorderOpening
+                                    ? 'Opening preorders…'
+                                    : 'Offer as preorder'
+                            }}
                         </button>
                         <button
                             class="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-900 transition hover:bg-slate-50 disabled:opacity-50"
@@ -1476,9 +1603,13 @@ onUnmounted(() => {
                     {{ rowError }}
                 </div>
 
-                <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <table
+                    class="min-w-full divide-y divide-slate-200 text-sm"
+                    data-testid="products-table"
+                >
                     <thead
                         class="sticky z-20 bg-slate-50 shadow-[0_1px_0_0_rgb(226_232_240)] [&_th]:bg-slate-50 top-[var(--app-nav-height,4.5rem)]"
+                        data-testid="products-table-header"
                     >
                         <tr class="text-left text-xs font-semibold tracking-wide text-slate-600">
                             <th class="w-12 px-4 py-3">
@@ -1501,15 +1632,22 @@ onUnmounted(() => {
                                     >
                                         Product{{ sortIndicator('description') }}
                                     </button>
-                                    <button
-                                        type="button"
-                                        class="hover:underline"
-                                        :class="sortHeaderClass('is_urgent')"
-                                        data-testid="products-sort-urgent"
-                                        @click="onSortChange('is_urgent')"
+                                    <label
+                                        class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600"
                                     >
-                                        Urgent{{ sortIndicator('is_urgent') }}
-                                    </button>
+                                        <input
+                                            class="h-4 w-4 rounded border-slate-300"
+                                            type="checkbox"
+                                            :checked="urgentFilter === true"
+                                            data-testid="products-filter-urgent"
+                                            @change="
+                                                onUrgentFilterChange?.(
+                                                    ($event.target as HTMLInputElement).checked,
+                                                )
+                                            "
+                                        />
+                                        Urgent
+                                    </label>
                                 </div>
                             </th>
                             <th v-if="isCol('department')" class="px-4 py-3">
@@ -1847,9 +1985,21 @@ onUnmounted(() => {
                                             </span>
                                         </div>
                                         <div
-                                            class="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-600"
+                                            class="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-slate-600"
                                         >
-                                            <span class="font-mono">{{ p.sku }}</span>
+                                            <a
+                                                v-if="isPlamodProduct(p)"
+                                                :href="buildPlamodPdpUrl(p.sku)"
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                class="font-mono text-sky-700 hover:text-sky-900 hover:underline"
+                                                data-testid="product-plamod-link"
+                                                :title="`Open ${p.sku} on Plamod`"
+                                                @click.stop
+                                            >
+                                                {{ p.sku }}
+                                            </a>
+                                            <span v-else class="font-mono">{{ p.sku }}</span>
                                             <span class="font-mono">{{ p.barcode ?? '—' }}</span>
                                         </div>
                                         <div class="mt-0.5 text-xs text-slate-500">
@@ -2209,7 +2359,15 @@ onUnmounted(() => {
                                 v-if="isCol('selling_price')"
                                 class="px-4 py-3 text-right tabular-nums text-slate-700"
                             >
-                                {{ p.selling_price ? formatMoney2(p.selling_price) : '—' }}
+                                <button
+                                    type="button"
+                                    class="rounded px-1 font-medium text-sky-800 hover:bg-sky-50 hover:underline"
+                                    :title="`Edit selling price for ${p.sku}`"
+                                    data-testid="product-selling-price-edit"
+                                    @click.stop="openSellingPriceDialog(p)"
+                                >
+                                    {{ p.selling_price ? formatMoney2(p.selling_price) : '—' }}
+                                </button>
                             </td>
 
                             <td
@@ -2293,27 +2451,51 @@ onUnmounted(() => {
                                 v-if="isCol('hold')"
                                 class="px-4 py-3 text-right tabular-nums text-slate-700"
                             >
-                                <input
-                                    class="w-20 rounded-md border border-slate-200 px-2 py-1 text-sm text-right"
-                                    type="number"
-                                    min="0"
-                                    inputmode="numeric"
-                                    :disabled="isSavingHold(p.id)"
-                                    :value="
-                                        holdDrafts[p.id] ??
-                                        (p.hold === null || p.hold === 0 ? '' : String(p.hold))
-                                    "
-                                    :data-testid="`product-hold-input:${p.id}`"
-                                    @focus="startHoldInlineEdit(p.id, p.hold ?? null)"
-                                    @input="
-                                        updateHoldDraft(
-                                            p.id,
-                                            ($event.target as HTMLInputElement).value,
-                                        )
-                                    "
-                                    @keydown.enter.prevent="commitHoldInlineEdit(p.id)"
-                                    @blur="commitHoldInlineEdit(p.id)"
-                                />
+                                <div class="flex flex-col items-end gap-1">
+                                    <a
+                                        v-for="siteHold in p.site_holds ?? []"
+                                        :key="siteHold.id"
+                                        class="text-xs text-slate-600 underline underline-offset-2"
+                                        :href="`/inventory-sites/${siteHold.id}`"
+                                        :title="`At ${siteHold.name}`"
+                                    >
+                                        {{ siteHold.qty }} · {{ siteHold.name }}
+                                    </a>
+                                    <input
+                                        class="w-20 rounded-md border border-slate-200 px-2 py-1 text-sm text-right"
+                                        type="number"
+                                        min="0"
+                                        inputmode="numeric"
+                                        :disabled="isSavingHold(p.id)"
+                                        :value="
+                                            holdDrafts[p.id] ??
+                                            (p.additional_hold === null ||
+                                            p.additional_hold === undefined ||
+                                            p.additional_hold === 0
+                                                ? ''
+                                                : String(p.additional_hold))
+                                        "
+                                        title="Additional hold (not at a site)"
+                                        :data-testid="`product-hold-input:${p.id}`"
+                                        @focus="
+                                            startHoldInlineEdit(p.id, p.additional_hold ?? null)
+                                        "
+                                        @input="
+                                            updateHoldDraft(
+                                                p.id,
+                                                ($event.target as HTMLInputElement).value,
+                                            )
+                                        "
+                                        @keydown.enter.prevent="commitHoldInlineEdit(p.id)"
+                                        @blur="commitHoldInlineEdit(p.id)"
+                                    />
+                                    <div
+                                        v-if="(p.site_holds ?? []).length > 0"
+                                        class="text-xs text-slate-500"
+                                    >
+                                        Total {{ p.hold ?? 0 }}
+                                    </div>
+                                </div>
                             </td>
 
                             <td
@@ -2655,5 +2837,22 @@ onUnmounted(() => {
         :busy="bulkShopifyPushing"
         @cancel="bulkShopifyPushOpen = false"
         @confirm="confirmBulkShopifyPush"
+    />
+
+    <BulkStorePreorderDialog
+        :open="bulkStorePreorderOpen"
+        :selected-count="selected.size"
+        :busy="bulkStorePreorderOpening"
+        :default-deposit-percent="props.defaultStorePreorderDepositPercent"
+        :error="bulkError"
+        @cancel="bulkStorePreorderOpen = false"
+        @confirm="confirmBulkStorePreorder"
+    />
+
+    <ProductSellingPriceDialog
+        :open="sellingPriceDialogOpen"
+        :product="sellingPriceDialogProduct"
+        @close="closeSellingPriceDialog"
+        @saved="onSellingPriceSaved"
     />
 </template>

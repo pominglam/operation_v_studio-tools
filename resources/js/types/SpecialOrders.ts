@@ -58,6 +58,7 @@ export type SpecialOrder = {
     customer_contact_media_label: string;
     customer_contact_value: string;
     product_name: string | null;
+    quantity: number;
     vendor: string | null;
     customer_visual: SpecialOrderVisual | null;
     product_visual: SpecialOrderVisual | null;
@@ -106,6 +107,7 @@ export type SpecialOrder = {
     merchandiser_commission_override_cad: string | null;
     our_price_multiplier: string | null;
     customer_price_cad: string | null;
+    formula_selling_price_cad: string | null;
     formula_our_price_cad: string | null;
     effective_our_multiplier: string | null;
     our_commission_cad: string | null;
@@ -122,6 +124,7 @@ export type SpecialOrder = {
     cash_received_cad: string | null;
     cash_received_at: string | null;
     shopify_invoices: SpecialOrderShopifyInvoices;
+    pay_merchandiser_cad: string | null;
     merchandiser_ordered_at: string | null;
     estimated_arrival_at: string | null;
     product_received_at: string | null;
@@ -150,6 +153,15 @@ export type SpecialOrderFilterOptions = {
 };
 
 export type SpecialOrderWorkflowStatusCounts = Record<SpecialOrderWorkflowStatus, number>;
+
+export type SpecialOrderMerchandiserPayablesSummary = {
+    order_count: number;
+    unit_count: number;
+    pay_merchandiser_cad_total: string;
+    missing_pay_amount_count: number;
+    missing_pay_amount_reasons: Record<string, number>;
+    customer_collected_cad_total: string;
+};
 
 export type PaginatedSpecialOrders = {
     data: SpecialOrder[];

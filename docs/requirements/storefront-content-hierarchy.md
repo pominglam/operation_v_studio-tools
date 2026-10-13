@@ -157,6 +157,7 @@ Stable handles (Shopify Page). Use **`page.<handle>.json`** templates where poss
 | **Tools & Supplies mega menu — promo slot** (future, optional) | Hand off to airbrush guide | `new-to-airbrushing` |
 | **About page** | Studio + bridge to guides | `new-to-gunpla`, collections |
 | **Footer** | Persistent | About · Contact · guides · policies |
+| **Main navbar (interim)** | **Competition** last (desktop + mobile) | `/pages/model-kit-competition-2026` (event general info). Later this label becomes **Events**. |
 | **Announcement bar** | Rare promos | Events, shipping promo — not guides |
 
 **Do not duplicate:** First-time **shop** welcome belongs on homepage or **Getting started**, not inside the Model kits dropdown header.
@@ -183,7 +184,7 @@ Shop columns (2–5) unchanged: grades, series, 30 Minutes Label, other franchis
 
 ### 6.2 Tools & Supplies mega menu
 
-No content CTA tile yet. When added, prefer **one** link: **New to airbrushing?** → `/pages/new-to-airbrushing`. Shelves remain the main dropdown body.
+No content CTA tile yet. When added, prefer **one** link: **New to airbrushing?** → `/pages/new-to-airbrushing`. Shelves remain the main dropdown body. **Customization** contains Scribing tools, Drills, and **Scratch-building** (`/collections/scratch-building`).
 
 ### 6.3 Miscellaneous mega menu (dev POC)
 
@@ -270,7 +271,7 @@ When **`/collections/model-kits`** is created (ERP `main_type = model kit` smart
 
 ## 8.1 Listing card CTAs (shop grids)
 
-Product cards on **collection listings**, **search**, and **PDP related products** show Dawn quick-add under the price: **Add to cart**, **Sold out**, **Pre-order**, or **Preorder closed**. Full rules: [model-kit-collection-filters.md § Listing CTAs](./model-kit-collection-filters.md#listing-ctas).
+Product cards on **collection listings**, **search**, and **PDP related products** show Dawn quick-add under the price: **Add to cart**, **Sold out**, **Pre-order**, **Preorder full**, or **Preorder closed**. Full rules: [model-kit-collection-filters.md § Listing CTAs](./model-kit-collection-filters.md#listing-ctas).
 
 **Homepage exception:** Featured Products and Latest Arrivals on `/` are browse-only (photo + title + price). No listing CTA buttons. `templates/index.json` sets featured-collection `quick_add` to `none`.
 

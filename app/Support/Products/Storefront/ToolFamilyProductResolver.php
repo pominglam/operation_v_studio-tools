@@ -221,8 +221,6 @@ final class ToolFamilyProductResolver
     {
         return in_array($sku, [
             'MS-58',
-            'PT-MPS',
-            'TZ-01',
             'GNK-01',
             'GH-E01',
         ], true);

@@ -6,6 +6,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * @property int $id
@@ -74,6 +75,12 @@ final class PlamodPreorder extends Model
             'not_interested_at' => 'datetime',
             'last_seen_at' => 'datetime',
         ];
+    }
+
+    /** @return HasMany<PlamodPreorderOffer, $this> */
+    public function offers(): HasMany
+    {
+        return $this->hasMany(PlamodPreorderOffer::class, 'sku', 'sku');
     }
 
     /** @param Builder<self> $query */

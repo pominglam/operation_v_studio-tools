@@ -50,6 +50,8 @@ final class StorefrontTag
 
     public const string DEPT_SCRIBING = 'ts:dept:scribing';
 
+    public const string DEPT_SCRATCH_BUILDING = 'ts:dept:scratch-building';
+
     public const string DEPT_ADHESIVES = 'ts:dept:adhesives';
 
     public const string DEPT_WORKSHOP_MISC = 'ts:dept:workshop-misc';
@@ -75,6 +77,8 @@ final class StorefrontTag
     public const string TWEEZER_LINE_PREFIX = 'ts:tweezer:line:';
 
     public const string SCRIBING_TYPE_PREFIX = 'ts:scribing:type:';
+
+    public const string SCRATCH_BUILDING_TYPE_PREFIX = 'ts:scratch-build:type:';
 
     public const string ADHESIVE_TYPE_PREFIX = 'ts:adhesive:type:';
 
@@ -138,6 +142,8 @@ final class StorefrontTag
     public const string MK_LINE_PLAMAX = 'mk:line:plamax';
 
     public const string MK_LINE_EVANGELION = 'mk:line:evangelion';
+
+    public const string MK_LINE_FIGURE_RISE = 'mk:line:figure_rise';
 
     public const string MK_LINE_ACTION_BASE = 'mk:line:action_base';
 
@@ -285,6 +291,11 @@ final class StorefrontTag
         return self::SCRIBING_TYPE_PREFIX.$type;
     }
 
+    public static function scratchBuildingType(string $type): string
+    {
+        return self::SCRATCH_BUILDING_TYPE_PREFIX.$type;
+    }
+
     public static function adhesiveType(string $type): string
     {
         return self::ADHESIVE_TYPE_PREFIX.$type;
@@ -334,6 +345,7 @@ final class StorefrontTag
             StorefrontDepartment::DRILLS => self::DEPT_DRILLS,
             StorefrontDepartment::TWEEZERS => self::DEPT_TWEEZERS,
             StorefrontDepartment::SCRIBING => self::DEPT_SCRIBING,
+            StorefrontDepartment::SCRATCH_BUILDING => self::DEPT_SCRATCH_BUILDING,
             StorefrontDepartment::ADHESIVES => self::DEPT_ADHESIVES,
             StorefrontDepartment::WORKSHOP_MISC => self::DEPT_WORKSHOP_MISC,
             StorefrontDepartment::AIRBRUSH => self::DEPT_AIRBRUSH,
@@ -362,6 +374,7 @@ final class StorefrontTag
             ['handle' => 'panel-liners', 'title' => 'Panel liners', 'footer' => false],
             ['handle' => 'paints', 'title' => 'Paints', 'footer' => false],
             ['handle' => 'sanding', 'title' => 'Sanding', 'footer' => false],
+            ['handle' => 'scratch-building', 'title' => 'Scratch-building', 'footer' => false],
             ['handle' => 'scribing-tools', 'title' => 'Scribing tools', 'footer' => false],
             ['handle' => 'tapes', 'title' => 'Tapes', 'footer' => false],
             ['handle' => 'tweezers', 'title' => 'Tweezers', 'footer' => false],

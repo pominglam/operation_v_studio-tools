@@ -26,7 +26,6 @@ export const PRODUCTS_LIST_VIEW_SORT_KEYS = [
     'not_arrived',
     'reorder',
     'po_total_cost',
-    'is_urgent',
 ] as const;
 
 export type ProductsListViewSortKey = (typeof PRODUCTS_LIST_VIEW_SORT_KEYS)[number];
@@ -34,7 +33,7 @@ export type ProductsListSearchMode = 'single' | 'bulk';
 export type ProductsListReadyFilter = 'all' | 'ready' | 'not_ready';
 export type ProductsListPublishedFilter = 'all' | 'published' | 'not_published';
 export type ProductsListArchivedFilter = 'active' | 'all' | 'archived';
-export type ProductsListStorePreorderFilter = 'exclude' | 'open' | 'all';
+export type ProductsListStorePreorderFilter = 'exclude' | 'received_once' | 'open' | 'all';
 export type ProductsListPoNovelty = 'all' | 'new' | 'existing';
 
 export type ProductsListViewSnapshot = {
@@ -288,7 +287,9 @@ export function parseProductsListViewSnapshot(raw: unknown): ProductsListViewSna
                 ? saved.archivedFilter
                 : defaults.archivedFilter,
         storePreorderFilter:
-            saved.storePreorderFilter === 'open' || saved.storePreorderFilter === 'all'
+            saved.storePreorderFilter === 'open' ||
+            saved.storePreorderFilter === 'all' ||
+            saved.storePreorderFilter === 'received_once'
                 ? saved.storePreorderFilter
                 : defaults.storePreorderFilter,
         availableMinFilter:

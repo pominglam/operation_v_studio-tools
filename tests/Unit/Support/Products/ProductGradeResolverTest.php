@@ -5,9 +5,18 @@ declare(strict_types=1);
 use App\Models\Product;
 use App\Services\Products\ProductTypeDerivationService;
 use App\Support\Products\ProductGradeResolver;
+use App\Support\Products\ProductGunplaMgClassificationResolver;
+
+function productGradeResolver(): ProductGradeResolver
+{
+    return new ProductGradeResolver(
+        new ProductTypeDerivationService,
+        new ProductGunplaMgClassificationResolver,
+    );
+}
 
 it('maps model kit types to canonical grade buckets', function (): void {
-    $resolver = new ProductGradeResolver(new ProductTypeDerivationService);
+    $resolver = productGradeResolver();
 
     expect($resolver->resolveFromType('HGUC'))->toBe('HG');
     expect($resolver->resolveFromType('EX-Standard'))->toBe('SD');
@@ -15,7 +24,7 @@ it('maps model kit types to canonical grade buckets', function (): void {
 });
 
 it('derives grades from product descriptions', function (): void {
-    $resolver = new ProductGradeResolver(new ProductTypeDerivationService);
+    $resolver = productGradeResolver();
 
     expect($resolver->resolveFromDescription('ENTRY GRADE 1/144 WING GUNDAM'))->toBe('EG');
     expect($resolver->resolveFromDescription('FULL MECHANICS 1/100 GUNDAM AERIAL'))->toBe('FM');
@@ -24,7 +33,7 @@ it('derives grades from product descriptions', function (): void {
 });
 
 it('preserves NG grade when already stored', function (): void {
-    $resolver = new ProductGradeResolver(new ProductTypeDerivationService);
+    $resolver = productGradeResolver();
     $product = new Product([
         'description' => '1/144 RX-78F00/E GUNDAM',
         'type' => 'HG',

@@ -55,9 +55,15 @@ function hasContact(order: ShopifyOrder): boolean {
 
 <template>
     <div>
-        <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-            <table class="min-w-full text-sm">
-                <thead class="border-b border-slate-200 bg-slate-50 text-left text-slate-700">
+        <div
+            class="max-h-[70vh] overflow-auto rounded-lg border border-slate-200 bg-white"
+            data-testid="shopify-orders-table-scroll"
+        >
+            <table class="min-w-full text-sm" data-testid="shopify-orders-table">
+                <thead
+                    class="sticky top-0 z-20 border-b border-slate-200 bg-slate-50 text-left text-slate-700 shadow-sm"
+                    data-testid="shopify-orders-table-header"
+                >
                     <tr>
                         <th class="px-3 py-2">
                             <input

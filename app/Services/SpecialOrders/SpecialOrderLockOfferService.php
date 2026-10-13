@@ -14,6 +14,7 @@ final class SpecialOrderLockOfferService
         private readonly SpecialOrderRepository $orders,
         private readonly SpecialOrderCustomerPricingService $customerPricing,
         private readonly SpecialOrderUpdateService $updates,
+        private readonly SpecialOrderOfferUnlockPolicy $unlockPolicy,
     ) {}
 
     /**
@@ -60,21 +61,7 @@ final class SpecialOrderLockOfferService
             return $order;
         }
 
-        if ($order->isRejected()) {
-            throw new \InvalidArgumentException('Rejected orders cannot unlock the customer offer.');
-        }
-
-        if ($order->deposit_received_at !== null) {
-            throw new \InvalidArgumentException('Cannot unlock the offer after deposit is received.');
-        }
-
-        if ($order->merchandiser_ordered_at !== null) {
-            throw new \InvalidArgumentException('Cannot unlock the offer after the merchandiser order is placed.');
-        }
-
-        if ($order->product_received_at !== null) {
-            throw new \InvalidArgumentException('Cannot unlock the offer after the product is received.');
-        }
+        $this->unlockPolicy->assertCanUnlock($order);
 
         return $this->orders->update($order, [
             'customer_offer_locked_at' => null,

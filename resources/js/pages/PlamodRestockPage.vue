@@ -4,8 +4,9 @@ import ColumnHeaderHelp from '../components/ColumnHeaderHelp.vue';
 import PlamodInstockFailedFiltersCard from '../components/PlamodInstockFailedFiltersCard.vue';
 import PlamodRestockImageOverlay from '../components/PlamodRestockImageOverlay.vue';
 import PlamodRestockPreorderQtyCell from '../components/PlamodRestockPreorderQtyCell.vue';
+import ProductPoLinesDrawer from '../components/products/ProductPoLinesDrawer.vue';
 import { api } from '../lib/api';
-import { formatLocalDateTime } from '../lib/datetime';
+import { dayBeforeYmd, formatLocalDateTime } from '../lib/datetime';
 import { loadPageState, savePageState } from '../lib/pageState';
 import { buildPlamodPdpUrl } from '../lib/pdpSources';
 import {
@@ -58,6 +59,7 @@ import {
     uniquePlamodRestockSeries,
     hasPlamodRestockRowsWithoutSeries,
     PLAMOD_RESTOCK_SERIES_NONE,
+    type PlamodRestockExistingRow,
     type PlamodRestockExistingSortKey,
     type PlamodRestockNewRow,
     type PlamodRestockNewSortKey,
@@ -69,10 +71,18 @@ import {
     type PlamodRestockOrderVerifyStatus,
 } from '../lib/plamodRestock';
 import PaginationControls from '../components/ui/PaginationControls.vue';
+import OpenStorePreorderDialog, {
+    type StorePreorderOpenItem,
+} from '../components/storePreorders/OpenStorePreorderDialog.vue';
+import { estimatedLandedFromCost, suggestedSellFromLanded } from '../lib/storePreorderPricing';
 
 const loading = ref(false);
 const error = ref<string | null>(null);
 const proposal = ref<PlamodRestockProposal | null>(null);
+const poLinesOpen = ref(false);
+const poLinesProductId = ref<string | null>(null);
+const poLinesProductSku = ref<string | null>(null);
+const poLinesProductName = ref<string | null>(null);
 const shippingPercentInput = ref('5');
 const savingShipping = ref(false);
 const hideDismissed = ref(true);
@@ -141,6 +151,16 @@ const bulkIncludeDraft = ref<{ skus: string[]; orderQty: string; maintainQty: st
 );
 const bulkSaving = ref(false);
 const imageOverlay = ref<{ imageUrl: string; alt: string } | null>(null);
+const onDemandDialogOpen = ref(false);
+const onDemandBusy = ref(false);
+const onDemandError = ref<string | null>(null);
+const onDemandResultMessage = ref<string | null>(null);
+const onDemandDefaultDeposit = ref('20');
+const onDemandMultiplier = ref(1.5);
+const onDemandPriceBySku = ref<Record<string, string>>({});
+const onDemandDepositBySku = ref<Record<string, string>>({});
+const onDemandCapBySku = ref<Record<string, string>>({});
+const onDemandClosingBySku = ref<Record<string, string>>({});
 
 let syncPollTimer: ReturnType<typeof setInterval> | null = null;
 let cartPollTimer: ReturnType<typeof setInterval> | null = null;
@@ -821,6 +841,17 @@ async function saveMaintainQty(productUuid: string): Promise<void> {
     }
 }
 
+function openPoLinesDrawer(row: PlamodRestockExistingRow): void {
+    poLinesProductId.value = row.product_uuid;
+    poLinesProductSku.value = row.sku;
+    poLinesProductName.value = row.product_name;
+    poLinesOpen.value = true;
+}
+
+function closePoLinesDrawer(): void {
+    poLinesOpen.value = false;
+}
+
 function toggleExistingSort(key: PlamodRestockExistingSortKey): void {
     if (existingSortBy.value === key) {
         existingSortDir.value = existingSortDir.value === 'asc' ? 'desc' : 'asc';
@@ -887,6 +918,14 @@ async function submitInclude(): Promise<void> {
         const orderQty = Number.parseInt(includeDraft.value.orderQty, 10);
         const maintainQty = Number.parseInt(includeDraft.value.maintainQty, 10);
         await setDecision(includeDraft.value.sku, 'included', orderQty, maintainQty);
+        applyCartSelectionForDecisions([
+            {
+                sku: includeDraft.value.sku,
+                status: 'included',
+                order_qty: orderQty,
+                planned_maintain_qty: maintainQty,
+            },
+        ]);
         includeDraft.value = null;
     } catch (e: unknown) {
         error.value = e instanceof Error ? e.message : 'Failed to include SKU.';
@@ -1054,6 +1093,33 @@ const selectedNewSkuList = computed(() =>
         .map(([sku]) => sku),
 );
 
+function selectedOnDemandItems(): StorePreorderOpenItem[] {
+    const bySku = new Map(
+        (proposal.value?.new_products ?? []).map((row) => [row.sku, row] as const),
+    );
+    const shipping = Number(shippingPercentInput.value);
+    const multiplier = Number(onDemandMultiplier.value);
+
+    return selectedNewSkuList.value.flatMap((sku) => {
+        const row = bySku.get(sku);
+        if (!row) {
+            return [];
+        }
+        const productCost = row.new_landed_cost?.product ?? null;
+        const landed = estimatedLandedFromCost(productCost, shipping);
+        return [
+            {
+                sku: row.sku,
+                product_name: row.product_name,
+                unit_selling_price: suggestedSellFromLanded(landed, multiplier),
+                price_preorder: row.price_preorder ?? null,
+                price_stock: productCost,
+                po_due_date: row.po_due_date ?? null,
+            },
+        ];
+    });
+}
+
 const allVisibleNewSelected = computed(() => {
     const visible = filteredNewRows.value;
     if (visible.length === 0) {
@@ -1174,8 +1240,50 @@ function isExistingCartEligible(row: { proposed_qty?: number }): boolean {
     return (row.proposed_qty ?? 0) > 0;
 }
 
+function effectiveNewOrderQty(row: PlamodRestockNewRow): number {
+    if (row.status !== 'included') {
+        return 0;
+    }
+
+    const draft = newOrderDrafts.value[row.sku];
+    if (draft !== undefined && draft.trim() !== '') {
+        const parsed = Number.parseInt(draft, 10);
+        if (Number.isFinite(parsed) && parsed >= 0) {
+            return parsed;
+        }
+    }
+
+    return row.order_qty ?? 0;
+}
+
 function isNewCartEligible(row: PlamodRestockNewRow): boolean {
-    return row.status === 'included' && (row.order_qty ?? 0) > 0;
+    return row.status === 'included' && effectiveNewOrderQty(row) > 0;
+}
+
+function isBulkSelectedCartEligible(sku: string): boolean {
+    if (selectedNewSkus.value[sku] !== true) {
+        return false;
+    }
+
+    const row = proposal.value?.new_products.find((entry) => entry.sku === sku);
+    return row !== undefined && isNewCartEligible(row);
+}
+
+function applyCartSelectionForDecisions(decisions: PlamodRestockDecisionPayload[]): void {
+    if (decisions.length === 0) {
+        return;
+    }
+
+    const next = { ...selectedCartSkus.value };
+    for (const decision of decisions) {
+        if (decision.status !== 'included' || (decision.order_qty ?? 0) <= 0) {
+            continue;
+        }
+
+        next[decision.sku] = true;
+    }
+
+    selectedCartSkus.value = next;
 }
 
 const cartEligibleExistingRows = computed(() =>
@@ -1186,11 +1294,22 @@ const cartEligibleNewRows = computed(() =>
     filteredNewRows.value.filter((row) => isNewCartEligible(row)),
 );
 
-const selectedCartSkuList = computed(() =>
-    Object.entries(selectedCartSkus.value)
-        .filter(([, selected]) => selected)
-        .map(([sku]) => sku),
-);
+const selectedCartSkuList = computed(() => {
+    const skus = new Set<string>();
+    for (const [sku, selected] of Object.entries(selectedCartSkus.value)) {
+        if (selected) {
+            skus.add(sku);
+        }
+    }
+
+    for (const sku of selectedNewSkuList.value) {
+        if (isBulkSelectedCartEligible(sku)) {
+            skus.add(sku);
+        }
+    }
+
+    return [...skus];
+});
 
 const selectedCartUnits = computed((): number => {
     if (!proposal.value) {
@@ -1207,7 +1326,7 @@ const selectedCartUnits = computed((): number => {
 
         const newer = proposal.value.new_products.find((row) => row.sku === sku);
         if (newer && isNewCartEligible(newer)) {
-            total += newer.order_qty ?? 0;
+            total += effectiveNewOrderQty(newer);
         }
     }
 
@@ -1386,7 +1505,7 @@ onMounted(async () => {
     if (syncing.value) {
         startSyncPoll();
     }
-    await loadProposal();
+    await Promise.all([loadProposal(), loadOnDemandCatalogPricing()]);
     await pollCartRunStatus();
     await loadOrderVerifyStatus();
 });
@@ -1540,6 +1659,181 @@ async function excludeIncluded(sku: string): Promise<void> {
     }
 }
 
+async function loadOnDemandCatalogPricing(): Promise<void> {
+    try {
+        const res = await api.get<{
+            data: { default_deposit_percent: string; price_multiplier: string };
+        }>('/api/v1/maintenance/opv-catalog-pricing');
+        const deposit = Number(res.data.data?.default_deposit_percent ?? 20);
+        const multiplier = Number(res.data.data?.price_multiplier ?? 1.5);
+        if (Number.isFinite(deposit) && deposit >= 1 && deposit <= 100) {
+            onDemandDefaultDeposit.value = String(deposit);
+        }
+        if (Number.isFinite(multiplier) && multiplier >= 1 && multiplier <= 5) {
+            onDemandMultiplier.value = multiplier;
+        }
+    } catch {
+        onDemandDefaultDeposit.value = '20';
+        onDemandMultiplier.value = 1.5;
+    }
+}
+
+function openOnDemandStorePreorderDialog(): void {
+    const items = selectedOnDemandItems();
+    if (items.length === 0) {
+        return;
+    }
+    const prices: Record<string, string> = {};
+    const deposits: Record<string, string> = {};
+    const caps: Record<string, string> = {};
+    const closings: Record<string, string> = {};
+    for (const item of items) {
+        prices[item.sku] = item.unit_selling_price ?? '';
+        deposits[item.sku] = onDemandDefaultDeposit.value;
+        caps[item.sku] = '';
+        closings[item.sku] = dayBeforeYmd(item.po_due_date);
+    }
+    onDemandPriceBySku.value = prices;
+    onDemandDepositBySku.value = deposits;
+    onDemandCapBySku.value = caps;
+    onDemandClosingBySku.value = closings;
+    onDemandError.value = null;
+    onDemandDialogOpen.value = true;
+}
+
+function patchOnDemandField(
+    target: { value: Record<string, string> },
+    sku: string,
+    value: string,
+): void {
+    target.value = { ...target.value, [sku]: value };
+}
+
+function setOnDemandPrice(sku: string, value: string): void {
+    patchOnDemandField(onDemandPriceBySku, sku, value);
+}
+
+function setOnDemandDeposit(sku: string, value: string): void {
+    patchOnDemandField(onDemandDepositBySku, sku, value);
+}
+
+function setOnDemandCap(sku: string, value: string): void {
+    patchOnDemandField(onDemandCapBySku, sku, value);
+}
+
+function setOnDemandClosing(sku: string, value: string): void {
+    patchOnDemandField(onDemandClosingBySku, sku, value);
+}
+
+type StorePreorderOpenCounts = {
+    opened: number;
+    reopened: number;
+    products_created: number;
+    shopify_queued: number;
+    photos_queued: number;
+};
+
+function restockOpenItemPayload(item: StorePreorderOpenItem): {
+    sku: string;
+    selling_price: string | null;
+    deposit_percent: number;
+    cap_qty: number;
+    window_ends_on?: string | null;
+} {
+    return {
+        sku: item.sku,
+        selling_price: onDemandPriceBySku.value[item.sku] || null,
+        deposit_percent: Number(
+            onDemandDepositBySku.value[item.sku] ?? onDemandDefaultDeposit.value,
+        ),
+        cap_qty: Number(onDemandCapBySku.value[item.sku]),
+    };
+}
+
+async function postRestockStorePreorders(
+    path: string,
+    items: StorePreorderOpenItem[],
+    withClosing: boolean,
+): Promise<StorePreorderOpenCounts> {
+    const res = await api.post<StorePreorderOpenCounts>(path, {
+        items: items.map((item) => ({
+            ...restockOpenItemPayload(item),
+            ...(withClosing
+                ? { window_ends_on: (onDemandClosingBySku.value[item.sku] ?? '').trim() || null }
+                : {}),
+        })),
+    });
+
+    return {
+        opened: Number(res.data.opened ?? 0),
+        reopened: Number(res.data.reopened ?? 0),
+        products_created: Number(res.data.products_created ?? 0),
+        shopify_queued: Number(res.data.shopify_queued ?? 0),
+        photos_queued: Number(res.data.photos_queued ?? 0),
+    };
+}
+
+function mergeOpenCounts(
+    a: StorePreorderOpenCounts,
+    b: StorePreorderOpenCounts,
+): StorePreorderOpenCounts {
+    return {
+        opened: a.opened + b.opened,
+        reopened: a.reopened + b.reopened,
+        products_created: a.products_created + b.products_created,
+        shopify_queued: a.shopify_queued + b.shopify_queued,
+        photos_queued: a.photos_queued + b.photos_queued,
+    };
+}
+
+async function confirmOnDemandStorePreorders(): Promise<void> {
+    const items = selectedOnDemandItems();
+    if (items.some((item) => Number(onDemandCapBySku.value[item.sku] ?? '') < 1)) {
+        onDemandError.value = 'Each on-demand kit needs a cap of at least 1.';
+        return;
+    }
+    onDemandBusy.value = true;
+    onDemandError.value = null;
+    try {
+        const dated = items.filter((item) => (item.po_due_date ?? '').trim() !== '');
+        const untilSold = items.filter((item) => (item.po_due_date ?? '').trim() === '');
+        let counts: StorePreorderOpenCounts = {
+            opened: 0,
+            reopened: 0,
+            products_created: 0,
+            shopify_queued: 0,
+            photos_queued: 0,
+        };
+        if (dated.length > 0) {
+            counts = mergeOpenCounts(
+                counts,
+                await postRestockStorePreorders('/api/v1/store-preorders', dated, true),
+            );
+        }
+        if (untilSold.length > 0) {
+            counts = mergeOpenCounts(
+                counts,
+                await postRestockStorePreorders(
+                    '/api/v1/store-preorders/on-demand',
+                    untilSold,
+                    false,
+                ),
+            );
+        }
+        const datedNote = dated.length > 0 ? ` ${dated.length} with Plamod close date.` : '';
+        onDemandResultMessage.value = `Opened ${counts.opened}${counts.reopened > 0 ? `, reopened ${counts.reopened}` : ''} store preorder(s).${datedNote} ERP products created: ${counts.products_created}. Shopify publish queued: ${counts.shopify_queued}. Photo crawls: ${counts.photos_queued}.`;
+        selectedNewSkus.value = {};
+        onDemandDialogOpen.value = false;
+    } catch (e: unknown) {
+        onDemandError.value = plamodRestockRequestErrorMessage(
+            e,
+            'Failed to open store preorders.',
+        );
+    } finally {
+        onDemandBusy.value = false;
+    }
+}
+
 function openBulkInclude(): void {
     const skus = selectedNewSkuList.value;
     if (skus.length === 0) {
@@ -1573,6 +1867,7 @@ async function submitBulkInclude(): Promise<void> {
             planned_maintain_qty: maintainQty,
         });
         applyNewDecisions(res.data.data.results);
+        applyCartSelectionForDecisions(res.data.data.results);
         bulkIncludeDraft.value = null;
         selectedNewSkus.value = {};
     } catch (e: unknown) {
@@ -1634,7 +1929,7 @@ async function bulkLaterSelected(): Promise<void> {
 </script>
 
 <template>
-    <div class="mx-auto max-w-[1400px] space-y-6 p-4 md:p-6">
+    <div class="w-full space-y-6">
         <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
             <div>
                 <h1 class="text-2xl font-semibold text-slate-900">Plamod Restock</h1>
@@ -1758,6 +2053,20 @@ async function bulkLaterSelected(): Promise<void> {
             "
         >
             {{ syncMessage }}
+        </div>
+        <div
+            v-if="onDemandError"
+            class="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+            data-testid="restock-on-demand-error"
+        >
+            {{ onDemandError }}
+        </div>
+        <div
+            v-if="onDemandResultMessage"
+            class="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
+            data-testid="restock-on-demand-result"
+        >
+            {{ onDemandResultMessage }}
         </div>
         <PlamodInstockFailedFiltersCard
             v-if="failedFilters.length > 0"
@@ -2378,13 +2687,17 @@ async function bulkLaterSelected(): Promise<void> {
                     </span>
                 </div>
             </div>
-            <div class="max-h-[calc(100vh-10rem)] overflow-auto">
+            <div
+                class="max-h-[calc(100vh-10rem)] overflow-auto"
+                data-testid="restock-existing-table-scroll"
+            >
                 <table
-                    class="min-w-full divide-y divide-slate-200 text-sm"
+                    class="w-full divide-y divide-slate-200 text-sm [&_td]:px-2 [&_th]:px-2"
                     data-testid="restock-existing-table"
                 >
                     <thead
-                        class="sticky top-0 z-10 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-600 shadow-sm"
+                        class="sticky top-0 z-10 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-600 shadow-sm [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-slate-50"
+                        data-testid="restock-existing-table-header"
                     >
                         <tr>
                             <th class="px-3 py-2" data-testid="restock-existing-cart-column">
@@ -2618,15 +2931,27 @@ async function bulkLaterSelected(): Promise<void> {
                                         {{ row.product_name }}
                                     </a>
                                     <span v-else>{{ row.product_name }}</span>
-                                    <a
-                                        :href="erpProductSearchUrl(row.sku)"
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        class="text-[11px] text-slate-500 hover:text-slate-800 hover:underline"
-                                        data-testid="restock-erp-product-link"
-                                    >
-                                        Open in ERP
-                                    </a>
+                                    <div class="flex flex-wrap items-center gap-x-2">
+                                        <a
+                                            :href="erpProductSearchUrl(row.sku)"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="text-[11px] text-slate-500 hover:text-slate-800 hover:underline"
+                                            data-testid="restock-erp-product-link"
+                                        >
+                                            Open in ERP
+                                        </a>
+                                        <button
+                                            type="button"
+                                            class="text-[11px] text-slate-500 hover:text-slate-800 hover:underline"
+                                            data-testid="restock-po-lines-link"
+                                            :aria-label="`PO lines for ${row.sku}`"
+                                            title="View purchase-order history"
+                                            @click="openPoLinesDrawer(row)"
+                                        >
+                                            PO lines
+                                        </button>
+                                    </div>
                                 </div>
                             </td>
                             <td class="px-3 py-2 whitespace-nowrap">
@@ -2970,6 +3295,15 @@ async function bulkLaterSelected(): Promise<void> {
                     >
                     <button
                         type="button"
+                        class="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
+                        :disabled="bulkSaving || onDemandBusy"
+                        data-testid="restock-offer-store-preorder"
+                        @click="openOnDemandStorePreorderDialog"
+                    >
+                        Offer as store preorder
+                    </button>
+                    <button
+                        type="button"
                         class="rounded border border-slate-200 px-2 py-1 text-xs hover:bg-slate-50 disabled:opacity-50"
                         :disabled="bulkSaving"
                         data-testid="restock-bulk-include"
@@ -2997,13 +3331,17 @@ async function bulkLaterSelected(): Promise<void> {
                     </button>
                 </div>
             </div>
-            <div class="max-h-[calc(100vh-10rem)] overflow-auto">
+            <div
+                class="max-h-[calc(100vh-10rem)] overflow-auto"
+                data-testid="restock-new-table-scroll"
+            >
                 <table
-                    class="min-w-full divide-y divide-slate-200 text-sm"
+                    class="w-full divide-y divide-slate-200 text-sm [&_td]:px-2 [&_th]:px-2"
                     data-testid="restock-new-table"
                 >
                     <thead
-                        class="sticky top-0 z-10 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-600 shadow-sm"
+                        class="sticky top-0 z-10 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-600 shadow-sm [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-slate-50"
+                        data-testid="restock-new-table-header"
                     >
                         <tr>
                             <th class="px-3 py-2" data-testid="restock-new-bulk-column">
@@ -3461,6 +3799,34 @@ async function bulkLaterSelected(): Promise<void> {
             :image-url="imageOverlay.imageUrl"
             :alt="imageOverlay.alt"
             @close="imageOverlay = null"
+        />
+
+        <ProductPoLinesDrawer
+            :open="poLinesOpen"
+            :product-id="poLinesProductId"
+            :product-sku="poLinesProductSku"
+            :product-name="poLinesProductName"
+            @close="closePoLinesDrawer"
+        />
+
+        <OpenStorePreorderDialog
+            variant="on-demand"
+            :open="onDemandDialogOpen"
+            :count="selectedOnDemandItems().length"
+            :items="selectedOnDemandItems()"
+            :price-by-sku="onDemandPriceBySku"
+            :deposit-by-sku="onDemandDepositBySku"
+            :cap-by-sku="onDemandCapBySku"
+            :closing-by-sku="onDemandClosingBySku"
+            :default-deposit-percent="onDemandDefaultDeposit"
+            :shipping-percent="Number(shippingPercentInput) || 5"
+            :busy="onDemandBusy"
+            @update:price="setOnDemandPrice"
+            @update:deposit="setOnDemandDeposit"
+            @update:cap="setOnDemandCap"
+            @update:closing="setOnDemandClosing"
+            @confirm="confirmOnDemandStorePreorders"
+            @cancel="onDemandDialogOpen = false"
         />
     </div>
 </template>

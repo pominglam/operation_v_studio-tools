@@ -6,14 +6,16 @@ namespace App\Http\Resources\Api\V1;
 
 use App\Models\SpecialOrder;
 use App\Services\SpecialOrders\SpecialOrderPricingCapsService;
+use App\Support\Shopify\ShopifyDraftOrderAdminUrl;
 use App\Support\SpecialOrders\SpecialOrderCompetitorPriceSites;
 use App\Support\SpecialOrders\SpecialOrderContactMedia;
 use App\Support\SpecialOrders\SpecialOrderCurrency;
 use App\Support\SpecialOrders\SpecialOrderCustomerPricing;
+use App\Support\SpecialOrders\SpecialOrderPayMerchandiserResolver;
+use App\Support\SpecialOrders\SpecialOrderQuantity;
 use App\Support\SpecialOrders\SpecialOrderReceiveDelayUnit;
 use App\Support\SpecialOrders\SpecialOrderShippingCost;
 use App\Support\SpecialOrders\SpecialOrderVisualKind;
-use App\Support\Shopify\ShopifyDraftOrderAdminUrl;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -26,6 +28,9 @@ final class SpecialOrderResource extends JsonResource
         /** @var SpecialOrderPricingCapsService $capsService */
         $capsService = app(SpecialOrderPricingCapsService::class);
         $caps = $capsService->getCaps();
+        $quantity = SpecialOrderQuantity::fromOrder($this->quantity);
+        $merchandiserCap = SpecialOrderQuantity::scaleCap($caps['merchandiser_commission_cap_cad'], $quantity);
+        $opvCap = SpecialOrderQuantity::scaleCap($caps['opv_margin_cap_cad'], $quantity);
 
         return [
             'id' => $this->uuid,
@@ -33,6 +38,7 @@ final class SpecialOrderResource extends JsonResource
             'customer_contact_media_label' => SpecialOrderContactMedia::label((string) $this->customer_contact_media),
             'customer_contact_value' => $this->customer_contact_value,
             'product_name' => $this->product_name,
+            'quantity' => $quantity,
             'vendor' => $this->vendor,
             'customer_visual' => $this->visualPayload(SpecialOrderVisualKind::CUSTOMER),
             'product_visual' => $this->visualPayload(SpecialOrderVisualKind::PRODUCT),
@@ -109,18 +115,28 @@ final class SpecialOrderResource extends JsonResource
                 is_string($this->merchandiser_price_cad) ? $this->merchandiser_price_cad : null,
                 is_string($this->merchandiser_commission_override_cad) ? $this->merchandiser_commission_override_cad : null,
                 $this->formatMultiplier($this->merchandiser_price_multiplier),
-                $caps['merchandiser_commission_cap_cad'],
+                $merchandiserCap,
             ),
             'merchandiser_commission_override_cad' => $this->merchandiser_commission_override_cad,
             'our_price_multiplier' => $this->formatMultiplier($this->our_price_multiplier),
             'customer_price_cad' => $this->customer_price_cad,
+            'formula_selling_price_cad' => SpecialOrderCustomerPricing::formulaSellingPriceCad(
+                is_string($this->landed_cost_cad) ? $this->landed_cost_cad : null,
+                is_string($this->merchandiser_price_cad) ? $this->merchandiser_price_cad : null,
+                is_string($this->merchandiser_commission_override_cad) ? $this->merchandiser_commission_override_cad : null,
+                $this->formatMultiplier($this->merchandiser_price_multiplier),
+                $this->formatMultiplier($this->our_price_multiplier),
+                is_string($this->our_commission_override_cad) ? $this->our_commission_override_cad : null,
+                $opvCap,
+                $merchandiserCap,
+            ),
             'formula_our_price_cad' => SpecialOrderCustomerPricing::formulaPrice(
                 SpecialOrderCustomerPricing::opvSpread(
                     is_string($this->landed_cost_cad) ? $this->landed_cost_cad : null,
                     is_string($this->merchandiser_price_cad) ? $this->merchandiser_price_cad : null,
                     is_string($this->merchandiser_commission_override_cad) ? $this->merchandiser_commission_override_cad : null,
                     $this->formatMultiplier($this->merchandiser_price_multiplier),
-                    $caps['merchandiser_commission_cap_cad'],
+                    $merchandiserCap,
                 ),
                 $this->formatMultiplier($this->our_price_multiplier),
                 SpecialOrderCustomerPricing::DEFAULT_OUR_MULTIPLIER,
@@ -137,8 +153,8 @@ final class SpecialOrderResource extends JsonResource
                 $this->formatMultiplier($this->merchandiser_price_multiplier),
                 $this->formatMultiplier($this->our_price_multiplier),
                 is_string($this->merchandiser_commission_override_cad) ? $this->merchandiser_commission_override_cad : null,
-                $caps['opv_margin_cap_cad'],
-                $caps['merchandiser_commission_cap_cad'],
+                $opvCap,
+                $merchandiserCap,
             ),
             'our_commission_override_cad' => $this->our_commission_override_cad,
             'deposit_percent' => $this->formatPercent($this->deposit_percent),
@@ -161,6 +177,9 @@ final class SpecialOrderResource extends JsonResource
             'cash_received_cad' => $this->cash_received_cad,
             'cash_received_at' => $this->cash_received_at?->toIso8601String(),
             'shopify_invoices' => $this->shopifyInvoicesPayload(),
+            'pay_merchandiser_cad' => $this->merchandiser_ordered_at !== null
+                ? SpecialOrderPayMerchandiserResolver::payMerchandiserCad($this->resource, $caps)
+                : null,
             'merchandiser_ordered_at' => $this->merchandiser_ordered_at?->toIso8601String(),
             'estimated_arrival_at' => $this->estimated_arrival_at?->toDateString(),
             'product_received_at' => $this->product_received_at?->toIso8601String(),

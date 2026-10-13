@@ -823,3 +823,36 @@ it('includes distinct eligible shopify order count on product rows', function ()
         ->assertJsonPath('data.0.sku', 'SHOPIFY-ORDER-COUNT')
         ->assertJsonPath('data.0.shopify_orders_count', 2);
 });
+
+it('filters products to those received on a purchase order at least once', function (): void {
+    $receivedProduct = \App\Models\Product::query()->create([
+        'sku' => 'PO-RECEIVED-FILTER-1',
+        'description' => 'Received on PO',
+        'vendor' => 'Plamod',
+    ]);
+    $neverReceivedProduct = \App\Models\Product::query()->create([
+        'sku' => 'PO-RECEIVED-FILTER-2',
+        'description' => 'Never received on PO',
+        'vendor' => 'Plamod',
+    ]);
+
+    $po = PurchaseOrder::query()->create([
+        'vendor' => 'Plamod',
+        'ordered_date' => '2026-01-01',
+        'received_date' => '2026-01-15',
+        'product_total' => '10.00',
+    ]);
+    PurchaseOrderItem::query()->create([
+        'purchase_order_id' => $po->id,
+        'product_id' => $receivedProduct->id,
+        'sku' => $receivedProduct->sku,
+        'vendor' => 'Plamod',
+        'qty_ordered' => 1,
+        'unit_cost' => '10.00',
+    ]);
+
+    $this->getJson('/api/v1/products?per_page=100&store_preorder=received_once&search=PO-RECEIVED-FILTER')
+        ->assertOk()
+        ->assertJsonPath('data.0.sku', 'PO-RECEIVED-FILTER-1')
+        ->assertJsonMissing(['sku' => 'PO-RECEIVED-FILTER-2']);
+});

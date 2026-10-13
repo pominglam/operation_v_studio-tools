@@ -16,8 +16,11 @@ final class ShopifyProductTaxonomyMetafields
      */
     public static function forProductSet(Product $product): array
     {
+        $values = ProductTaxonomyFields::fromProduct($product);
+        $values['manufacturer'] = ShopifyPublicManufacturerResolver::forProduct($product);
+
         $metafields = [];
-        foreach (ProductTaxonomyFields::fromProduct($product) as $key => $value) {
+        foreach ($values as $key => $value) {
             if ($value === null || $value === []) {
                 continue;
             }

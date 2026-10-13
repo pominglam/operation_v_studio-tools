@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Shopify\Admin\Write;
 
+use App\Support\Shopify\ShopifyProductPublicationContract;
+
 final class ShopifyProductSetPayloadValidator
 {
     /**
@@ -13,6 +15,8 @@ final class ShopifyProductSetPayloadValidator
      */
     public static function assertValid(array $productSet): void
     {
+        ShopifyProductPublicationContract::assertProductSet($productSet);
+
         $variants = is_array($productSet['variants'] ?? null) ? $productSet['variants'] : [];
         if ($variants === []) {
             return;

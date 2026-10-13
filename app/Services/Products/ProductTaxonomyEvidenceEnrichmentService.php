@@ -34,7 +34,7 @@ final class ProductTaxonomyEvidenceEnrichmentService
                 $sourcedFields = [...$sourcedFields, ...$this->applyNewtypeAttributes($values, $source->attributes_json)];
             }
 
-            $titleFields = $this->applyExternalTitle($values, $source);
+            $titleFields = $this->applyExternalTitle($product, $values, $source);
             $sourcedFields = [...$sourcedFields, ...$titleFields];
 
             foreach (array_values(array_unique($sourcedFields)) as $field) {
@@ -57,6 +57,19 @@ final class ProductTaxonomyEvidenceEnrichmentService
             $sourcedFields !== [] ? max($proposal->overallConfidence, 85) : $proposal->overallConfidence,
             $proposal->notes,
         );
+    }
+
+    private function shouldSkipGunplaTitleOverride(Product $product, string $title): bool
+    {
+        $sku = mb_strtoupper(trim((string) $product->sku));
+        if (in_array($sku, ['MG-01', 'MG-02', 'ETC-01', 'ETC-02', 'MS-132'], true)) {
+            return true;
+        }
+        if (mb_strtoupper(trim((string) $product->type)) === 'BRUSHES') {
+            return true;
+        }
+
+        return preg_match('/\b(?:ADHESIVE|PANEL LINE|BRUSH|CUTTING MAT|SANDPAPER|SANDING|POLISHING FILE)\b/', $title) === 1;
     }
 
     private function preferredSource(Product $product): ?ProductExternalContent
@@ -84,7 +97,7 @@ final class ProductTaxonomyEvidenceEnrichmentService
      * @param  array<string, string|null>  $values
      * @return array<int, string>
      */
-    private function applyExternalTitle(array &$values, ProductExternalContent $source): array
+    private function applyExternalTitle(Product $product, array &$values, ProductExternalContent $source): array
     {
         $title = mb_strtoupper(trim((string) $source->title));
         if ($title === '') {
@@ -100,6 +113,9 @@ final class ProductTaxonomyEvidenceEnrichmentService
         }
         if (preg_match('/\bMARKERS?\b/', $title) === 1 && ($values['department'] ?? null) === null) {
             $this->set($values, $sourced, 'department', 'supplies');
+        }
+        if ($this->shouldSkipGunplaTitleOverride($product, $title)) {
+            return $sourced;
         }
         if (preg_match('/\b(?:GUNPLA|HGUC|HIGH GRADE|\bHG\b|\bRG\b|\bMG\b)/', $title) === 1
             && preg_match('/\b(?:KEYCHAIN|RUBBER MASCOT|MASCOT KEYCHAIN)\b/', $title) !== 1

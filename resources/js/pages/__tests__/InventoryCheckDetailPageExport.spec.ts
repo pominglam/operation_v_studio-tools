@@ -248,12 +248,12 @@ describe('InventoryCheckDetailPage export', () => {
         await router.push({ name: 'inventory-check-detail', params: { id: checkId } });
         await router.isReady();
 
-        const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
         const wrapper = mount(InventoryCheckDetailPage, {
             global: {
                 plugins: [router],
                 stubs: {
                     BulkExportDialog: true,
+                    Teleport: true,
                 },
             },
         });
@@ -268,16 +268,21 @@ describe('InventoryCheckDetailPage export', () => {
         expect(modeSelect).toBeTruthy();
         await modeSelect!.setValue('increment');
 
-        const applyBtn = wrapper.findAll('button').find((b) => b.text().includes('Apply quantities'));
-        expect(applyBtn).toBeTruthy();
-        await applyBtn!.trigger('click');
+        await wrapper.get('[data-testid="inventory-check-apply-open"]').trigger('click');
+        await flush();
+        await wrapper.get('[data-testid="inventory-check-apply-confirm"]').trigger('click');
         await flush();
 
-        expect(confirmSpy).toHaveBeenCalled();
-        expect(postMock).toHaveBeenCalledWith(`/api/v1/inventory-check/${checkId}/apply`, {
-            apply_quantity: true,
-            apply_name: true,
-            apply_quantity_mode: 'increment',
-        });
+        expect(postMock).toHaveBeenCalledWith(
+            `/api/v1/inventory-check/${checkId}/apply`,
+            expect.objectContaining({
+                apply_quantity: true,
+                apply_name: false,
+                apply_quantity_mode: 'increment',
+                pull_shopify: true,
+                push_shopify: true,
+                progress_token: expect.any(String),
+            }),
+        );
     });
 });

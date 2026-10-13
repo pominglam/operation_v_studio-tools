@@ -50,6 +50,7 @@ Update this file when the operator states a durable preference in chat.
 - Browser-verify user-visible changes; agent runs existing tests when relevant — see `rigorous-qa-before-handoff.mdc`, `verify-ui-before-done.mdc`.
 - **Intent contract:** when [action] → [observable outcome on real data]; verify before handoff.
 - Do not leave `E2E-*` test debris (`agent-test-cleanup.mdc`).
+- Do **not** shortcut QA on a live row: **duplicate** it as `E2E-*`, **replicate the bug**, **go all the way**, then **purge** (`duplicate-then-full-e2e.mdc`).
 - Brief **Verified** line in reply; expand only on failure or blocker.
 
 ---
@@ -92,9 +93,14 @@ Before sending the final reply, read **`verification-handoff-gate.mdc`** and con
 - **2026-09-02:** Store preorder closing defaults to **one day before Plamod due** (24h to place the Plamod order). Deposit, cap, and closing are **per kit** on open; closing is pre-filled and overridable.
 - **2026-09-02:** When setting store-preorder sell $, show **estimated landed** (PO cost + configurable Plamod restock shipping %, default 5%) and the **multiplier** (sell ÷ landed).
 - **2026-09-02:** Later (when customers pay a store-preorder deposit): operator needs a place to see those **preorder orders**. Discuss in the Shopify/checkout slice — do not invent that list until then.
-- **2026-09-02:** Never delete or mutate operator-created store preorders / ERP products during QA. Prove Delete on agent-owned fixtures only, or stop at the confirm dialog. The operator’s live rows are not test data.
+- **2026-09-02:** Never delete or mutate operator-created store preorders / ERP products during QA. Prove Delete on agent-owned fixtures only. The operator’s live rows are not test data.
+- **2026-09-17:** Stopping at a confirm dialog is **not** QA. Fill required fields, prove the primary button enables, click it on an `E2E-*` fixture, prove the persisted row, then purge. See **`e2e-primary-action-mandatory.mdc`**.
+- **2026-09-17:** Do **not** shortcut QA to protect a live product. **Duplicate** the reported row as `E2E-*`, **replicate the bug**, **go all the way** (confirm + persist + next surface), then **purge**. A blank invented fixture or Cancel-only pass is a shortcut and wastes more time. See **`duplicate-then-full-e2e.mdc`**.
 - **2026-09-09:** PO money is always **before tax**. `unit_cost`, `product_total`, and shipping/surcharge are pre-tax. Do not import Plamod (or any vendor) grand totals that include tax; use the pre-tax subtotal / unit price. Tax stays on the vendor invoice, not in ERP PO costing.
-- **2026-09-09:** Do **not** write PO **notes** on import (or any other agent-created PO). Leave `notes` empty; the operator writes notes themselves.
+- **2026-09-09:** Do not invent operational PO commentary on import. The operator writes those notes themselves.
+- **2026-09-28:** On invoice import, put the invoice number in PO **notes** as `Invoice #<number>` (example: `Invoice #16863059`). Also keep the bare number in **supplier order ID**, which is where existing Plamod invoices store it (`16863055`, `16863050`, …). Existing Plamod notes are otherwise empty, except a real operator comment such as the Otakuthon order. Do not copy tax, the grand total, or Plamod shipping-instruction chatter into notes.
 - **2026-09-09:** Plamod POs default **shipment = air**. Operator will change to sea when needed. Do not leave Plamod shipment blank on new imports.
 - **2026-09-10:** Storefront / Shopify theme changes default to **live Rise** (`190542250065`, `operationvstudio.com` with no `preview_theme_id`). Push and verify on live unless the operator explicitly says dest / AI Dev / preview. Do not hand off preview-only when they are looking at live.
 - **2026-09-14:** Collection / search / related-product / PDP cards show listing CTAs (Add to cart, Sold out, Pre-order, Preorder closed). **Homepage** Featured Products and Latest Arrivals do **not** — photo + title + price only.
+- **2026-09-22:** ERP `vendor` is an internal supplier field and must never appear publicly. Public product identity comes from approved manufacturer/brand data; Shopify payloads must continue excluding vendor, costs, and supplier references.
+- **2026-10-03:** Cafe/event stock lives on **Sites** (`/inventory-sites`): qty per product at the place, plus drop-off/return history. Products grid Hold is split (site qty read-only, additional hold editable, total = both). Shopify sync on apply must batch inventory quantities; if the wait can exceed 5 seconds, show live progress (`frontend-long-running-progress.mdc`).

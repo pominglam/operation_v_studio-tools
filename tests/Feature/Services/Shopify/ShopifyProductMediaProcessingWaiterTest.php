@@ -65,6 +65,43 @@ it('throws when Shopify media status is FAILED', function (): void {
     ))->toThrow(ShopifyGraphQlException::class, 'Could not download image');
 });
 
+it('ignores a leftover oversized image and waits for the rest', function (): void {
+    $fake = new class implements ShopifyAdminGraphQlClientInterface
+    {
+        public function query(string $graphql, array $variables = []): array
+        {
+            return FakeShopifyAdminGraphQlClient::wrapProductMediaStatus([
+                [
+                    'id' => 'gid://shopify/MediaImage/73859782017105',
+                    'status' => 'FAILED',
+                    'mediaContentType' => 'IMAGE',
+                    'mediaErrors' => [
+                        [
+                            'code' => 'FILE_SIZE_LIMIT_EXCEEDED',
+                            'message' => 'Image is too large',
+                            'details' => 'Max file size is 20mb',
+                        ],
+                    ],
+                ],
+                [
+                    'id' => 'gid://shopify/MediaImage/2',
+                    'status' => 'READY',
+                    'mediaContentType' => 'IMAGE',
+                    'mediaErrors' => [],
+                ],
+            ]);
+        }
+    };
+    app()->instance(ShopifyAdminGraphQlClientInterface::class, $fake);
+
+    app(ShopifyProductMediaProcessingWaiter::class)->waitForReady(
+        'gid://shopify/Product/100',
+        1,
+    );
+
+    expect(true)->toBeTrue();
+});
+
 it('no-ops when expected image count is zero', function (): void {
     $fake = new class implements ShopifyAdminGraphQlClientInterface
     {

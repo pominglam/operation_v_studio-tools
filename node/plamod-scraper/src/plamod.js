@@ -2699,6 +2699,14 @@ function isPreorderOnlyPriceBlock(blockText) {
   return /PO\s*PRICE|PREORDER OFFER/i.test(normalized);
 }
 
+const PREORDER_ORDERED_PATTERN_SOURCE = String.raw`ORDERED:\s*(\d+)`;
+
+function parsePreorderOrderedQuantity(text) {
+  const match = String(text || '').match(new RegExp(PREORDER_ORDERED_PATTERN_SOURCE, 'i'));
+
+  return match?.[1] ? String(Number.parseInt(match[1], 10)) : '0';
+}
+
 function manufacturerRowProductNameIsSku(row) {
   const sku = String(row?.sku || '').trim().toLowerCase();
   const name = String(row?.product_name || '').trim().toLowerCase();
@@ -2740,29 +2748,211 @@ function mergeManufacturerRow(existing, patch) {
   return merged;
 }
 
+function isPlamodProductImageSrc(src) {
+  const text = String(src || '').trim();
+  if (!text || !/plamod/i.test(text)) {
+    return false;
+  }
+
+  return !/icon|logo|avatar|placeholder|no[-_ ]?image|\.svg(?:\?|$)/i.test(text);
+}
+
+function normalizePlamodImageDedupeKey(src) {
+  const text = String(src || '').trim();
+  if (text === '') {
+    return '';
+  }
+  try {
+    const url = new URL(text.startsWith('//') ? `https:${text}` : text);
+    return url.pathname.toLowerCase();
+  } catch {
+    return text.toLowerCase();
+  }
+}
+
+function toFullSizePlamodImageUrl(src) {
+  let url = String(src || '').trim();
+  if (!url) {
+    return '';
+  }
+  if (url.startsWith('//')) {
+    url = `https:${url}`;
+  }
+
+  return url.replace(/-S(\.(png|jpe?g|webp|gif))(\?.*)?$/i, '$1$3');
+}
+
+function plamodImageBaseKey(src) {
+  const full = toFullSizePlamodImageUrl(src);
+  const path = normalizePlamodImageDedupeKey(full || src);
+  return path.replace(/-S(\.[a-z0-9]+)$/i, '$1');
+}
+
+function bestUrlFromSrcset(srcset) {
+  const parts = String(srcset || '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length === 0) {
+    return '';
+  }
+  let bestUrl = '';
+  let bestWidth = -1;
+  for (const part of parts) {
+    const tokens = part.split(/\s+/);
+    const url = tokens[0] || '';
+    const descriptor = tokens[1] || '';
+    const width = descriptor.endsWith('w') ? Number.parseInt(descriptor.slice(0, -1), 10) : 0;
+    const score = Number.isFinite(width) && width > 0 ? width : 0;
+    if (score >= bestWidth) {
+      bestWidth = score;
+      bestUrl = url;
+    }
+  }
+
+  return bestUrl || parts[parts.length - 1].split(/\s+/)[0] || '';
+}
+
+function mergePlamodImageUrlLists(...lists) {
+  /** @type {string[]} */
+  const merged = [];
+  const seen = new Set();
+  for (const list of lists) {
+    if (!Array.isArray(list)) {
+      continue;
+    }
+    for (const raw of list) {
+      let src = toFullSizePlamodImageUrl(raw);
+      if (!isPlamodProductImageSrc(src)) {
+        continue;
+      }
+      const key = plamodImageBaseKey(src);
+      if (key === '' || seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      merged.push(src);
+    }
+  }
+
+  return merged;
+}
+
+function extractImageUrlsFromHtml(html) {
+  const text = String(html || '');
+  if (text.trim() === '') {
+    return [];
+  }
+  /** @type {string[]} */
+  const urls = [];
+  const imgSrcRe = /<img[^>]+src=["']([^"']+)["']/gi;
+  let match = imgSrcRe.exec(text);
+  while (match) {
+    urls.push(match[1]);
+    match = imgSrcRe.exec(text);
+  }
+  const srcsetRe = /srcset=["']([^"']+)["']/gi;
+  match = srcsetRe.exec(text);
+  while (match) {
+    for (const part of String(match[1]).split(',')) {
+      const candidate = part.trim().split(/\s+/)[0] || '';
+      if (candidate) {
+        urls.push(candidate);
+      }
+    }
+    match = srcsetRe.exec(text);
+  }
+
+  return urls;
+}
+
 async function scrapePreorderPdpFields(page, baseUrl, context, sku) {
   await ensureOnRetailerPdp(page, baseUrl, sku, context);
   await page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => undefined);
   await page.waitForTimeout(1200);
 
-  const patch = await page.evaluate(() => {
+  const patch = await page.evaluate((orderedPatternSource) => {
     const norm = (value) => String(value || '').replace(/\s+/g, ' ').trim();
-    const pickPlamodImageUrl = (root) => {
-      const imgs = Array.from(root.querySelectorAll('img'));
-      for (const img of imgs) {
-        const srcsetFirst = String(img.getAttribute('srcset') || '')
-          .split(',')[0]
-          ?.trim()
-          .split(/\s+/)[0] || '';
-        const candidates = [img.currentSrc, img.getAttribute('src'), img.getAttribute('data-src'), srcsetFirst];
-        for (const raw of candidates) {
-          const src = String(raw || '').trim();
-          if (src && /plamod/i.test(src) && !/icon|logo|avatar|\.svg(?:\?|$)/i.test(src)) {
-            return src;
+    const pickPlamodImageUrls = (root) => {
+      const seen = new Set();
+      /** @type {string[]} */
+      const urls = [];
+      const toFull = (raw) => {
+        let src = String(raw || '').trim();
+        if (!src) {
+          return '';
+        }
+        if (src.startsWith('//')) {
+          src = `https:${src}`;
+        }
+        return src.replace(/-S(\.(png|jpe?g|webp|gif))(\?.*)?$/i, '$1$3');
+      };
+      const baseKey = (src) => {
+        const full = toFull(src);
+        if (!full) {
+          return '';
+        }
+        try {
+          return new URL(full, location.href).pathname.toLowerCase().replace(/-S(\.[a-z0-9]+)$/i, '$1');
+        } catch {
+          return full.toLowerCase().replace(/-S(\.[a-z0-9]+)$/i, '$1');
+        }
+      };
+      const push = (raw) => {
+        const src = toFull(raw);
+        if (!src || !/plamod/i.test(src) || /icon|logo|avatar|placeholder|no[-_ ]?image|\.svg(?:\?|$)/i.test(src)) {
+          return;
+        }
+        const key = baseKey(src);
+        if (!key || seen.has(key)) {
+          return;
+        }
+        seen.add(key);
+        urls.push(src);
+      };
+      for (const img of root.querySelectorAll('img')) {
+        const srcsetBest = (() => {
+          const parts = String(img.getAttribute('srcset') || '')
+            .split(',')
+            .map((part) => part.trim())
+            .filter(Boolean);
+          if (parts.length === 0) {
+            return '';
           }
+          let bestUrl = '';
+          let bestWidth = -1;
+          for (const part of parts) {
+            const tokens = part.split(/\s+/);
+            const url = tokens[0] || '';
+            const descriptor = tokens[1] || '';
+            const width = descriptor.endsWith('w') ? Number.parseInt(descriptor.slice(0, -1), 10) : 0;
+            const score = Number.isFinite(width) && width > 0 ? width : 0;
+            if (score >= bestWidth) {
+              bestWidth = score;
+              bestUrl = url;
+            }
+          }
+          return bestUrl || parts[parts.length - 1].split(/\s+/)[0] || '';
+        })();
+        const candidates = [
+          srcsetBest,
+          img.currentSrc,
+          img.getAttribute('src'),
+          img.getAttribute('data-src'),
+          img.getAttribute('data-lazy-src'),
+        ];
+        for (const raw of candidates) {
+          push(raw);
         }
       }
-      return '';
+      for (const link of root.querySelectorAll('a[href]')) {
+        const href = String(link.getAttribute('href') || '').trim();
+        if (/\.(jpe?g|png|webp|gif)(?:\?|#|$)/i.test(href) || /images\.plamod/i.test(href)) {
+          push(href);
+        }
+      }
+
+      return urls;
     };
     const fields = {};
     document.querySelectorAll('.text-gray-500').forEach((labelNode) => {
@@ -2777,9 +2967,10 @@ async function scrapePreorderPdpFields(page, baseUrl, context, sku) {
     const text = norm(document.body.innerText || '');
     let poDueDate = '';
     let etaDate = '';
+    const closingParenDate = /Closing[\s\S]{0,120}?\(\s*([A-Za-z]{3,9}\s+\d{1,2})\s*\)/i;
     const closing =
-      text.match(/Closing(?:\s+\w+)?\s*\(\s*([A-Za-z]{3,9}\s+\d{1,2})\s*\)/i) ||
-      text.match(/Closing(?:\s+\w+)?\s+([A-Za-z]{3,9}\s+\d{1,2})/i);
+      text.match(closingParenDate) ||
+      text.match(/Closing(?:\s+\w+)?\s+([A-Za-z]{3,9}\s+\d{1,2})(?!\s*\()/i);
     if (closing?.[1]) {
       poDueDate = norm(closing[1]);
     }
@@ -2813,30 +3004,13 @@ async function scrapePreorderPdpFields(page, baseUrl, context, sku) {
     for (const offerBlock of offerBlocks) {
       const offerText = norm(offerBlock.textContent || '');
       const offerIdMatch = offerText.match(/OFFER\s+(\d+)/i);
-      const orderedMatch = offerText.match(/ORDERED:\s*(\d+)/i);
+      const orderedMatch = offerText.match(new RegExp(orderedPatternSource, 'i'));
       const etaMatch = offerText.match(/ETA:\s*([A-Za-z]{3,9}\s+\d{1,2})/i);
       const poHit = offerText.match(/PO\s*PRICE\s*\$?\s*([0-9]+\.[0-9]{2})/i);
       const closingMatch =
-        offerText.match(/Closing(?:\s+\w+)?\s*\(\s*([A-Za-z]{3,9}\s+\d{1,2})\s*\)/i) ||
-        offerText.match(/Closing(?:\s+\w+)?\s+([A-Za-z]{3,9}\s+\d{1,2})/i);
-      let quantity = orderedMatch?.[1] ? String(parseInt(orderedMatch[1], 10)) : '';
-      if (!quantity) {
-        const totalLabel = Array.from(offerBlock.querySelectorAll('div, span')).find(
-          (node) => norm(node.textContent) === 'TOTAL',
-        );
-        if (totalLabel) {
-          const qtyNode =
-            totalLabel.previousElementSibling ||
-            totalLabel.parentElement?.querySelector('.text-2xl, .text-xl, .text-3xl, .font-bold, .font-semibold');
-          const qtyText = norm(qtyNode?.textContent || '');
-          if (/^\d+$/.test(qtyText)) {
-            quantity = qtyText;
-          }
-        }
-      }
-      if (!/^\d+$/.test(quantity)) {
-        quantity = '0';
-      }
+        offerText.match(closingParenDate) ||
+        offerText.match(/Closing(?:\s+\w+)?\s+([A-Za-z]{3,9}\s+\d{1,2})(?!\s*\()/i);
+      const quantity = orderedMatch?.[1] ? String(parseInt(orderedMatch[1], 10)) : '0';
       preorderOffers.push({
         offer_id: offerIdMatch?.[1] || '',
         quantity,
@@ -2875,16 +3049,6 @@ async function scrapePreorderPdpFields(page, baseUrl, context, sku) {
       }
     }
 
-    if (!quantityPreorder) {
-      const totalLabel = Array.from(document.querySelectorAll('div, span')).find((node) => norm(node.textContent) === 'TOTAL');
-      if (totalLabel?.previousElementSibling) {
-        const qtyText = norm(totalLabel.previousElementSibling.textContent || '');
-        if (/^\d+$/.test(qtyText)) {
-          quantityPreorder = qtyText;
-        }
-      }
-    }
-
     if (!pricePreorder) {
       const poFromText = text.match(/PO\s*PRICE[^$]{0,40}\$\s*([0-9]+\.[0-9]{2})/i);
       if (poFromText?.[1]) {
@@ -2914,7 +3078,8 @@ async function scrapePreorderPdpFields(page, baseUrl, context, sku) {
       stockMatch || (fields['Stock Price'] ? norm(fields['Stock Price']).replace(/[^0-9.]/g, '') : '');
     const releaseMatch = text.match(/Release Date\s+([A-Za-z]+\s+\d{1,2},?\s+\d{4})/i);
     const barcodeMatch = text.match(/Barcode\s+(\d{10,14})/i);
-    const imageUrl = pickPlamodImageUrl(document);
+    const imageUrls = pickPlamodImageUrls(document);
+    const imageUrl = imageUrls[0] || '';
     const series =
       fields.Series || norm(document.querySelector('a[href*="/retailer/search?series="]')?.textContent || '');
     const skuValue = fields.SKU || fields.Sku || '';
@@ -2969,8 +3134,9 @@ async function scrapePreorderPdpFields(page, baseUrl, context, sku) {
       eta_date: etaDate,
       preorder_offers: preorderOffers,
       image_url: imageUrl,
+      image_urls: imageUrls,
     };
-  });
+  }, PREORDER_ORDERED_PATTERN_SOURCE);
 
   const pageSku = normalizePlamodSku(patch.page_sku || retailerPdpSkuFromUrl(page.url()));
   if (pageSku !== '' && pageSku.toLowerCase() !== normalizePlamodSku(sku).toLowerCase()) {
@@ -2980,6 +3146,12 @@ async function scrapePreorderPdpFields(page, baseUrl, context, sku) {
   delete patch.page_sku;
   const descriptionHtml = await page.evaluate(extractPdpDescriptionFromDocument).catch(() => '');
   patch.description_html = String(descriptionHtml || '').trim();
+  patch.image_urls = mergePlamodImageUrlLists(
+    Array.isArray(patch.image_urls) ? patch.image_urls : [],
+    patch.image_url ? [String(patch.image_url)] : [],
+    extractImageUrlsFromHtml(patch.description_html),
+  );
+  patch.image_url = patch.image_urls[0] || String(patch.image_url || '').trim();
   if (!String(patch.product_name || '').trim()) {
     const titleDebug = await page
       .evaluate(() => ({
@@ -3425,6 +3597,10 @@ function pickJsonField(row, keys) {
   return '';
 }
 
+function preorderOrderedQuantityFromObject(raw) {
+  return pickJsonField(raw, ['quantity_preorder', 'quantityPreorder', 'ordered', 'orderedQty']) || '0';
+}
+
 function hubRowFromObject(header, raw) {
   const cols = header.map(() => '');
   const sku = pickJsonField(raw, ['sku', 'SKU', 'productSku', 'product_sku']);
@@ -3439,7 +3615,7 @@ function hubRowFromObject(header, raw) {
   setHubCol(header, cols, 'manufacturer', pickJsonField(raw, ['manufacturer', 'Manufacturer', 'brand']));
   setHubCol(header, cols, 'category', pickJsonField(raw, ['category', 'Category']));
   setHubCol(header, cols, 'price preorder', pickJsonField(raw, ['price_preorder', 'pricePreorder', 'poPrice', 'po_price']));
-  setHubCol(header, cols, 'quantity preorder', pickJsonField(raw, ['quantity_preorder', 'quantityPreorder', 'quantity', 'ordered']));
+  setHubCol(header, cols, 'quantity preorder', preorderOrderedQuantityFromObject(raw));
   setHubCol(header, cols, 'po due date', pickJsonField(raw, ['po_due_date', 'poDueDate', 'closing', 'closingDate']));
   setHubCol(header, cols, 'eta date', pickJsonField(raw, ['eta_date', 'etaDate', 'eta']));
   setHubCol(header, cols, 'image url', pickJsonField(raw, ['image_url', 'imageUrl', 'image']));
@@ -3465,7 +3641,7 @@ function offerFromObject(raw) {
   }
   return {
     offer_id: offerId,
-    quantity: pickJsonField(source, ['quantity_preorder', 'quantityPreorder', 'ordered', 'orderedQty']) || '0',
+    quantity: preorderOrderedQuantityFromObject(source),
     eta_date: pickJsonField(source, ['eta_date', 'etaDate', 'eta']),
     po_due_date: pickJsonField(source, ['po_due_date', 'poDueDate', 'closing', 'closingDate']),
     price_preorder: price.replace(/^\$/, ''),
@@ -3481,7 +3657,7 @@ function offersFromHubCsv(header, rows) {
   const priceIdx = findCol('price preorder', 'po price', 'po_price');
   const etaIdx = findCol('eta date', 'eta');
   const dueIdx = findCol('po due date', 'closing', 'due date');
-  const qtyIdx = findCol('quantity preorder', 'ordered', 'quantity');
+  const qtyIdx = findCol('quantity preorder', 'ordered qty', 'ordered');
   if (offerIdx < 0 && priceIdx < 0) {
     return offers;
   }
@@ -6798,8 +6974,13 @@ async function enrichPreorderPdpFields(skus) {
     for (const sku of unique) {
       try {
         const fields = await scrapePreorderPdpFields(session.page, baseUrl, session.context, sku);
+        const imageUrls = mergePlamodImageUrlLists(
+          Array.isArray(fields?.image_urls) ? fields.image_urls : [],
+          String(fields?.image_url || '').trim() !== '' ? [String(fields.image_url).trim()] : [],
+        );
         results[sku] = {
-          image_url: String(fields?.image_url || '').trim(),
+          image_url: imageUrls[0] || String(fields?.image_url || '').trim(),
+          image_urls: imageUrls,
           product_name: String(fields?.product_name || '').trim(),
           series: String(fields?.series || '').trim(),
           category: String(fields?.category || '').trim(),
@@ -6809,6 +6990,8 @@ async function enrichPreorderPdpFields(skus) {
           price_preorder: String(fields?.price_preorder || '').trim(),
           quantity_preorder: String(fields?.quantity_preorder || '').trim(),
           description_html: String(fields?.description_html || '').trim(),
+          eta_date: String(fields?.eta_date || '').trim(),
+          po_due_date: String(fields?.po_due_date || '').trim(),
           preorder_offers: Array.isArray(fields?.preorder_offers) ? fields.preorder_offers : [],
         };
       } catch (e) {
@@ -7014,8 +7197,16 @@ module.exports = {
   instockSliceShouldRetryListingPrices,
   instockChunkNeedsRetry,
   parseInStockPriceFromCardText,
+  parsePreorderOrderedQuantity,
+  preorderOrderedQuantityFromObject,
   isPreorderOnlyPriceBlock,
   manufacturerRowNeedsPdpEnrich,
+  mergePlamodImageUrlLists,
+  extractImageUrlsFromHtml,
+  isPlamodProductImageSrc,
+  toFullSizePlamodImageUrl,
+  plamodImageBaseKey,
+  bestUrlFromSrcset,
 };
 
 

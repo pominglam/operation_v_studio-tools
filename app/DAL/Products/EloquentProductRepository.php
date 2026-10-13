@@ -827,9 +827,21 @@ final class EloquentProductRepository implements ProductRepository
     {
         match ($storePreorderFilter) {
             'open' => $q->whereExists($this->openStorePreorderExists()),
+            'received_once' => $this->applyReceivedOnPoAtLeastOnceFilter($q),
             'all' => null,
             default => $q->whereNotExists($this->openStorePreorderExists()),
         };
+    }
+
+    private function applyReceivedOnPoAtLeastOnceFilter($q): void
+    {
+        $q->whereExists(static function ($sub): void {
+            $sub->select(DB::raw('1'))
+                ->from('purchase_order_items as poi')
+                ->join('purchase_orders as po', 'po.id', '=', 'poi.purchase_order_id')
+                ->whereColumn('poi.product_id', 'products.id')
+                ->whereNotNull('po.received_date');
+        });
     }
 
     private function openStorePreorderExists(): \Closure

@@ -23,6 +23,7 @@ final class ShopifyPublishProductToAllChannelsService
         private readonly ShopifyAdminGraphQlClientInterface $client,
         private readonly ShopifyWriteScopeGuard $scopeGuard,
         private readonly ProductExportService $exports,
+        private readonly ShopifyPublicationScopeFilter $publicationScopeFilter,
     ) {}
 
     /**
@@ -147,15 +148,9 @@ final class ShopifyPublishProductToAllChannelsService
             }
 
             $nodes = is_array($conn['nodes'] ?? null) ? $conn['nodes'] : [];
-            foreach ($nodes as $node) {
-                if (! is_array($node)) {
-                    continue;
-                }
-                $id = is_string($node['id'] ?? null) ? trim($node['id']) : '';
-                if ($id !== '') {
-                    $ids[] = $id;
-                }
-            }
+            $ids = [...$ids, ...$this->publicationScopeFilter->publicationIdsForErpAutoPublish(
+                array_values(array_filter($nodes, is_array(...))),
+            )];
 
             $pageInfo = is_array($conn['pageInfo'] ?? null) ? $conn['pageInfo'] : [];
             $hasNext = ($pageInfo['hasNextPage'] ?? false) === true;

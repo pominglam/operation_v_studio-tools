@@ -10,7 +10,9 @@ use App\Models\ProductExternalAsset;
 use App\Models\ProductExternalContent;
 use App\Services\Shopify\ShopifyImageServeService;
 use App\Services\Shopify\ShopifyImageUrlSigner;
+use App\Support\Shopify\ShopifyPublicBodyHtmlSanitizer;
 use Illuminate\Filesystem\FilesystemAdapter;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -21,6 +23,7 @@ final class ShopifyContentExportService
         private readonly ProductExportService $exports,
         private readonly ShopifyImageUrlSigner $signer,
         private readonly ShopifyImageServeService $imageServe,
+        private readonly ShopifyPublicBodyHtmlSanitizer $bodySanitizer,
     ) {}
 
     /**
@@ -82,9 +85,17 @@ final class ShopifyContentExportService
 
         $files = [];
         foreach ($this->imagesForProduct($product) as $asset) {
-            $filename = is_string($asset->filename) && trim($asset->filename) !== ''
-                ? basename($asset->filename)
-                : 'image.png';
+            if ($this->imageExceedsShopifyLimit($asset)) {
+                Log::warning('shopify.image.skipped_over_size_limit', [
+                    'sku' => (string) $product->sku,
+                    'asset_id' => (int) $asset->id,
+                    'filename' => (string) $asset->filename,
+                ]);
+
+                continue;
+            }
+
+            $filename = $this->publicImageFilename($asset);
 
             $files[] = [
                 'originalSource' => $this->signedImageUrl($asset, $tunnelBaseUrl),
@@ -349,22 +360,7 @@ final class ShopifyContentExportService
 
     private function normalizeBodyHtmlForShopify(string $html): string
     {
-        $html = trim($html);
-        if ($html === '') {
-            return '';
-        }
-
-        // Shopify already renders <p> blocks with spacing; <br> tends to create extra blank lines.
-        $html = preg_replace('#<\s*br\s*/?\s*>#i', '', $html) ?? $html;
-
-        // Common encoding artifact: "Â " (NBSP mis-decoded) – replace with a regular space.
-        $html = str_replace('Â ', ' ', $html);
-
-        // Clean up excessive whitespace between tags.
-        $html = preg_replace('/[ \\t\\r\\n]+/', ' ', $html) ?? $html;
-        $html = trim($html);
-
-        return $html;
+        return $this->bodySanitizer->sanitize($html);
     }
 
     /**
@@ -418,12 +414,78 @@ final class ShopifyContentExportService
         $tunnelBaseUrl = rtrim($tunnelBaseUrl, '/');
         $expires = now()->addHours(72)->getTimestamp();
         $signed = $this->signer->sign((int) $asset->id, $expires);
+        $publicToken = $this->signer->publicTokenFor((int) $asset->id);
 
         // IMPORTANT: Do not use query-string signatures here.
         // Shopify CSV imports may strip query parameters from Image Src URLs.
-        $filename = is_string($asset->filename) && trim($asset->filename) !== '' ? basename($asset->filename) : 'image.png';
-        $filename = rawurlencode($filename);
+        $filename = rawurlencode($this->publicImageFilename($asset));
 
-        return $tunnelBaseUrl.'/shopify-images/'.$asset->id.'/'.$signed['expires'].'/'.$signed['signature'].'/'.$filename;
+        return $tunnelBaseUrl.'/shopify-images/public/'.$publicToken.'/'.$signed['expires'].'/'.$signed['signature'].'/'.$filename;
+    }
+
+    private function publicImageFilename(ProductExternalAsset $asset): string
+    {
+        $filename = is_string($asset->filename) && trim($asset->filename) !== ''
+            ? basename($asset->filename)
+            : 'image.png';
+        $extension = pathinfo($filename, PATHINFO_EXTENSION);
+        $stem = pathinfo($filename, PATHINFO_FILENAME);
+        $internalIdSuffix = '-'.(int) $asset->id;
+        if (str_ends_with($stem, $internalIdSuffix)) {
+            $stem = substr($stem, 0, -strlen($internalIdSuffix));
+        }
+        if (trim($stem, " \t\n\r\0\x0B.-_") === '') {
+            $stem = 'product-image';
+        }
+
+        return $stem.($extension !== '' ? '.'.$extension : '');
+    }
+
+    /**
+     * True when every readable Shopify image is over Shopify's 20MB upload limit.
+     */
+    public function shopifyImagesBlockedOnlyBySize(Product $product): bool
+    {
+        $readable = $this->imagesForProduct($product);
+        if ($readable === []) {
+            return false;
+        }
+
+        foreach ($readable as $asset) {
+            if (! $this->imageExceedsShopifyLimit($asset)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function imageExceedsShopifyLimit(ProductExternalAsset $asset): bool
+    {
+        $bytes = $this->imageByteSize($asset);
+
+        return $bytes !== null && $bytes > (20 * 1024 * 1024);
+    }
+
+    private function imageByteSize(ProductExternalAsset $asset): ?int
+    {
+        $resolved = $this->imageServe->resolve((int) $asset->id);
+        if ($resolved === null) {
+            return null;
+        }
+
+        try {
+            $abs = Storage::disk('local')->path($resolved['storage_path']);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        if (! is_string($abs) || $abs === '' || ! is_file($abs)) {
+            return null;
+        }
+
+        $bytes = filesize($abs);
+
+        return $bytes === false ? null : $bytes;
     }
 }

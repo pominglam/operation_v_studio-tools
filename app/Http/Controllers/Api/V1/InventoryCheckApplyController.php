@@ -5,21 +5,15 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Services\Inventory\EmployeeInventoryCountService;
+use App\Http\Requests\Api\V1\InventoryCheckApplyRequest;
+use App\Services\Inventory\InventoryCheckApplyService;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 
 final class InventoryCheckApplyController extends Controller
 {
-    public function __invoke(Request $request, string $id, EmployeeInventoryCountService $service): JsonResponse
+    public function __invoke(InventoryCheckApplyRequest $request, string $id, InventoryCheckApplyService $service): JsonResponse
     {
-        $validated = $request->validate([
-            'line_item_ids' => ['sometimes', 'array'],
-            'line_item_ids.*' => ['integer', 'min:1'],
-            'apply_quantity' => ['sometimes', 'boolean'],
-            'apply_name' => ['sometimes', 'boolean'],
-            'apply_quantity_mode' => ['sometimes', 'string', 'in:overwrite,increment'],
-        ]);
+        $validated = $request->validated();
 
         /** @var array<int, int>|null $lineIds */
         $lineIds = array_key_exists('line_item_ids', $validated)
@@ -27,12 +21,17 @@ final class InventoryCheckApplyController extends Controller
             : null;
 
         return response()->json([
-            'data' => $service->applySessionQuantities(
+            'data' => $service->apply(
                 $id,
                 $lineIds,
                 (bool) ($validated['apply_quantity'] ?? true),
-                (bool) ($validated['apply_name'] ?? true),
+                (bool) ($validated['apply_name'] ?? false),
                 (string) ($validated['apply_quantity_mode'] ?? 'overwrite'),
+                $request->boolean('pull_shopify', true),
+                $request->boolean('push_shopify', true),
+                is_string($validated['progress_token'] ?? null)
+                    ? (string) $validated['progress_token']
+                    : null,
             ),
         ]);
     }

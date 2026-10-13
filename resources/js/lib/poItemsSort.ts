@@ -20,6 +20,7 @@ export type PoItemSortKey =
     | 'qty_ordered'
     | 'qty_shipped'
     | 'qty_received'
+    | 'qty_applied_to_inventory'
     | 'qty_damaged';
 
 export type PoItemSortRow = {
@@ -41,6 +42,7 @@ export type PoItemSortRow = {
     qty_ordered: number | null;
     qty_shipped: number | null;
     qty_received: number | null;
+    qty_applied_to_inventory?: number;
     qty_damaged: number;
 };
 
@@ -117,8 +119,16 @@ export function comparePoItems(
             return compareNullableNumber(surchargePerUnitCents, surchargePerUnitCents);
         case 'landed':
             return compareNullableNumber(
-                landedUnitCostCents(a.unit_cost, shipCentsForRow(a, shipPerUnitCents), surchargePerUnitCents),
-                landedUnitCostCents(b.unit_cost, shipCentsForRow(b, shipPerUnitCents), surchargePerUnitCents),
+                landedUnitCostCents(
+                    a.unit_cost,
+                    shipCentsForRow(a, shipPerUnitCents),
+                    surchargePerUnitCents,
+                ),
+                landedUnitCostCents(
+                    b.unit_cost,
+                    shipCentsForRow(b, shipPerUnitCents),
+                    surchargePerUnitCents,
+                ),
             );
         case 'available':
             return compareNullableNumber(a.available, b.available);
@@ -144,6 +154,11 @@ export function comparePoItems(
             return compareNullableNumber(a.qty_shipped, b.qty_shipped);
         case 'qty_received':
             return compareNullableNumber(a.qty_received, b.qty_received);
+        case 'qty_applied_to_inventory':
+            return compareNullableNumber(
+                a.qty_applied_to_inventory ?? 0,
+                b.qty_applied_to_inventory ?? 0,
+            );
         case 'qty_damaged':
             return compareNullableNumber(a.qty_damaged, b.qty_damaged);
         default:

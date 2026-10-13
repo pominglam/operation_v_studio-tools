@@ -42,6 +42,27 @@ it('tags builders parts system base for gunpla as action_base', function (): voi
         ->and($resolver->tagsForProduct($product))->toContain(StorefrontTag::MK_DEPT_MODEL_KITS);
 });
 
+it('tags Figure-rise as other model kit line without gunpla grade', function (): void {
+    $resolver = new ModelKitStorefrontTagResolver;
+
+    $product = new Product([
+        'main_type' => 'model kit',
+        'sku' => '5066303',
+        'product_line' => 'Figure-rise Standard',
+        'franchise' => 'Gundam',
+        'type' => 'FIGURE-RISE',
+        'grade' => 'HG',
+        'series' => 'Gundam Build Fighters',
+        'description' => 'Figure-rise Standard AVATAR FUMINA',
+    ]);
+
+    $tags = $resolver->tagsForProduct($product);
+
+    expect($tags)->toContain(StorefrontTag::MK_LINE_FIGURE_RISE)
+        ->and($tags)->not->toContain(StorefrontTag::MK_LINE_GUNPLA)
+        ->and($tags)->not->toContain(StorefrontTag::mkGrade('hg'));
+});
+
 it('tags pokemon plamo with mk grade pokemon not entry grade', function (): void {
     $resolver = new ModelKitStorefrontTagResolver;
 
@@ -90,6 +111,76 @@ it('tags PLAMAX Asuka as Evangelion and PLAMAX, not Votoms', function (): void {
         ->and($tags)->toContain(StorefrontTag::MK_LINE_PLAMAX)
         ->and($tags)->toContain(StorefrontTag::mkSeries('evangelion'))
         ->and($tags)->not->toContain(StorefrontTag::mkSeries('armored_trooper_votoms'));
+});
+
+it('tags GG MS collection kits as SD G Generation not Others', function (): void {
+    $resolver = new ModelKitStorefrontTagResolver;
+
+    $product = new Product([
+        'main_type' => 'model kit',
+        'sku' => '5064114',
+        'description' => 'GG Z GUNDAM MS COLLECTION',
+        'type' => 'Others',
+        'product_line' => 'Gunpla',
+        'series' => 'SD Gundam',
+    ]);
+
+    $tags = $resolver->tagsForProduct($product);
+
+    expect($tags)->toContain(StorefrontTag::mkGrade('sd'))
+        ->and($tags)->toContain(StorefrontTag::mkSubline('g_generation'))
+        ->and($tags)->not->toContain(StorefrontTag::mkGrade('others'));
+});
+
+it('tags Sangoku Soketsuden kits with the SD franchise series, not generic SD Gundam', function (): void {
+    $resolver = new ModelKitStorefrontTagResolver;
+
+    $product = new Product([
+        'main_type' => 'model kit',
+        'sku' => '5056768',
+        'description' => 'SD SANGOKU SOKETSUDEN [04] CAO CAO WING GUNDAM',
+        'grade' => 'SD',
+        'series' => 'SD Gundam',
+        'subline' => 'Sangoku Soketsuden',
+        'product_line' => 'Gunpla',
+        'franchise' => 'Gundam',
+    ]);
+
+    $tags = $resolver->tagsForProduct($product);
+
+    expect($tags)->toContain(StorefrontTag::mkGrade('sd'))
+        ->and($tags)->toContain(StorefrontTag::mkSubline('sangoku_soketsuden'))
+        ->and($tags)->toContain(StorefrontTag::mkSeries('gundam_world_sangoku_soketsuden'))
+        ->and($tags)->not->toContain(StorefrontTag::mkSeries('sd_gundam'));
+});
+
+it('tags Keroro kits with mk grade keroro only not entry grade or hg', function (): void {
+    $resolver = new ModelKitStorefrontTagResolver;
+
+    $egKeroro = new Product([
+        'main_type' => 'model kit',
+        'sku' => '5056837',
+        'description' => 'KERORO - SERGENT KERORO',
+        'grade' => 'EG',
+        'product_line' => 'Gunpla',
+        'franchise' => 'Sgt. Frog',
+    ]);
+
+    $hgKeroro = new Product([
+        'main_type' => 'model kit',
+        'sku' => '5072561',
+        'description' => 'HG New KERORO ROBO',
+        'grade' => 'HG',
+        'product_line' => 'Gunpla',
+        'franchise' => 'Sgt. Frog',
+    ]);
+
+    foreach ([$egKeroro, $hgKeroro] as $product) {
+        $tags = $resolver->tagsForProduct($product);
+        expect($tags)->toContain(StorefrontTag::mkGrade('keroro'))
+            ->and($tags)->not->toContain(StorefrontTag::mkGrade('eg'))
+            ->and($tags)->not->toContain(StorefrontTag::mkGrade('hg'));
+    }
 });
 
 it('tags Asuka as Evangelion from the character name when franchise is empty', function (): void {

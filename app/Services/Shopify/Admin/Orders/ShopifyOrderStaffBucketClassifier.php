@@ -55,6 +55,9 @@ final class ShopifyOrderStaffBucketClassifier
         if ($source === 'quick_sale') {
             return 'quick_sale';
         }
+        if ($source === 'web' && $this->isStorePreorder($tags)) {
+            return 'store_preorder';
+        }
         if ($source === 'web') {
             return 'online_store';
         }
@@ -83,6 +86,14 @@ final class ShopifyOrderStaffBucketClassifier
             'special-balance',
             'special_order',
         ]);
+    }
+
+    /**
+     * @param  list<string>  $tags
+     */
+    public function isStorePreorder(array $tags): bool
+    {
+        return $this->hasAnyNormalized($tags, ['preorder']);
     }
 
     /**

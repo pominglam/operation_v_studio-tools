@@ -149,8 +149,8 @@ onMounted(() => void load());
                     Grouped like the storefront mega menu: Model kits by grade (then series), Tools
                     & Supplies by job then shelf, Miscellaneous as Keychains / CCS Toys. On-hand
                     columns use
-                    <code class="rounded bg-slate-100 px-1">available_qty</code>. Not arrived sums
-                    PO line qty until the PO is fully on shelves (includes draft POs, same as
+                    <code class="rounded bg-slate-100 px-1">available_qty</code>. Not arrived is PO
+                    qty ordered minus qty already applied to inventory (includes draft POs, same as
                     Products grid default).
                 </p>
             </div>
@@ -185,8 +185,15 @@ onMounted(() => void load());
             <div v-if="loading" class="px-4 py-3 text-sm text-slate-600">Loading report…</div>
             <div v-else-if="error" class="px-4 py-3 text-sm text-rose-700">{{ error }}</div>
 
-            <div v-else data-testid="inventory-by-type-table-scroll">
-                <table class="min-w-full divide-y divide-slate-200 text-sm">
+            <div
+                v-else
+                class="max-h-[70vh] overflow-auto"
+                data-testid="inventory-by-type-table-scroll"
+            >
+                <table
+                    class="min-w-full divide-y divide-slate-200 text-sm"
+                    data-testid="inventory-by-type-table"
+                >
                     <thead class="bg-slate-50">
                         <tr
                             class="border-b border-slate-200 text-left text-xs font-semibold uppercase tracking-wide text-slate-500"
@@ -195,6 +202,7 @@ onMounted(() => void load());
                                 rowspan="2"
                                 class="cursor-pointer px-4 py-3 align-bottom text-slate-600"
                                 :class="[sortHeaderClass('type_label'), stickyHeaderGroupClass]"
+                                data-testid="inventory-by-type-table-header-anchor"
                                 @click="toggleSort('type_label')"
                             >
                                 Category{{ sortIndicator('type_label') }}
@@ -336,7 +344,7 @@ onMounted(() => void load());
                                 <span class="inline-flex items-center justify-end gap-1">
                                     Units{{ sortIndicator('not_arrived') }}
                                     <ColumnHeaderHelp
-                                        label="Sum of qty ordered on PO lines until the PO is fully on shelves. Includes draft POs."
+                                        label="Sum of each PO line's remaining qty: ordered minus applied to inventory. Includes draft POs."
                                     />
                                 </span>
                             </th>

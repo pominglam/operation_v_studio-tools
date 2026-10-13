@@ -11,5 +11,7 @@ interface StorePreorderListingCrawler
      */
     public function hosts(): array;
 
+    public function driver(): string;
+
     public function crawl(string $url): StorePreorderListingCrawlResult;
 }

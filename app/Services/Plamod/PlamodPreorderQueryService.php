@@ -20,6 +20,7 @@ final class PlamodPreorderQueryService
         private readonly PlamodPreorderSettingsService $settings,
         private readonly StorePreorderRepository $storePreorders,
         private readonly PlamodPreorderLiveWindow $liveWindow,
+        private readonly PlamodPreorderEffectiveWindow $effectiveWindow,
     ) {}
 
     /**
@@ -183,9 +184,20 @@ final class PlamodPreorderQueryService
                     ->map(static fn (mixed $sku): string => trim((string) $sku))
                     ->all(),
             );
+        $windows = $this->effectiveWindow->bySkus($skus);
 
         foreach ($paginator->getCollection() as $row) {
-            $row->setAttribute('_plamod_in_stock', isset($inStock[trim((string) $row->sku)]));
+            $sku = trim((string) $row->sku);
+            $window = $windows[$sku] ?? null;
+            if ($window !== null) {
+                if ($row->po_due_date === null && $window['po_due_date'] !== null) {
+                    $row->setAttribute('po_due_date', $window['po_due_date']);
+                }
+                if ($row->eta_date === null && $window['eta_date'] !== null) {
+                    $row->setAttribute('eta_date', $window['eta_date']);
+                }
+            }
+            $row->setAttribute('_plamod_in_stock', isset($inStock[$sku]));
             $row->setAttribute('_plamod_preorder_closed', ! $this->liveWindow->isWindowOpen($row->po_due_date));
             $row->setAttribute('_plamod_stock_listing', ! $this->liveWindow->hasPreorderPrice($row->price_preorder));
         }

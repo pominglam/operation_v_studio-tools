@@ -65,7 +65,10 @@ final class PaintProductResolver
             return ['hand', 'airbrush'];
         }
 
-        if (preg_match('/^(?:XG-|XSM-)/', $sku) === 1) {
+        if (preg_match('/^(?:XG-|XSC-|XSM-)/', $sku) === 1
+            || str_contains($description, 'pre mixed')
+            || str_contains($description, 'pre-mixed')
+        ) {
             return ['pre-thinned-airbrush', 'airbrush'];
         }
 
@@ -81,7 +84,7 @@ final class PaintProductResolver
     }
 
     /**
-     * @return 'solid'|'metallic'|'fluorescent'|null
+     * @return 'solid'|'metallic'|'fluorescent'|'clear'|null
      */
     public function resolvePaintType(Product $product): ?string
     {
@@ -99,6 +102,10 @@ final class PaintProductResolver
 
         if (str_contains($description, 'fluorescent')) {
             return 'fluorescent';
+        }
+
+        if (str_contains($description, 'clear') || str_contains($description, 'transparent')) {
+            return 'clear';
         }
 
         if ($productKind !== 'paint') {
@@ -130,7 +137,7 @@ final class PaintProductResolver
             return true;
         }
 
-        if (preg_match('/^(?:XG-|XPS-|XSM-|MC-|MMC-|OVSP-)/', $sku) === 1) {
+        if (preg_match('/^(?:XG-|XPS-|XSC-|XSM-|MC-|MMC-|OVSP-)/', $sku) === 1) {
             return true;
         }
 

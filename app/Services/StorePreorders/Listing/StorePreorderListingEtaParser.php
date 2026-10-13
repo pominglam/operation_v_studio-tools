@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\StorePreorders\Listing;
 
+use App\Support\StorePreorders\StorePreorderFutureEta;
 use Illuminate\Support\Carbon;
 
 final class StorePreorderListingEtaParser
@@ -15,7 +16,7 @@ final class StorePreorderListingEtaParser
             return null;
         }
 
-        if (preg_match('/\b(?:eta|arriving|arrival|release)\b[:\s-]*([a-z]{3,9}\.?\s+\d{4}|\d{4}-\d{2}(?:-\d{2})?)/i', $text, $match) === 1) {
+        if (preg_match('/\b(?:eta|arriving|arrival|release)\b[:\s-]*([a-z]{3,9}\.?\s+\d{1,2}(?:\s+\d{4})?|\d{4}-\d{2}(?:-\d{2})?)/i', $text, $match) === 1) {
             return $this->parseToken(trim($match[1]));
         }
 
@@ -34,23 +35,27 @@ final class StorePreorderListingEtaParser
         }
 
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $token) === 1) {
-            return $token;
+            return StorePreorderFutureEta::normalize($token);
         }
 
         if (preg_match('/^(\d{4})-(\d{2})$/', $token, $match) === 1) {
-            return $match[1].'-'.$match[2].'-01';
+            return StorePreorderFutureEta::normalize($match[1].'-'.$match[2].'-01');
         }
 
         try {
-            $day = Carbon::parse($token)->startOfMonth();
+            $parsed = Carbon::parse($token);
         } catch (\Throwable) {
             return null;
         }
 
-        if ($day->year < 2020 || $day->year > 2100) {
+        if ($parsed->year < 2020 || $parsed->year > 2100) {
             return null;
         }
 
-        return $day->toDateString();
+        if (preg_match('/^[a-z]{3,9}\.?\s+\d{1,2}$/i', $token) === 1) {
+            return StorePreorderFutureEta::normalize($parsed->toDateString());
+        }
+
+        return StorePreorderFutureEta::normalize($parsed->startOfMonth()->toDateString());
     }
 }

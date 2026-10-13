@@ -24,6 +24,7 @@ return [
         'drills',
         'tweezers',
         'scribing',
+        'scratch-building',
         'adhesives',
         'workshop-misc',
         'airbrush',

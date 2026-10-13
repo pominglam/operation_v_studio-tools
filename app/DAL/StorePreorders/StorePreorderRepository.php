@@ -45,6 +45,13 @@ interface StorePreorderRepository
      */
     public function listOpenEndedBefore(string $ymd): Collection;
 
+    /**
+     * Open on-demand (until-sold) offers. Factory-window offers are omitted.
+     *
+     * @return Collection<int, StorePreorder>
+     */
+    public function listOpenUntilSold(): Collection;
+
     public function findByPlamodSku(string $sku): ?StorePreorder;
 
     public function findOpenByProductUuid(string $productUuid): ?StorePreorder;

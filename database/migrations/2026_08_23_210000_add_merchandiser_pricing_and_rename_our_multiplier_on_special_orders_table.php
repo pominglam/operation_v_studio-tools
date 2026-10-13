@@ -16,15 +16,32 @@ return new class extends Migration
             $table->decimal('merchandiser_price_cad', 10, 2)->nullable()->after('merchandiser_price_multiplier');
         });
 
-        DB::statement('ALTER TABLE special_orders CHANGE price_multiplier our_price_multiplier DECIMAL(4,2) NULL');
+        $this->renamePriceMultiplierColumn('price_multiplier', 'our_price_multiplier');
     }
 
     public function down(): void
     {
-        DB::statement('ALTER TABLE special_orders CHANGE our_price_multiplier price_multiplier DECIMAL(4,2) NULL');
+        $this->renamePriceMultiplierColumn('our_price_multiplier', 'price_multiplier');
 
         Schema::table('special_orders', function (Blueprint $table): void {
             $table->dropColumn(['merchandiser_price_multiplier', 'merchandiser_price_cad']);
         });
+    }
+
+    private function renamePriceMultiplierColumn(string $from, string $to): void
+    {
+        if (Schema::getConnection()->getDriverName() === 'sqlite') {
+            Schema::table('special_orders', function (Blueprint $table) use ($from, $to): void {
+                $table->renameColumn($from, $to);
+            });
+
+            return;
+        }
+
+        DB::statement(sprintf(
+            'ALTER TABLE special_orders CHANGE %s %s DECIMAL(4,2) NULL',
+            $from,
+            $to,
+        ));
     }
 };

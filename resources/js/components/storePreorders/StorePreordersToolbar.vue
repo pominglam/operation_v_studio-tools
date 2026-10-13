@@ -89,7 +89,7 @@ const emit = defineEmits<{
                 </button>
                 <button
                     type="button"
-                    class="inline-flex h-9 items-center rounded-md bg-slate-900 px-3 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                    class="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-50"
                     data-testid="store-preorders-push-shopify"
                     :disabled="pushBusy || loading"
                     @click="emit('push-shopify')"
@@ -106,28 +106,30 @@ const emit = defineEmits<{
         </div>
 
         <div class="flex flex-wrap items-end gap-2">
-            <div class="flex flex-col gap-1">
-                <label for="store-preorders-search" class="text-xs font-medium text-slate-600"
-                    >Search</label
+            <form class="flex items-end gap-2" @submit.prevent.stop="emit('search')">
+                <div class="flex flex-col gap-1">
+                    <label for="store-preorders-search" class="text-xs font-medium text-slate-600"
+                        >Search</label
+                    >
+                    <input
+                        id="store-preorders-search"
+                        :value="search"
+                        type="text"
+                        placeholder="SKU or name…"
+                        class="h-9 w-[280px] rounded-md border border-slate-300 bg-white px-2 text-sm"
+                        @input="emit('update:search', ($event.target as HTMLInputElement).value)"
+                        @keydown.enter.prevent.stop="emit('search')"
+                    />
+                </div>
+                <button
+                    type="submit"
+                    class="h-9 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 transition hover:bg-slate-100 disabled:opacity-60"
+                    :disabled="loading"
+                    data-testid="store-preorders-search-submit"
                 >
-                <input
-                    id="store-preorders-search"
-                    :value="search"
-                    type="text"
-                    placeholder="SKU or name…"
-                    class="h-9 w-[280px] rounded-md border border-slate-300 bg-white px-2 text-sm"
-                    @input="emit('update:search', ($event.target as HTMLInputElement).value)"
-                    @keydown.enter.prevent="emit('search')"
-                />
-            </div>
-            <button
-                type="button"
-                class="h-9 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 transition hover:bg-slate-100 disabled:opacity-60"
-                :disabled="loading"
-                @click="emit('search')"
-            >
-                {{ loading ? 'Loading…' : 'Search' }}
-            </button>
+                    {{ loading ? 'Loading…' : 'Search' }}
+                </button>
+            </form>
             <label class="flex flex-col gap-1 text-xs font-medium text-slate-600">
                 Status
                 <select

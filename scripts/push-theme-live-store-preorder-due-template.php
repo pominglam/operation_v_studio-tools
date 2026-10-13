@@ -23,10 +23,12 @@ if (! is_string($themeRoot) || ! is_dir($themeRoot)) {
 
 $client = $app->make(ShopifyAdminGraphQlClientInterface::class);
 $files = [
+    'snippets/ovs-store-preorder-attrs.liquid',
     'snippets/ovs-store-preorder-collection-filters.liquid',
     'snippets/ovs-store-preorder-close-status-group.liquid',
     'assets/ovs-store-preorder-collection-filters.js',
     'assets/ovs-store-preorder-collection-filters.css',
+    'assets/ovs-store-preorder-isolate.css',
 ];
 $inputs = [];
 foreach ($files as $key) {

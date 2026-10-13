@@ -42,6 +42,101 @@ final class ShopifyProductUpsertFromErpService
     ) {}
 
     /**
+     * ProductSet variables for one product, without calling Shopify.
+     *
+     * @param  array<string, bool>  $usedHandles
+     * @return array{
+     *   product_uuid: string,
+     *   sku: string,
+     *   action: 'created'|'updated',
+     *   product_set: array<string, mixed>,
+     *   clear_media_gid: string|null
+     * }
+     */
+    public function productSetInputForBulk(
+        Product $product,
+        ?string $tunnelBaseUrl,
+        string $locationGid,
+        array &$usedHandles,
+        ?ShopifyProductPushOptionsDTO $options = null,
+    ): array {
+        $options = $options ?? ShopifyProductPushOptionsDTO::allEnabled();
+        if ($options->images) {
+            $this->prepareImagesForPush($product, $tunnelBaseUrl);
+        }
+        $this->scopeGuard->assertWriteProductsScope();
+        if ($options->requiresInventoryScope() && $locationGid !== '') {
+            $this->scopeGuard->assertWriteInventoryScope();
+        }
+
+        $mirror = $this->upsertableMirror($product);
+        $storedHandle = is_string($product->handle) ? trim($product->handle) : '';
+        $isUpdate = $mirror !== null;
+        if (! $isUpdate && $storedHandle !== '') {
+            throw new \InvalidArgumentException(sprintf(
+                'Product %s has handle %s but no Shopify mirror (ACTIVE/DRAFT). Run product sync or pull handles first.',
+                (string) $product->sku,
+                $storedHandle,
+            ));
+        }
+
+        if ($isUpdate && $mirror !== null) {
+            $handle = $storedHandle !== '' ? $storedHandle : (string) ($mirror['shopify_handle'] ?? '');
+            $productSet = $this->buildProductSet($product, $handle, $tunnelBaseUrl, $locationGid, $options, true, (string) $mirror['product_gid']);
+            $productSet['id'] = $mirror['product_gid'];
+            $productSet['variants'][0]['id'] = $mirror['variant_gid'];
+            ShopifyProductSetPayloadValidator::assertValid($productSet);
+
+            return [
+                'product_uuid' => (string) $product->uuid,
+                'sku' => (string) $product->sku,
+                'action' => 'updated',
+                'product_set' => $productSet,
+                'clear_media_gid' => $this->shouldClearShopifyMediaOnUpdate($product, $options)
+                    ? (string) $mirror['product_gid']
+                    : null,
+            ];
+        }
+
+        $handle = $this->exports->shopifyHandleForProduct($product, $usedHandles);
+        $usedHandles[$handle] = true;
+        $productSet = $this->buildProductSet($product, $handle, $tunnelBaseUrl, $locationGid, $options, false, null);
+        ShopifyProductSetPayloadValidator::assertValid($productSet);
+
+        return [
+            'product_uuid' => (string) $product->uuid,
+            'sku' => (string) $product->sku,
+            'action' => 'created',
+            'product_set' => $productSet,
+            'clear_media_gid' => null,
+        ];
+    }
+
+    /**
+     * @return array{
+     *   product_gid: string,
+     *   variant_gid: string,
+     *   inventory_item_gid: string|null,
+     *   shopify_handle: string|null,
+     *   shopify_status: string|null
+     * }|null
+     */
+    private function upsertableMirror(Product $product): ?array
+    {
+        $mirror = $this->mirrorBySku->resolve((string) $product->sku);
+        $storedHandle = is_string($product->handle) ? trim($product->handle) : '';
+        if (($mirror === null || ! $this->mirrorBySku->isUpsertableMirror($mirror)) && $storedHandle !== '') {
+            $this->mirrorRefresh->tryLinkBySku((string) $product->sku);
+            $mirror = $this->mirrorBySku->resolve((string) $product->sku);
+        }
+        if ($mirror === null || ! $this->mirrorBySku->isUpsertableMirror($mirror)) {
+            return null;
+        }
+
+        return $mirror;
+    }
+
+    /**
      * @param  array<string, bool>  $usedHandles
      * @return array{
      *   product_uuid: string,
@@ -328,7 +423,12 @@ final class ShopifyProductUpsertFromErpService
             ? $this->contentExport->productSetFilesForProduct($product, $tunnelBaseUrl)
             : [];
 
-        if ($options->images && $files === [] && $this->hasShopifyEnabledImageAssets($product)) {
+        if (
+            $options->images
+            && $files === []
+            && $this->hasShopifyEnabledImageAssets($product)
+            && ! $this->contentExport->shopifyImagesBlockedOnlyBySize($product)
+        ) {
             throw new \InvalidArgumentException(sprintf(
                 'Product %s has Shopify-enabled images but none are readable on disk.',
                 (string) $product->sku,

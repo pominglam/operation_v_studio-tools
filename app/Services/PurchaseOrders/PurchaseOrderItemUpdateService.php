@@ -44,6 +44,7 @@ final class PurchaseOrderItemUpdateService
             $shipped = $hasQtyShipped ? $qtyShipped : $item->qty_shipped;
             $received = $hasQtyReceived ? $qtyReceived : $item->qty_received;
             $damaged = $hasQtyDamaged ? $qtyDamaged : (int) $item->qty_damaged;
+            $applied = (int) ($item->qty_applied_to_inventory ?? 0);
 
             if ($hasQtyOrdered && $qtyOrdered !== null) {
                 if ($shipped !== null && $shipped > $qtyOrdered) {
@@ -88,6 +89,15 @@ final class PurchaseOrderItemUpdateService
                     'purchase_order_item_id' => $purchaseOrderItemId,
                     'qty_damaged' => $damaged,
                     'qty_received' => $received,
+                ];
+            }
+            if ($applied > max(0, (int) ($received ?? 0) - $damaged)) {
+                $issues[] = [
+                    'kind' => 'qty_applied_exceeds_sellable_received',
+                    'purchase_order_item_id' => $purchaseOrderItemId,
+                    'qty_applied_to_inventory' => $applied,
+                    'qty_received' => $received,
+                    'qty_damaged' => $damaged,
                 ];
             }
 
@@ -305,6 +315,17 @@ final class PurchaseOrderItemUpdateService
                         'purchase_order_item_id' => $it->id,
                         'qty_damaged' => (int) $it->qty_damaged,
                         'qty_received' => $it->qty_received,
+                    ];
+                }
+                $applied = (int) ($it->qty_applied_to_inventory ?? 0);
+                $sellable = max(0, (int) ($it->qty_received ?? 0) - (int) $it->qty_damaged);
+                if ($applied > $sellable) {
+                    $issues[] = [
+                        'kind' => 'qty_applied_exceeds_sellable_received',
+                        'purchase_order_item_id' => $it->id,
+                        'qty_applied_to_inventory' => $applied,
+                        'qty_received' => $it->qty_received,
+                        'qty_damaged' => (int) $it->qty_damaged,
                     ];
                 }
 

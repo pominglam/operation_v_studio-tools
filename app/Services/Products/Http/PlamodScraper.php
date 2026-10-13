@@ -86,7 +86,7 @@ interface PlamodScraper
 
     /**
      * @param  array<int, string>  $skus
-     * @return array{ok: bool, error_message?: string, results?: array<string, array{image_url?: string, product_name?: string, price_preorder?: string, quantity_preorder?: string, description_html?: string}|null>, enriched?: int, duration_ms?: int}
+     * @return array{ok: bool, error_message?: string, results?: array<string, array{image_url?: string, product_name?: string, price_preorder?: string, price_stock?: string, quantity_preorder?: string, description_html?: string, release_date?: string, eta_date?: string}|null>, enriched?: int, duration_ms?: int}
      */
     public function enrichPreorderPdpFields(array $skus): array;
 

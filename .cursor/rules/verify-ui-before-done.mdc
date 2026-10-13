@@ -25,7 +25,7 @@ Any change that affects what customers **see**, **click**, **filter**, **sort**,
 
 1. **Open the actual page** the customer uses (correct URL, tenant, collection, or route — not only `?section_id=` unless full-page is blocked).
 2. **Hard refresh** or confirm fresh assets when theme/frontend bundles changed (avoid stale JS/CSS).
-3. **Perform the user action** — do not only confirm the element exists in HTML.
+3. **Perform the user action** — fill required fields, prove the primary button enables, **click it**, and check the persisted result. Opening a dialog and hitting Cancel is not a test (`e2e-primary-action-mandatory.mdc`). If the live row is off-limits, duplicate it as `E2E-*`, replicate the bug, go all the way, then purge (`duplicate-then-full-e2e.mdc`).
 4. **Assert customer-visible outcomes** — counts, visible rows/cards, URL/query updates, dialog open/close, navigation target, error/success copy.
 5. **If it fails customer expectations, keep working** — do not hand off with “should work” or “try hard refresh.”
 

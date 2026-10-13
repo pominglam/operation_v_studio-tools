@@ -1203,9 +1203,9 @@ onUnmounted(() => {
                     Plamod preorders
                 </h1>
                 <p class="text-sm text-slate-600">
-                    Live Plamod preorders only (preorder price + open window, not current in-stock).
-                    Not customer store pre-orders. Select live kits or figures and open them as
-                    store preorders.
+                    Live Plamod preorders only (preorder price + open window; in-stock overlap stays
+                    if still a live preorder). Not customer store pre-orders. Select live kits or
+                    figures and open them as store preorders.
                     <span v-if="syncStatus?.finished_at" class="ml-2 text-slate-500">
                         Last sync: {{ formatTorontoDateTime(syncStatus.finished_at) }}
                         · Auto-refresh 6:00 AM daily
@@ -1710,10 +1710,14 @@ onUnmounted(() => {
             </button>
         </p>
 
-        <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-            <table class="min-w-full text-left text-sm">
+        <div
+            class="max-h-[70vh] overflow-auto rounded-lg border border-slate-200 bg-white"
+            data-testid="preorders-table-scroll"
+        >
+            <table class="min-w-full text-left text-sm" data-testid="preorders-table">
                 <thead
-                    class="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-600"
+                    class="sticky top-0 z-20 border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-600 shadow-sm"
+                    data-testid="preorders-table-header"
                 >
                     <tr>
                         <th class="px-3 py-2">

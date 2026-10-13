@@ -63,7 +63,9 @@ async function loadLogs(): Promise<void> {
         if (verificationFilter.value === 'ok') params.set('verification_ok', 'true');
         if (verificationFilter.value === 'failed') params.set('verification_ok', 'false');
 
-        const res = await api.get<Paginated<WebhookLogRow>>(`/api/v1/shopify/webhook-logs?${params}`);
+        const res = await api.get<Paginated<WebhookLogRow>>(
+            `/api/v1/shopify/webhook-logs?${params}`,
+        );
         logs.value = res.data.data;
         meta.value = res.data.meta;
     } catch {
@@ -131,7 +133,10 @@ watch([page, topicFilter, verificationFilter], () => {
             </label>
             <label class="flex flex-col gap-1 text-sm">
                 <span class="text-slate-600">Verified</span>
-                <select v-model="verificationFilter" class="rounded-md border border-slate-200 px-2 py-1">
+                <select
+                    v-model="verificationFilter"
+                    class="rounded-md border border-slate-200 px-2 py-1"
+                >
                     <option value="all">All</option>
                     <option value="ok">OK</option>
                     <option value="failed">Failed</option>
@@ -147,9 +152,18 @@ watch([page, topicFilter, verificationFilter], () => {
             {{ error }}
         </div>
 
-        <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-            <table class="min-w-full text-sm">
-                <thead class="border-b border-slate-200 bg-slate-50 text-left text-slate-700">
+        <div
+            class="max-h-[70vh] overflow-auto rounded-lg border border-slate-200 bg-white"
+            data-testid="shopify-webhooks-table-scroll"
+        >
+            <table
+                class="min-w-full border-separate border-spacing-0 text-sm"
+                data-testid="shopify-webhooks-table"
+            >
+                <thead
+                    class="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-left text-slate-700 shadow-sm"
+                    data-testid="shopify-webhooks-table-header"
+                >
                     <tr>
                         <th class="px-3 py-2">Received</th>
                         <th class="px-3 py-2">Topic</th>
@@ -169,7 +183,10 @@ watch([page, topicFilter, verificationFilter], () => {
                         </td>
                         <td class="px-3 py-2 font-mono text-xs">{{ log.topic }}</td>
                         <td class="px-3 py-2">
-                            <span class="rounded px-2 py-0.5 text-xs" :class="statusClass(log.verification_ok)">
+                            <span
+                                class="rounded px-2 py-0.5 text-xs"
+                                :class="statusClass(log.verification_ok)"
+                            >
                                 {{ log.verification_ok ? 'OK' : 'Fail' }}
                             </span>
                         </td>
@@ -205,7 +222,9 @@ watch([page, topicFilter, verificationFilter], () => {
         <pre
             v-if="expandedId !== null"
             class="mt-4 max-h-96 overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs"
-        >{{ payloadLoading ? 'Loading payload…' : JSON.stringify(expandedPayload, null, 2) }}</pre>
+            >{{
+                payloadLoading ? 'Loading payload…' : JSON.stringify(expandedPayload, null, 2)
+            }}</pre>
 
         <div class="mt-4 flex items-center justify-between text-sm">
             <button

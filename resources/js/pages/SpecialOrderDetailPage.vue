@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import '../../css/po-beta.css';
 import '../../css/special-order-detail.css';
@@ -8,7 +8,7 @@ import SpecialOrderShopifyInvoiceDialog from '../components/specialOrders/Specia
 import SpecialOrderCashPaymentCard from '../components/specialOrders/SpecialOrderCashPaymentCard.vue';
 import SpecialOrderShopifyInvoicesCard from '../components/specialOrders/SpecialOrderShopifyInvoicesCard.vue';
 import { api, extractApiError, normalizeCadMoneyInput } from '../lib/api';
-import { formatTorontoDate, formatTorontoDateTime } from '../lib/datetime';
+import { formatTorontoDate, formatTorontoDateTime, torontoTodayYmd } from '../lib/datetime';
 import { formatFxCadToForeignLabel, formatMoney2OrEmpty } from '../lib/money';
 import {
     specialOrderWorkflowStatusIsPending,
@@ -52,7 +52,8 @@ import {
     resolveMerchandiserCommissionCad,
     resolveOpvMarginCad,
     resolveOpvSpreadCad,
-    resolveSellingPriceCad,
+    customerPriceMatchesFormulaSelling,
+    resolveFormulaSellingPriceCad,
     syncPricesAfterMerchandiserCommissionChange,
     syncPricesAfterOpvMarginChange,
     syncPricesAfterSellingPriceChange,
@@ -72,6 +73,12 @@ import {
     DEFAULT_SPECIAL_RECEIVE_DELAY_AMOUNT,
     DEFAULT_SPECIAL_RECEIVE_DELAY_UNIT,
 } from '../types/specialOrders';
+import {
+    DEFAULT_SPECIAL_ORDER_QUANTITY,
+    formatSpecialOrderProductQtyLabel,
+    scaleSpecialOrderCapCad,
+    specialOrderQuantity,
+} from '../lib/specialOrderQuantity';
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -79,6 +86,7 @@ type RequestSnapshot = {
     customer_contact_media: SpecialOrderContactMedia;
     customer_contact_value: string;
     product_name: string;
+    quantity: number;
     notes: string | null;
 };
 
@@ -153,6 +161,7 @@ const revivingOrder = ref(false);
 const customerContactMedia = ref<SpecialOrderContactMedia>('ig');
 const customerContactValue = ref('');
 const productName = ref('');
+const quantity = ref(DEFAULT_SPECIAL_ORDER_QUANTITY);
 const vendor = ref('');
 const notes = ref('');
 
@@ -203,6 +212,8 @@ const markingBalanceReceived = ref(false);
 const savingCashReceived = ref(false);
 const cashSaveError = ref<string | null>(null);
 const markingMerchandiserOrdered = ref(false);
+const savingMerchandiserOrderedDate = ref(false);
+const merchandiserOrderedDate = ref('');
 const markingProductReceived = ref(false);
 const markingCustomerConsidering = ref(false);
 const clearingCustomerConsidering = ref(false);
@@ -277,6 +288,17 @@ const isRejected = computed(() => order.value?.rejected_at != null);
 const isCustomerConsidering = computed(() => order.value?.customer_considering_at != null);
 const isDepositReceived = computed(() => order.value?.deposit_received_at != null);
 const isBalanceReceived = computed(() => order.value?.balance_received_at != null);
+const hasCustomerPayment = computed(
+    () =>
+        isDepositReceived.value ||
+        isBalanceReceived.value ||
+        Number(order.value?.cash_received_cad ?? 0) > 0,
+);
+const hasShopifyInvoice = computed(
+    () =>
+        order.value?.shopify_invoices?.deposit != null ||
+        order.value?.shopify_invoices?.balance != null,
+);
 
 const canCreateShopifyDepositInvoice = computed(() => {
     const depositDue = Number(String(order.value?.deposit_amount_cad ?? '').trim());
@@ -369,6 +391,21 @@ const showCompetitorPricesPanel = computed(
 
 const isMerchandiserOrdered = computed(() => order.value?.merchandiser_ordered_at != null);
 
+const savedMerchandiserOrderedDate = computed(() =>
+    order.value?.merchandiser_ordered_at
+        ? formatTorontoDate(order.value.merchandiser_ordered_at)
+        : '',
+);
+
+const canSaveMerchandiserOrderedDate = computed(
+    () =>
+        isMerchandiserOrdered.value &&
+        merchandiserOrderedDate.value !== '' &&
+        merchandiserOrderedDate.value <= torontoTodayYmd() &&
+        merchandiserOrderedDate.value !== savedMerchandiserOrderedDate.value &&
+        !savingMerchandiserOrderedDate.value,
+);
+
 const isProductReceived = computed(() => order.value?.product_received_at != null);
 
 const actualLandedCostCad = computed(() => order.value?.actual_landed_cost_cad ?? null);
@@ -439,8 +476,8 @@ const canUnlockOffer = computed(() => {
         !isOfferLocked.value ||
         unlockingOffer.value ||
         isRejected.value ||
-        isDepositReceived.value ||
-        isMerchandiserOrdered.value ||
+        hasCustomerPayment.value ||
+        hasShopifyInvoice.value ||
         isProductReceived.value
     ) {
         return false;
@@ -454,8 +491,16 @@ const offerUnlockBlockedHint = computed((): string | null => {
         return null;
     }
 
-    if (isProductReceived.value || isDepositReceived.value || isMerchandiserOrdered.value) {
-        return 'Cannot unlock after deposit, merchandiser order, or product receipt.';
+    if (isProductReceived.value) {
+        return 'Cannot unlock after the product is received.';
+    }
+
+    if (hasCustomerPayment.value) {
+        return 'Cannot unlock after a customer payment is received.';
+    }
+
+    if (hasShopifyInvoice.value) {
+        return 'Remove the Shopify invoice record before unlocking the offer.';
     }
 
     if (isRejected.value) {
@@ -464,6 +509,17 @@ const offerUnlockBlockedHint = computed((): string | null => {
 
     return null;
 });
+
+const unlockOfferConfirmMessage = computed(() =>
+    isMerchandiserOrdered.value
+        ? 'This order will stay marked as merchandiser ordered. Customer price, OPV markup, and deposit will become editable; relock the offer before invoicing.'
+        : 'Customer price, OPV markup, and deposit will become editable again. Fulfillment stays available until you change pricing.',
+);
+const unlockOfferAvailableHint = computed(() =>
+    isMerchandiserOrdered.value
+        ? 'Order stays marked as merchandiser ordered; relock after amending the customer terms.'
+        : 'Reopens customer price, OPV markup, and deposit for editing.',
+);
 
 const pricingBalanceCad = computed(() => {
     const price = effectiveCustomerPriceCad.value;
@@ -576,6 +632,8 @@ const actualShippingWeightPreview = computed(() =>
 
 const landedCostCad = computed(() => order.value?.landed_cost_cad ?? null);
 
+const orderQuantity = computed(() => specialOrderQuantity(quantity.value));
+
 const pricingMathInput = computed((): SpecialOrderPricingMathInput => ({
     landedCostCad: landedCostCad.value,
     merchandiserMultiplier: String(merchandiserPriceMultiplier.value),
@@ -586,8 +644,14 @@ const pricingMathInput = computed((): SpecialOrderPricingMathInput => ({
     formulaOurPriceCad: order.value?.formula_our_price_cad,
     merchandiserCommissionOverrideCad: String(merchandiserCommissionOverrideCad.value),
     opvMarginOverrideCad: String(ourCommissionOverrideCad.value),
-    merchandiserCommissionCapCad: pricingCaps.value.merchandiserCommissionCapCad,
-    opvMarginCapCad: pricingCaps.value.opvMarginCapCad,
+    merchandiserCommissionCapCad:
+        scaleSpecialOrderCapCad(
+            pricingCaps.value.merchandiserCommissionCapCad,
+            orderQuantity.value,
+        ) ?? pricingCaps.value.merchandiserCommissionCapCad,
+    opvMarginCapCad:
+        scaleSpecialOrderCapCad(pricingCaps.value.opvMarginCapCad, orderQuantity.value) ??
+        pricingCaps.value.opvMarginCapCad,
 }));
 
 const merchandiserEffectiveMultiplier = computed(() =>
@@ -617,19 +681,63 @@ const merchandiserPayPriceCad = computed((): string | null => {
 const opvSpreadCad = computed(() => resolveOpvSpreadCad(pricingMathInput.value));
 
 const componentSellingPriceCad = computed((): string | null =>
-    resolveSellingPriceCad({
-        ...pricingMathInput.value,
-        customerPriceCad: '',
-    }),
+    resolveFormulaSellingPriceCad(pricingMathInput.value),
+);
+
+const scaledOpvMarginCapCad = computed(
+    () =>
+        scaleSpecialOrderCapCad(pricingCaps.value.opvMarginCapCad, orderQuantity.value) ??
+        pricingCaps.value.opvMarginCapCad,
+);
+
+const scaledMerchandiserCommissionCapCad = computed(
+    () =>
+        scaleSpecialOrderCapCad(
+            pricingCaps.value.merchandiserCommissionCapCad,
+            orderQuantity.value,
+        ) ?? pricingCaps.value.merchandiserCommissionCapCad,
 );
 
 const effectiveCustomerPriceCad = computed((): string | null => {
-    const explicit = String(customerPriceCad.value).trim();
-    if (explicit !== '') {
-        return formatMoney2OrEmpty(explicit) || explicit;
+    if (isOfferLocked.value) {
+        const locked = String(customerPriceCad.value).trim();
+        if (locked !== '') {
+            return formatMoney2OrEmpty(locked) || locked;
+        }
+
+        return componentSellingPriceCad.value;
+    }
+
+    if (editingPricingFields.value.has('customerPrice')) {
+        const typed = String(customerPriceCad.value).trim();
+        if (typed !== '') {
+            return formatMoney2OrEmpty(typed) || typed;
+        }
+    }
+
+    const opvOverride = String(ourCommissionOverrideCad.value).trim();
+    if (opvOverride !== '') {
+        const spread = Number(resolveOpvSpreadCad(pricingMathInput.value) ?? '');
+        const margin = Number(opvOverride);
+        if (Number.isFinite(spread) && Number.isFinite(margin) && spread > 0) {
+            return (spread + margin).toFixed(2);
+        }
     }
 
     return componentSellingPriceCad.value;
+});
+
+const sellingPriceInputCad = computed({
+    get(): string {
+        if (editingPricingFields.value.has('customerPrice')) {
+            return String(customerPriceCad.value);
+        }
+
+        return effectiveCustomerPriceCad.value ?? '';
+    },
+    set(value: string): void {
+        customerPriceCad.value = value;
+    },
 });
 
 const productFxCadToForeignLabel = computed(() =>
@@ -669,6 +777,7 @@ function currencyLabelFor(code: SpecialOrderCurrency): string {
 
 const pricingSummaryRows = computed(() =>
     buildSpecialOrderPricingSummary({
+        quantity: orderQuantity.value,
         productCostAmount: String(productCostAmount.value).trim(),
         productCostCurrency: productCostCurrency.value,
         productCostCurrencyLabel: currencyLabelFor(productCostCurrency.value),
@@ -696,6 +805,7 @@ const showPricingSummary = computed(
 
 const reconciliationSummaryRows = computed(() =>
     buildSpecialOrderReconciliationSummary({
+        quantity: orderQuantity.value,
         productCostAmount: String(actualProductCostAmount.value).trim(),
         productCostCurrency: actualProductCostCurrency.value,
         productCostCurrencyLabel: currencyLabelFor(actualProductCostCurrency.value),
@@ -775,7 +885,7 @@ const pricingSaveHint = computed(() => {
 const customerOfferMessage = computed(() =>
     buildSpecialOrderCustomerMessage({
         template: customerMessageTemplateBody.value,
-        productName: productName.value,
+        productName: formatSpecialOrderProductQtyLabel(productName.value, orderQuantity.value),
         customerPriceCad: effectiveCustomerPriceCad.value,
         depositPercent: depositPercent.value,
         depositAmountOverrideCad: depositAmountOverrideCad.value,
@@ -845,6 +955,7 @@ function currentRequestSnapshot(): RequestSnapshot {
         customer_contact_media: customerContactMedia.value,
         customer_contact_value: customerContactValue.value.trim(),
         product_name: productName.value.trim(),
+        quantity: specialOrderQuantity(quantity.value),
         notes: notes.value.trim() || null,
     };
 }
@@ -953,12 +1064,10 @@ function currentCustomerOfferSnapshot(): Pick<
     | 'deposit_amount_override_cad'
 > {
     const snapshot = currentPricingSnapshot();
-    const resolvedCustomerPrice =
-        snapshot.customer_price_cad ?? effectiveCustomerPriceCad.value ?? null;
 
     return {
         our_price_multiplier: snapshot.our_price_multiplier,
-        customer_price_cad: resolvedCustomerPrice,
+        customer_price_cad: effectiveCustomerPriceCad.value ?? null,
         our_commission_override_cad: snapshot.our_commission_override_cad,
         deposit_percent: snapshot.deposit_percent,
         deposit_amount_override_cad: snapshot.deposit_amount_override_cad,
@@ -1058,6 +1167,7 @@ function snapshotsFromOrder(data: SpecialOrder): {
             customer_contact_media: data.customer_contact_media,
             customer_contact_value: data.customer_contact_value,
             product_name: data.product_name ?? '',
+            quantity: specialOrderQuantity(data.quantity),
             notes: data.notes?.trim() || null,
         },
         merchandiser: (() => {
@@ -1189,6 +1299,7 @@ function applyOrderToForm(data: SpecialOrder, options?: { seedReconciliation?: b
     customerContactMedia.value = data.customer_contact_media;
     customerContactValue.value = data.customer_contact_value;
     productName.value = data.product_name ?? '';
+    quantity.value = specialOrderQuantity(data.quantity);
     vendor.value = data.vendor ?? '';
     notes.value = data.notes ?? '';
     productCostAmount.value = data.product_cost_amount ?? '';
@@ -1214,6 +1325,9 @@ function applyOrderToForm(data: SpecialOrder, options?: { seedReconciliation?: b
     actualReceiveDelayAmount.value = actualReceiveDelay.amount;
     actualReceiveDelayUnit.value = actualReceiveDelay.unit;
     actualArrivalAt.value = data.actual_arrival_at ?? '';
+    merchandiserOrderedDate.value = data.merchandiser_ordered_at
+        ? formatTorontoDate(data.merchandiser_ordered_at)
+        : '';
     const pricing = pricingFromOrder(data);
     if (!editingPricingFields.value.has('merchandiserMultiplier')) {
         merchandiserPriceMultiplier.value =
@@ -1247,6 +1361,9 @@ function applyOrderToForm(data: SpecialOrder, options?: { seedReconciliation?: b
     savedReconciliation.value = reconciliationFromMerchandiser(snaps.merchandiser);
     savedPricing.value = snaps.pricing;
     hydrating = false;
+    void nextTick(() => {
+        void reconcileFormulaCustomerPriceIfStale(true);
+    });
     if (options?.seedReconciliation) {
         actualShippingModeTouched.value = false;
         quoteShippingModeTouched.value = false;
@@ -1610,6 +1727,11 @@ function onRequestBlur(): void {
     void commitRequest();
 }
 
+function onQuantityBlur(): void {
+    quantity.value = specialOrderQuantity(quantity.value);
+    onRequestBlur();
+}
+
 function dismissProductNameSuggestions(): void {
     if (productNameSuggestHideTimer) {
         clearTimeout(productNameSuggestHideTimer);
@@ -1826,6 +1948,81 @@ function onMerchandiserBlur(): void {
     }
     void commitMerchandiser();
 }
+
+async function reconcileFormulaCustomerPriceIfStale(persist: boolean): Promise<void> {
+    if (
+        isNew.value ||
+        !orderId.value ||
+        loading.value ||
+        hydrating ||
+        saving.value ||
+        !isQuoted.value ||
+        isOfferLocked.value
+    ) {
+        return;
+    }
+    if (String(ourCommissionOverrideCad.value).trim() !== '') {
+        return;
+    }
+    if (editingPricingFields.value.has('customerPrice')) {
+        return;
+    }
+
+    const formula =
+        componentSellingPriceCad.value ?? order.value?.formula_selling_price_cad ?? null;
+    if (formula === null) {
+        return;
+    }
+
+    const dbPrice = String(order.value?.customer_price_cad ?? '').trim();
+    const needsDbFix =
+        dbPrice !== '' &&
+        !customerPriceMatchesFormulaSelling(dbPrice, pricingMathInput.value);
+
+    const stored = String(customerPriceCad.value).trim();
+    const needsStoredClear =
+        stored !== '' &&
+        !customerPriceMatchesFormulaSelling(stored, pricingMathInput.value);
+
+    if (!needsDbFix && !needsStoredClear) {
+        return;
+    }
+
+    customerPriceCad.value = '';
+    if (persist && needsDbFix) {
+        await commitCustomerOffer(true);
+    }
+}
+
+watch(
+    () => [
+        landedCostCad.value,
+        merchandiserPriceMultiplier.value,
+        ourPriceMultiplier.value,
+        merchandiserCommissionOverrideCad.value,
+        ourCommissionOverrideCad.value,
+        orderQuantity.value,
+        pricingCaps.value.opvMarginCapCad,
+    ],
+    () => {
+        if (hydrating || isOfferLocked.value || isNew.value || !isQuoted.value) {
+            return;
+        }
+        if (editingPricingFields.value.has('customerPrice')) {
+            return;
+        }
+        if (String(ourCommissionOverrideCad.value).trim() !== '') {
+            return;
+        }
+        const stored = String(customerPriceCad.value).trim();
+        if (stored === '') {
+            return;
+        }
+        if (!customerPriceMatchesFormulaSelling(stored, pricingMathInput.value)) {
+            customerPriceCad.value = '';
+        }
+    },
+);
 
 async function commitMerchandiserPricing(force = false): Promise<void> {
     if (
@@ -2083,7 +2280,7 @@ async function onMerchandiserMultiplierBlur(): Promise<void> {
     const commission = merchandiserCommissionFromMultiplier(
         landed,
         multiplier,
-        pricingCaps.value.merchandiserCommissionCapCad,
+        scaledMerchandiserCommissionCapCad.value,
     );
     merchandiserCommissionOverrideCad.value = '';
     await nextTick();
@@ -2122,7 +2319,7 @@ async function onOurMultiplierBlur(): Promise<void> {
     const margin = opvMarginFromOurMultiplier(
         spread,
         ourMultiplier,
-        pricingCaps.value.opvMarginCapCad,
+        scaledOpvMarginCapCad.value,
     );
     ourCommissionOverrideCad.value = '';
     await nextTick();
@@ -2491,6 +2688,25 @@ async function markMerchandiserOrdered(): Promise<void> {
     }
 }
 
+async function saveMerchandiserOrderedDate(): Promise<void> {
+    if (!orderId.value || !canSaveMerchandiserOrderedDate.value) return;
+
+    savingMerchandiserOrderedDate.value = true;
+    errorMessage.value = null;
+    try {
+        const res = await api.post<{ data: SpecialOrder }>(
+            `/api/v1/special-orders/${orderId.value}/merchandiser-ordered`,
+            { ordered_date: merchandiserOrderedDate.value },
+        );
+        order.value = res.data.data;
+        applyOrderToForm(res.data.data);
+    } catch (err) {
+        errorMessage.value = extractApiError(err);
+    } finally {
+        savingMerchandiserOrderedDate.value = false;
+    }
+}
+
 async function markProductReceived(): Promise<void> {
     if (!orderId.value || markingProductReceived.value || isProductReceived.value) return;
 
@@ -2598,6 +2814,9 @@ onBeforeUnmount(() => {
                                     </span>
                                 </button>
                             </div>
+                        </span>
+                        <span v-if="orderQuantity > 1" class="po-beta__title-prefix">
+                            ×{{ orderQuantity }}
                         </span>
                     </h1>
                     <span
@@ -2709,6 +2928,10 @@ onBeforeUnmount(() => {
 
         <div v-if="showSummaryBar" class="po-beta__summary po-beta__summary--cao">
             <div>
+                <strong>{{ orderQuantity }}</strong>
+                <span>{{ orderQuantity === 1 ? 'Unit' : 'Units' }}</span>
+            </div>
+            <div>
                 <strong>{{ formatMoney2OrEmpty(order?.landed_cost_cad) || '—' }}</strong>
                 <span>Landed (CAD)</span>
             </div>
@@ -2768,6 +2991,21 @@ onBeforeUnmount(() => {
 
                         <div class="cao-detail__panel-body">
                             <div class="cao-detail__stack">
+                                <div class="cao-detail__fields-2">
+                                    <label class="cao-detail__field">
+                                        <span class="po-beta__label">Quantity</span>
+                                        <input
+                                            v-model.number="quantity"
+                                            type="number"
+                                            min="1"
+                                            max="999"
+                                            step="1"
+                                            class="po-beta__control po-beta__control--qty"
+                                            @blur="onQuantityBlur"
+                                        />
+                                    </label>
+                                </div>
+
                                 <div class="cao-detail__fields-2">
                                     <label class="cao-detail__field">
                                         <span class="po-beta__label">Contact media</span>
@@ -2922,7 +3160,10 @@ onBeforeUnmount(() => {
                                     </label>
                                     <div class="cao-detail__fields-2">
                                         <label class="cao-detail__field">
-                                            <span class="po-beta__label">Product cost</span>
+                                            <span class="po-beta__label">
+                                                Product cost
+                                                <span class="po-beta__hint">per unit</span>
+                                            </span>
                                             <div
                                                 class="cao-detail__inline cao-detail__inline--money"
                                             >
@@ -2954,7 +3195,10 @@ onBeforeUnmount(() => {
                                         </label>
 
                                         <div class="cao-detail__field cao-detail__field--shipping">
-                                            <span class="po-beta__label">Shipping cost</span>
+                                            <span class="po-beta__label">
+                                                Shipping cost
+                                                <span class="po-beta__hint">per unit</span>
+                                            </span>
                                             <div class="cao-detail__shipping-mode">
                                                 <label class="cao-detail__shipping-mode-option">
                                                     <input
@@ -3081,6 +3325,9 @@ onBeforeUnmount(() => {
                                             {{ formatMoney2OrEmpty(order?.landed_cost_cad) || '—' }}
                                             CAD</strong
                                         >
+                                        <template v-if="orderQuantity > 1">
+                                            · {{ orderQuantity }} units
+                                        </template>
                                         <template v-if="order?.fx_rate_date">
                                             · FX {{ order.fx_rate_date }}
                                             <template v-if="productFxCadToForeignLabel">
@@ -3233,64 +3480,70 @@ onBeforeUnmount(() => {
                                 No competitor prices yet — pick a suggested name or blur the product
                                 name field to search.
                             </div>
-                            <table
+                            <div
                                 v-else-if="competitorPriceDisplayRows.length > 0"
-                                class="cao-detail__competitor-prices-table"
+                                class="cao-detail__competitor-prices-scroll"
+                                data-testid="special-order-competitor-prices-scroll"
                             >
-                                <thead>
-                                    <tr>
-                                        <th>Retailer</th>
-                                        <th>Price (CAD)</th>
-                                        <th>Availability</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <tr
-                                        v-for="quote in competitorPriceDisplayRows"
-                                        :key="quote.site_key"
-                                        :class="{
-                                            'is-found': quote.status === 'found',
-                                            'is-miss':
-                                                quote.status !== 'found' &&
-                                                quote.status !== 'pending',
-                                            'is-pending': quote.status === 'pending',
-                                        }"
-                                    >
-                                        <td>
-                                            <a
-                                                v-if="competitorSiteHomeUrl(quote)"
-                                                :href="competitorSiteHomeUrl(quote)!"
-                                                class="cao-detail__competitor-retailer-link"
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                            >
-                                                {{ quote.site_name }}
-                                            </a>
-                                            <span v-else>{{ quote.site_name }}</span>
-                                        </td>
-                                        <td>
-                                            <a
-                                                v-if="competitorQuoteHasProductLink(quote)"
-                                                :href="quote.product_url!"
-                                                class="cao-detail__competitor-price-link"
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                :title="quote.error_message ?? undefined"
-                                            >
-                                                {{ competitorQuotePriceLabel(quote) }}
-                                            </a>
-                                            <span
-                                                v-else
-                                                class="cao-detail__competitor-price-text"
-                                                :title="quote.error_message ?? undefined"
-                                            >
-                                                {{ competitorQuotePriceLabel(quote) }}
-                                            </span>
-                                        </td>
-                                        <td>{{ competitorQuoteAvailabilityLabel(quote) }}</td>
-                                    </tr>
-                                </tbody>
-                            </table>
+                                <table
+                                    class="cao-detail__competitor-prices-table"
+                                    data-testid="special-order-competitor-prices-table"
+                                >
+                                    <thead data-testid="special-order-competitor-prices-header">
+                                        <tr>
+                                            <th>Retailer</th>
+                                            <th>Price (CAD)</th>
+                                            <th>Availability</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr
+                                            v-for="quote in competitorPriceDisplayRows"
+                                            :key="quote.site_key"
+                                            :class="{
+                                                'is-found': quote.status === 'found',
+                                                'is-miss':
+                                                    quote.status !== 'found' &&
+                                                    quote.status !== 'pending',
+                                                'is-pending': quote.status === 'pending',
+                                            }"
+                                        >
+                                            <td>
+                                                <a
+                                                    v-if="competitorSiteHomeUrl(quote)"
+                                                    :href="competitorSiteHomeUrl(quote)!"
+                                                    class="cao-detail__competitor-retailer-link"
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                >
+                                                    {{ quote.site_name }}
+                                                </a>
+                                                <span v-else>{{ quote.site_name }}</span>
+                                            </td>
+                                            <td>
+                                                <a
+                                                    v-if="competitorQuoteHasProductLink(quote)"
+                                                    :href="quote.product_url!"
+                                                    class="cao-detail__competitor-price-link"
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    :title="quote.error_message ?? undefined"
+                                                >
+                                                    {{ competitorQuotePriceLabel(quote) }}
+                                                </a>
+                                                <span
+                                                    v-else
+                                                    class="cao-detail__competitor-price-text"
+                                                    :title="quote.error_message ?? undefined"
+                                                >
+                                                    {{ competitorQuotePriceLabel(quote) }}
+                                                </span>
+                                            </td>
+                                            <td>{{ competitorQuoteAvailabilityLabel(quote) }}</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
                         </div>
                     </section>
                 </div>
@@ -3436,12 +3689,13 @@ onBeforeUnmount(() => {
                                     <span class="po-beta__label">Customer price (CAD)</span>
                                     <div class="cao-detail__inline">
                                         <input
-                                            v-model="customerPriceCad"
+                                            v-model="sellingPriceInputCad"
                                             type="number"
                                             min="0"
                                             step="0.01"
                                             class="po-beta__control po-beta__control--amount"
                                             :disabled="isNew || !isQuoted || isOfferLocked"
+                                            @focus="markPricingFieldEditing('customerPrice')"
                                             @blur="onCustomerPriceBlur"
                                         />
                                     </div>
@@ -3550,7 +3804,7 @@ onBeforeUnmount(() => {
                                     {{ unlockingOffer ? 'Unlocking…' : 'Unlock offer' }}
                                 </button>
                                 <span v-if="canUnlockOffer" class="po-beta__hint">
-                                    Reopens customer price, OPV markup, and deposit for editing.
+                                    {{ unlockOfferAvailableHint }}
                                 </span>
                                 <span v-else-if="offerUnlockBlockedHint" class="po-beta__hint">
                                     {{ offerUnlockBlockedHint }}
@@ -3584,8 +3838,8 @@ onBeforeUnmount(() => {
                                         class="cao-detail__pricing-summary-grid"
                                         :class="
                                             pricingSummaryShowsOriginal
-                                                ? 'cao-detail__pricing-summary-grid--with-original'
-                                                : 'cao-detail__pricing-summary-grid--cad-only'
+                                                ? 'cao-detail__pricing-summary-grid--with-original cao-detail__pricing-summary-grid--with-qty'
+                                                : 'cao-detail__pricing-summary-grid--cad-only cao-detail__pricing-summary-grid--with-qty'
                                         "
                                     >
                                         <div class="cao-detail__pricing-summary-head">
@@ -3594,9 +3848,14 @@ onBeforeUnmount(() => {
                                             ></span>
                                             <span
                                                 v-if="pricingSummaryShowsOriginal"
-                                                class="cao-detail__pricing-summary-head-cell"
+                                                class="cao-detail__pricing-summary-head-cell cao-detail__pricing-summary-head-cell--original"
                                             >
                                                 Original
+                                            </span>
+                                            <span
+                                                class="cao-detail__pricing-summary-head-cell cao-detail__pricing-summary-head-cell--qty"
+                                            >
+                                                Qty
                                             </span>
                                             <span class="cao-detail__pricing-summary-head-cell"
                                                 >CAD</span
@@ -3616,7 +3875,7 @@ onBeforeUnmount(() => {
                                             </div>
                                             <div
                                                 v-if="pricingSummaryShowsOriginal"
-                                                class="cao-detail__pricing-summary-value"
+                                                class="cao-detail__pricing-summary-value cao-detail__pricing-summary-value--original"
                                                 :class="{
                                                     'is-total':
                                                         row.key === 'selling-price' ||
@@ -3722,6 +3981,17 @@ onBeforeUnmount(() => {
                                                 <template v-else>
                                                     {{ row.originalText ?? '—' }}
                                                 </template>
+                                            </div>
+                                            <div
+                                                class="cao-detail__pricing-summary-value cao-detail__pricing-summary-value--qty"
+                                                :class="{
+                                                    'is-total':
+                                                        row.key === 'selling-price' ||
+                                                        row.key === 'remaining',
+                                                    'is-empty': row.quantityText === null,
+                                                }"
+                                            >
+                                                {{ formatPricingSummaryCell(row.quantityText) }}
                                             </div>
                                             <div
                                                 class="cao-detail__pricing-summary-value"
@@ -3872,16 +4142,14 @@ onBeforeUnmount(() => {
                                                 />
                                                 <input
                                                     v-else-if="row.editable === 'customer-price'"
-                                                    v-model="customerPriceCad"
+                                                    v-model="sellingPriceInputCad"
                                                     type="text"
                                                     inputmode="decimal"
                                                     class="cao-detail__pricing-summary-input"
                                                     :placeholder="
-                                                        formatMoney2OrEmpty(customerPriceCad) ||
                                                         formatMoney2OrEmpty(
                                                             effectiveCustomerPriceCad,
-                                                        ) ||
-                                                        'Price'
+                                                        ) || 'Price'
                                                     "
                                                     :disabled="isNew || !isQuoted || isOfferLocked"
                                                     @focus="
@@ -3973,8 +4241,7 @@ onBeforeUnmount(() => {
                                                     }}
                                                 </button>
                                                 <span class="po-beta__hint">
-                                                    Reopens customer price, OPV markup, and deposit
-                                                    for editing.
+                                                    {{ unlockOfferAvailableHint }}
                                                 </span>
                                             </div>
                                             <p
@@ -4051,6 +4318,33 @@ onBeforeUnmount(() => {
                                                     : 'Mark ordered'
                                             }}
                                         </button>
+                                        <div v-else class="cao-detail__ordered-date-editor">
+                                            <label class="po-beta__label">
+                                                Ordered date
+                                                <input
+                                                    v-model="merchandiserOrderedDate"
+                                                    type="date"
+                                                    class="po-beta__input"
+                                                    :max="torontoTodayYmd()"
+                                                    :disabled="savingMerchandiserOrderedDate"
+                                                />
+                                            </label>
+                                            <button
+                                                type="button"
+                                                class="po-beta__btn po-beta__btn--compact"
+                                                :disabled="!canSaveMerchandiserOrderedDate"
+                                                @click="saveMerchandiserOrderedDate"
+                                            >
+                                                {{
+                                                    savingMerchandiserOrderedDate
+                                                        ? 'Saving…'
+                                                        : 'Save date'
+                                                }}
+                                            </button>
+                                            <p class="po-beta__hint">
+                                                Correcting this date recalculates the ETA.
+                                            </p>
+                                        </div>
                                         <div class="cao-detail__milestone-proof">
                                             <span class="po-beta__label">Order proof</span>
                                             <p class="po-beta__hint">
@@ -4239,8 +4533,7 @@ onBeforeUnmount(() => {
                                     Set selling price to generate the disclaimer message.
                                 </p>
                                 <p v-if="customerOfferMessage" class="po-beta__hint">
-                                    Paste into Instagram or Facebook DM after you set price and
-                                    deposit.
+                                    Paste into Instagram or Facebook DM after you set the price.
                                 </p>
                             </aside>
                         </div>
@@ -4271,7 +4564,7 @@ onBeforeUnmount(() => {
                                 Set selling price to generate the disclaimer message.
                             </p>
                             <p v-if="customerOfferMessage" class="po-beta__hint">
-                                Paste into Instagram or Facebook DM after you set price and deposit.
+                                Paste into Instagram or Facebook DM after you set the price.
                             </p>
                         </div>
                     </template>
@@ -4304,7 +4597,10 @@ onBeforeUnmount(() => {
                         <div class="cao-detail__reconciliation-compact">
                             <div class="cao-detail__fields-2">
                                 <label class="cao-detail__field">
-                                    <span class="po-beta__label">Product cost</span>
+                                    <span class="po-beta__label">
+                                        Product cost
+                                        <span class="po-beta__hint">per unit</span>
+                                    </span>
                                     <div class="cao-detail__inline cao-detail__inline--money">
                                         <input
                                             v-model="actualProductCostAmount"
@@ -4331,7 +4627,10 @@ onBeforeUnmount(() => {
                                 </label>
 
                                 <div class="cao-detail__field cao-detail__field--shipping">
-                                    <span class="po-beta__label">Shipping cost</span>
+                                    <span class="po-beta__label">
+                                        Shipping cost
+                                        <span class="po-beta__hint">per unit</span>
+                                    </span>
                                     <div class="cao-detail__shipping-mode">
                                         <label class="cao-detail__shipping-mode-option">
                                             <input
@@ -4452,17 +4751,22 @@ onBeforeUnmount(() => {
                             class="cao-detail__pricing-summary-grid"
                             :class="
                                 reconciliationSummaryShowsOriginal
-                                    ? 'cao-detail__pricing-summary-grid--with-original'
-                                    : 'cao-detail__pricing-summary-grid--cad-only'
+                                    ? 'cao-detail__pricing-summary-grid--with-original cao-detail__pricing-summary-grid--with-qty'
+                                    : 'cao-detail__pricing-summary-grid--cad-only cao-detail__pricing-summary-grid--with-qty'
                             "
                         >
                             <div class="cao-detail__pricing-summary-head">
                                 <span class="cao-detail__pricing-summary-head-cell"></span>
                                 <span
                                     v-if="reconciliationSummaryShowsOriginal"
-                                    class="cao-detail__pricing-summary-head-cell"
+                                    class="cao-detail__pricing-summary-head-cell cao-detail__pricing-summary-head-cell--original"
                                 >
                                     Original
+                                </span>
+                                <span
+                                    class="cao-detail__pricing-summary-head-cell cao-detail__pricing-summary-head-cell--qty"
+                                >
+                                    Qty
                                 </span>
                                 <span class="cao-detail__pricing-summary-head-cell">CAD</span>
                             </div>
@@ -4479,7 +4783,7 @@ onBeforeUnmount(() => {
                                 </div>
                                 <div
                                     v-if="reconciliationSummaryShowsOriginal"
-                                    class="cao-detail__pricing-summary-value"
+                                    class="cao-detail__pricing-summary-value cao-detail__pricing-summary-value--original"
                                     :class="{
                                         'is-total': row.isTotal,
                                         'is-primary': row.isPrimary,
@@ -4487,6 +4791,16 @@ onBeforeUnmount(() => {
                                     }"
                                 >
                                     {{ formatReconciliationSummaryCell(row.originalText) }}
+                                </div>
+                                <div
+                                    class="cao-detail__pricing-summary-value cao-detail__pricing-summary-value--qty"
+                                    :class="{
+                                        'is-total': row.isTotal,
+                                        'is-primary': row.isPrimary,
+                                        'is-empty': row.quantityText === null,
+                                    }"
+                                >
+                                    {{ formatReconciliationSummaryCell(row.quantityText) }}
                                 </div>
                                 <div
                                     class="cao-detail__pricing-summary-value"
@@ -4566,6 +4880,29 @@ onBeforeUnmount(() => {
                             >
                                 {{ markingMerchandiserOrdered ? 'Saving…' : 'Mark ordered' }}
                             </button>
+                            <div v-else class="cao-detail__ordered-date-editor">
+                                <label class="po-beta__label">
+                                    Ordered date
+                                    <input
+                                        v-model="merchandiserOrderedDate"
+                                        type="date"
+                                        class="po-beta__input"
+                                        :max="torontoTodayYmd()"
+                                        :disabled="savingMerchandiserOrderedDate"
+                                    />
+                                </label>
+                                <button
+                                    type="button"
+                                    class="po-beta__btn po-beta__btn--compact"
+                                    :disabled="!canSaveMerchandiserOrderedDate"
+                                    @click="saveMerchandiserOrderedDate"
+                                >
+                                    {{ savingMerchandiserOrderedDate ? 'Saving…' : 'Save date' }}
+                                </button>
+                                <p class="po-beta__hint">
+                                    Correcting this date recalculates the ETA.
+                                </p>
+                            </div>
                             <div class="cao-detail__milestone-proof">
                                 <span class="po-beta__label">Order proof</span>
                                 <p class="po-beta__hint">Screenshot from merchandiser.</p>
@@ -4731,7 +5068,7 @@ onBeforeUnmount(() => {
         <ConfirmDialog
             :open="showUnlockOfferConfirm"
             title="Unlock customer offer?"
-            message="Customer price, OPV markup, and deposit will become editable again. Fulfillment stays available until you change pricing."
+            :message="unlockOfferConfirmMessage"
             confirm-text="Unlock offer"
             @confirm="confirmUnlockOffer"
             @cancel="showUnlockOfferConfirm = false"

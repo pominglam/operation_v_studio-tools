@@ -34,24 +34,25 @@ final class ShopifyProductPushTagsResolver
             return null;
         }
 
-        if (StorePreorderShopifyPushOverride::forProduct($product) !== null) {
-            return [StorefrontTag::STORE_PREORDER];
-        }
-
         $classification = $this->classifier->classify($product);
+        $openStorePreorder = StorePreorderShopifyPushOverride::forProduct($product) !== null;
 
         if ($classification->storefrontTags === []) {
             if ($isInfoPush && $classification->shopifyTags !== []) {
                 if (! $isUpdate) {
-                    return $this->withStorePreorderTag($product, $classification->shopifyTags);
+                    return $this->withStorePreorderTag($product, $classification->shopifyTags, $openStorePreorder);
                 }
 
                 $existing = $productGid !== null ? $this->existingTags($productGid) : [];
 
-                return $this->withStorePreorderTag($product, $this->mergeTagLists($existing, $classification->shopifyTags));
+                return $this->withStorePreorderTag(
+                    $product,
+                    $this->mergeTagLists($existing, $classification->shopifyTags),
+                    $openStorePreorder,
+                );
             }
 
-            if ($this->hasStorePreorderOffer($product)) {
+            if ($this->hasStorePreorderOffer($product) || $openStorePreorder) {
                 $existing = $productGid !== null ? $this->existingTags($productGid) : [];
 
                 return $this->mergeTagLists($existing, [StorefrontTag::STORE_PREORDER]);
@@ -62,16 +63,16 @@ final class ShopifyProductPushTagsResolver
 
         $existing = $productGid !== null ? $this->existingTags($productGid) : [];
 
-        return $this->withStorePreorderTag($product, $this->mergeForPush($existing, $classification));
+        return $this->withStorePreorderTag($product, $this->mergeForPush($existing, $classification), $openStorePreorder);
     }
 
     /**
      * @param  array<int, string>  $tags
      * @return array<int, string>
      */
-    private function withStorePreorderTag(Product $product, array $tags): array
+    private function withStorePreorderTag(Product $product, array $tags, bool $forceOpenOfferTag = false): array
     {
-        if (! $this->hasStorePreorderOffer($product)) {
+        if (! $forceOpenOfferTag && ! $this->hasStorePreorderOffer($product)) {
             return $tags;
         }
 

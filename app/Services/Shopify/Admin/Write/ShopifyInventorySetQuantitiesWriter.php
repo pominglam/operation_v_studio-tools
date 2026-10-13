@@ -8,6 +8,7 @@ use App\Contracts\Shopify\ShopifyAdminGraphQlClientInterface;
 use App\Exceptions\Shopify\ShopifyGraphQlException;
 use App\Services\Shopify\Admin\GraphQl\ShopifyAdminGraphQlMutations;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 final class ShopifyInventorySetQuantitiesWriter
 {
@@ -70,6 +71,7 @@ final class ShopifyInventorySetQuantitiesWriter
                 'inventoryItemId' => $itemGid,
                 'locationId' => $locationGid,
                 'quantity' => max(0, (int) $line['quantity']),
+                'changeFromQuantity' => null,
             ];
         }
 
@@ -84,10 +86,10 @@ final class ShopifyInventorySetQuantitiesWriter
         ]);
 
         $response = $this->client->query(ShopifyAdminGraphQlMutations::INVENTORY_SET_QUANTITIES, [
+            'idempotencyKey' => (string) Str::uuid(),
             'input' => [
                 'name' => 'available',
                 'reason' => 'correction',
-                'ignoreCompareQuantity' => true,
                 'quantities' => $quantities,
             ],
         ]);

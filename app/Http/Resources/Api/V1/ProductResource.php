@@ -99,6 +99,8 @@ final class ProductResource extends JsonResource
             'total_ordered' => max(0, (int) ($product->getAttribute('total_ordered_qty') ?? 0)),
             'available' => $product->available_qty,
             'hold' => max(0, (int) ($product->hold_qty ?? 0)),
+            'additional_hold' => max(0, (int) ($product->additional_hold_qty ?? 0)),
+            'site_holds' => $product->loadedSiteHolds,
             'maintain' => $product->maintain_qty,
             'sold_4w' => max(0, (int) ($product->getAttribute('sold_4w') ?? 0)),
             'shopify_orders_count' => max(0, (int) ($product->getAttribute('shopify_orders_count') ?? 0)),

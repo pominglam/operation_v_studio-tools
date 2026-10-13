@@ -40,7 +40,7 @@ final class ShopifyProductMediaProcessingWaiter
             $images = $this->fetchImageMediaStatuses($productGid);
 
             foreach ($images as $image) {
-                if ($image['status'] === 'FAILED') {
+                if ($image['status'] === 'FAILED' && ! $this->isFileSizeLimitFailure($image)) {
                     throw new ShopifyGraphQlException($this->formatMediaFailure($image));
                 }
             }
@@ -144,6 +144,23 @@ final class ShopifyProductMediaProcessingWaiter
         }
 
         return $errors;
+    }
+
+    /**
+     * A previous upload can leave an oversized image in FAILED. That must not block the rest of the product.
+     *
+     * @param  array{id: string, status: string, errors: array<int, array{code: string, message: string, details: string}>}  $image
+     */
+    private function isFileSizeLimitFailure(array $image): bool
+    {
+        foreach ($image['errors'] as $error) {
+            $text = strtolower($error['code'].' '.$error['message'].' '.$error['details']);
+            if (str_contains($text, 'too large') || str_contains($text, 'file size') || str_contains($text, '20mb')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

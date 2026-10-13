@@ -35,10 +35,15 @@ final class ShopifyOrder extends Model
     /** @return HasMany<ShopifyOrderLineItem> */
     public function storePreorderLines(): HasMany
     {
-        return $this->lineItems()->where(function ($query): void {
-            $query->whereIn('product_id', StorePreorder::query()->select('product_id'))
-                ->orWhereIn('sku', StorePreorder::query()->select('plamod_sku'));
-        });
+        return $this->lineItems()
+            ->whereJsonContains(
+                'payload_json->customAttributes',
+                ShopifyOrderLineItem::STORE_PREORDER_ATTRIBUTE,
+            )
+            ->where(function ($query): void {
+                $query->whereIn('product_id', StorePreorder::query()->select('product_id'))
+                    ->orWhereIn('sku', StorePreorder::query()->select('plamod_sku'));
+            });
     }
 
     /**

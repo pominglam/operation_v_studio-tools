@@ -64,7 +64,7 @@ final class SpecialOrderCustomerMessageTemplateService
         return [
             'body' => $this->getBody(),
             'default_body' => SpecialOrderCustomerMessageTemplate::defaultBody(),
-            'placeholders' => SpecialOrderCustomerMessageTemplate::REQUIRED_PLACEHOLDERS,
+            'placeholders' => SpecialOrderCustomerMessageTemplate::AVAILABLE_PLACEHOLDERS,
             'is_default' => $this->isUsingDefault(),
             'updated_at' => $note?->updated_at?->toIso8601String(),
         ];

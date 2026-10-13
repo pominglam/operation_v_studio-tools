@@ -86,10 +86,29 @@ it('push job sends productOptions for bulk push update without images (RG-style 
         public function query(string $graphql, array $variables = []): array
         {
             $this->variableCalls[] = $variables;
+            if (str_contains($graphql, 'ProductMediaIds')) {
+                return FakeShopifyAdminGraphQlClient::wrapProductMediaIds([]);
+            }
             if (str_contains($graphql, 'productSet')) {
                 $this->operations[] = 'productSet';
 
                 return FakeShopifyAdminGraphQlClient::wrapProductSet($this->productGid, 'rg-full-armor-unicorn');
+            }
+            if (str_contains($graphql, 'ProductMirrorById')) {
+                return FakeShopifyAdminGraphQlClient::wrapProductMirrorNode(
+                    $this->productGid,
+                    'rg-full-armor-unicorn',
+                    '5055586',
+                );
+            }
+            if (str_contains($graphql, 'InventoryItemsByIds')) {
+                return FakeShopifyAdminGraphQlClient::wrapInventoryItem(
+                    'gid://shopify/InventoryItem/9803',
+                    [
+                        'pageInfo' => ['hasNextPage' => false, 'endCursor' => null],
+                        'nodes' => [],
+                    ],
+                );
             }
             if (str_contains($graphql, 'publications')) {
                 $this->operations[] = 'publications';
@@ -237,6 +256,22 @@ it('push job acquires image tunnel lease and sends files when images option is e
                     ],
                 ]);
             }
+            if (str_contains($graphql, 'ProductMirrorById')) {
+                return FakeShopifyAdminGraphQlClient::wrapProductMirrorNode(
+                    $this->productGid,
+                    'push-images-lease-test',
+                    'PUSH-IMAGES-1',
+                );
+            }
+            if (str_contains($graphql, 'InventoryItemsByIds')) {
+                return FakeShopifyAdminGraphQlClient::wrapInventoryItem(
+                    'gid://shopify/InventoryItem/9813',
+                    [
+                        'pageInfo' => ['hasNextPage' => false, 'endCursor' => null],
+                        'nodes' => [],
+                    ],
+                );
+            }
             if (str_contains($graphql, 'publications')) {
                 return FakeShopifyAdminGraphQlClient::wrapPublications(['gid://shopify/Publication/1']);
             }
@@ -309,7 +344,10 @@ it('push job acquires image tunnel lease and sends files when images option is e
     expect($productSetCall)->not->toBeNull();
     expect($productSetCall['productSet']['files'] ?? null)->toHaveCount(1);
     expect($productSetCall['productSet']['files'][0]['originalSource'] ?? '')
-        ->toStartWith('https://auto-started.trycloudflare.com/shopify-images/');
+        ->toStartWith('https://auto-started.trycloudflare.com/shopify-images/public/')
+        ->not->toMatch('/shopify-images\/\d+\//');
+    expect($productSetCall['productSet']['files'][0]['filename'] ?? '')
+        ->not->toMatch('/-\d{2,4}-\d+\.[a-z0-9]+$/i');
     expect($fake->operations)->toBe([
         'productMediaIds',
         'productSet',

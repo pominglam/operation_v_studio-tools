@@ -6,6 +6,7 @@ namespace App\Services\StorePreorders;
 
 use App\Models\PlamodPreorder;
 use App\Models\PlamodPreorderOffer;
+use App\Support\StorePreorders\StorePreorderFutureEta;
 use Carbon\CarbonInterface;
 
 final class StorePreorderEtaLookup
@@ -87,11 +88,11 @@ final class StorePreorderEtaLookup
     private function dateString(mixed $value): ?string
     {
         if ($value instanceof CarbonInterface) {
-            return $value->toDateString();
+            return StorePreorderFutureEta::normalize($value->toDateString());
         }
 
         if (is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}/', $value) === 1) {
-            return substr($value, 0, 10);
+            return StorePreorderFutureEta::normalize(substr($value, 0, 10));
         }
 
         return null;

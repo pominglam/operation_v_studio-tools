@@ -49,6 +49,8 @@ const bulkEditOpen = ref(false);
 const bulkUpdating = ref(false);
 const capDraftById = ref<Record<string, string>>({});
 const savingCapId = ref<string | null>(null);
+const orderedDraftById = ref<Record<string, string>>({});
+const savingOrderedId = ref<string | null>(null);
 const pushOpen = ref(false);
 const pushing = ref(false);
 const addOpen = ref(false);
@@ -123,11 +125,14 @@ async function fetchRows(): Promise<void> {
         if (closesOn.value !== '' && !closingDates.value.includes(closesOn.value)) {
             closesOn.value = '';
         }
-        const drafts: Record<string, string> = {};
+        const capDrafts: Record<string, string> = {};
+        const orderedDrafts: Record<string, string> = {};
         for (const row of rows.value) {
-            drafts[row.id] = row.cap_qty === null ? '' : String(row.cap_qty);
+            capDrafts[row.id] = row.cap_qty === null ? '' : String(row.cap_qty);
+            orderedDrafts[row.id] = String(row.already_ordered_qty ?? 0);
         }
-        capDraftById.value = drafts;
+        capDraftById.value = capDrafts;
+        orderedDraftById.value = orderedDrafts;
     } catch (err) {
         errorMessage.value = extractApiError(err);
     } finally {
@@ -316,6 +321,62 @@ async function saveCap(row: StorePreorderRow): Promise<void> {
     }
 }
 
+function setOrderedDraft(row: StorePreorderRow, value: string): void {
+    orderedDraftById.value = { ...orderedDraftById.value, [row.id]: value };
+}
+
+function parseOrderedDraft(row: StorePreorderRow): { ok: boolean; value: number } {
+    const raw = (orderedDraftById.value[row.id] ?? '').trim();
+    if (raw === '') {
+        return { ok: true, value: 0 };
+    }
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 0 || n > 9999) {
+        return { ok: false, value: 0 };
+    }
+
+    return { ok: true, value: n };
+}
+
+async function saveOrdered(row: StorePreorderRow): Promise<void> {
+    if (savingOrderedId.value === row.id) {
+        return;
+    }
+    const parsed = parseOrderedDraft(row);
+    if (!parsed.ok) {
+        errorMessage.value = 'Already ordered must be a whole number from 0 to 9999.';
+        setOrderedDraft(row, String(row.already_ordered_qty ?? 0));
+        return;
+    }
+    if (parsed.value === (row.already_ordered_qty ?? 0)) {
+        return;
+    }
+    savingOrderedId.value = row.id;
+    errorMessage.value = null;
+    try {
+        const res = await api.patch<{ data: StorePreorderRow }>(
+            `/api/v1/store-preorders/${row.id}/already-ordered`,
+            { already_ordered_qty: parsed.value },
+        );
+        const updated = res.data.data;
+        rows.value = rows.value.map((item) =>
+            item.id === row.id
+                ? {
+                      ...updated,
+                      order_count: updated.order_count ?? item.order_count,
+                      unit_qty: updated.unit_qty ?? item.unit_qty,
+                  }
+                : item,
+        );
+        setOrderedDraft(updated, String(updated.already_ordered_qty ?? 0));
+    } catch (err) {
+        errorMessage.value = extractApiError(err);
+        setOrderedDraft(row, String(row.already_ordered_qty ?? 0));
+    } finally {
+        savingOrderedId.value = null;
+    }
+}
+
 watch([status, sortBy, closesOn, hasUnits], async () => {
     page.value = 1;
     await fetchRows();
@@ -365,10 +426,14 @@ onMounted(async () => {
             :selected-ids="selectedIds"
             :cap-draft-by-id="capDraftById"
             :saving-cap-id="savingCapId"
+            :ordered-draft-by-id="orderedDraftById"
+            :saving-ordered-id="savingOrderedId"
             @toggle-page="togglePage"
             @toggle-row="toggleRow"
             @update-cap-draft="setCapDraft"
             @save-cap="saveCap"
+            @update-ordered-draft="setOrderedDraft"
+            @save-ordered="saveOrdered"
             @close-row="closeTarget = $event"
             @delete-row="deleteTarget = $event"
         />

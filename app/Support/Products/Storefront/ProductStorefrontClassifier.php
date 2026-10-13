@@ -20,6 +20,7 @@ final class ProductStorefrontClassifier
         private readonly AirbrushProductResolver $airbrushProductResolver,
         private readonly WeatheringProductResolver $weatheringProductResolver,
         private readonly CuttingMatProductResolver $cuttingMatProductResolver,
+        private readonly ScratchBuildingProductResolver $scratchBuildingProductResolver,
         private readonly ToolFamilyProductResolver $toolFamilyProductResolver,
         private readonly ModelKitStorefrontTagResolver $modelKitTagResolver,
         private readonly MiscStorefrontTagResolver $miscTagResolver,
@@ -61,12 +62,20 @@ final class ProductStorefrontClassifier
             return StorefrontDepartment::TAPES;
         }
 
+        if (in_array($sku, ['PT-MPS', 'TZ-01'], true)) {
+            return StorefrontDepartment::SCRIBING;
+        }
+
         if ($this->decalProductResolver->isDecalSoftenerSku($sku)) {
             return StorefrontDepartment::DECALS;
         }
 
         if ($this->decalProductResolver->isWaterDecal($product)) {
             return StorefrontDepartment::DECALS;
+        }
+
+        if ($this->scratchBuildingProductResolver->belongsToScratchBuildingDepartment($product)) {
+            return StorefrontDepartment::SCRATCH_BUILDING;
         }
 
         if ($this->isSandingProduct($product, $sku)) {
@@ -164,6 +173,7 @@ final class ProductStorefrontClassifier
             StorefrontDepartment::AIRBRUSH => $this->airbrushTags($product),
             StorefrontDepartment::WEATHERING => $this->weatheringTags(),
             StorefrontDepartment::CUTTING_MATS => $this->cuttingMatTags($product),
+            StorefrontDepartment::SCRATCH_BUILDING => $this->scratchBuildingTags($product),
             StorefrontDepartment::BRUSHES,
             StorefrontDepartment::DRILLS,
             StorefrontDepartment::TWEEZERS,
@@ -172,6 +182,20 @@ final class ProductStorefrontClassifier
             StorefrontDepartment::WORKSHOP_MISC => $this->toolFamilyTags($product, $department),
             default => [],
         };
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function scratchBuildingTags(Product $product): array
+    {
+        $tags = [StorefrontTag::DEPT_SCRATCH_BUILDING];
+        $type = $this->scratchBuildingProductResolver->resolveType($product);
+        if ($type !== null) {
+            $tags[] = StorefrontTag::scratchBuildingType($type);
+        }
+
+        return $this->mergeTags([], $tags);
     }
 
     /**

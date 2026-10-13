@@ -21,19 +21,19 @@ Purpose: coarse throttle for scripted crawlers honoring ops safety (see **`Exter
 
 **Card on Maintenance** + **`/shopify/webhooks`** log browser (`ShopifyWebhookLogsPage.vue`).
 
-| Action                                                     | Endpoint                                                                                                                                                                                                                                                                                                                                           |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Read sync health + reconcile interval                      | **`GET /api/v1/shopify/settings`**                                                                                                                                                                                                                                                                                                                 |
-| Save reconcile interval (minutes, default 30, min 15)      | **`PUT /api/v1/shopify/settings`** `{ order_reconcile_interval_minutes }` (legacy `{ order_reconcile_interval_hours }` still accepted)                                                                                                                                                                                                               |
-| List webhook logs (paginated, filters)                     | **`GET /api/v1/shopify/webhook-logs`**                                                                                                                                                                                                                                                                                                             |
-| Webhook log detail + payload                               | **`GET /api/v1/shopify/webhook-logs/{id}`**                                                                                                                                                                                                                                                                                                        |
+| Action                                                     | Endpoint                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read sync health + reconcile interval                      | **`GET /api/v1/shopify/settings`**                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Save reconcile interval (minutes, default 30, min 15)      | **`PUT /api/v1/shopify/settings`** `{ order_reconcile_interval_minutes }` (legacy `{ order_reconcile_interval_hours }` still accepted)                                                                                                                                                                                                                                                                                                                |
+| List webhook logs (paginated, filters)                     | **`GET /api/v1/shopify/webhook-logs`**. The log table header stays pinned inside its scroll pane.                                                                                                                                                                                                                                                                                                                                                     |
+| Webhook log detail + payload                               | **`GET /api/v1/shopify/webhook-logs/{id}`**                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Repull all historical orders (queued)                      | **`POST /api/v1/shopify/orders/historical-backfill`** — requires Shopify **`read_all_orders`** scope (with `read_orders` or `write_orders`); without it Shopify only returns ~60 days. Re-OAuth at **`/shopify/oauth/install`** after adding the scope. Sync log **`counts_json.oldest_order_created_at`** confirms how far back the pull reached. Also writes **`customer_gid` / `customer_email` / `customer_phone`** on each `shopify_orders` row. |
-| Rebuild demand rollups (queued)                            | **`POST /api/v1/shopify/demand/rebuild-rollups`**                                                                                                                                                                                                                                                                                                  |
-| Pull Shopify inventory → `products.available_qty` (queued) | **`POST /api/v1/shopify/inventory/pull-to-products`**                                                                                                                                                                                                                                                                                              |
+| Rebuild demand rollups (queued)                            | **`POST /api/v1/shopify/demand/rebuild-rollups`**                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Pull Shopify inventory → `products.available_qty` (queued) | **`POST /api/v1/shopify/inventory/pull-to-products`** — same job as CLI **`shopify:inventory-pull-to-products`** (daily **03:15** America/Toronto). Manual button still queues it on demand.                                                                                                                                                                                                                                                          |
 
 **Status panel (persistent):** The page reloads **`GET /api/v1/shopify/settings`** automatically every **5 seconds** while the browser tab is visible; **Refresh status** remains available for an immediate manual refresh. Background failures preserve the last displayed snapshot instead of clearing the table. Response includes order sync timestamps, next reconcile due, last webhook, and a **`tasks[]`** table (reconcile, historical backfill, demand rebuild, inventory pull) with **`status`** (`never` / `queued` / `running` / `completed` / `failed`), last finished time, counts, and errors. Dispatching a maintenance action writes a **`shopify_sync_logs`** row with **`status=queued`** immediately (survives page refresh); the queue worker promotes it to **`running`** then **`completed`** / **`failed`**. A log row in **`running`** takes precedence over a reserved row still present in **`jobs`**. Inventory pull clamps negative Shopify available quantities to **`0`** before writing **`products.available_qty`** (unsigned column; also enforced on **`Product`** save). Inventory levels are fetched in GraphQL **`nodes(ids:)`** batches (default **200** items per request, `SHOPIFY_INVENTORY_ITEM_BATCH_SIZE`, hard cap **250**) instead of one Admin API call per SKU. Only **`ACTIVE`** Shopify catalog variants contribute inventory (**`ARCHIVED`** / **`DRAFT`** mirror rows are ignored); order line history is unchanged. Demand rollups exclude **cancelled** Shopify orders (**`cancelled_at`** set or financial status **`VOIDED`**); run **Rebuild demand rollups** after deploying this logic so existing counts drop cancelled lines. **After pulling new PHP code locally, restart the `queue` compose service** so long-running `queue:work` reloads changes (otherwise maintenance jobs may run stale bytecode until `--max-time` restart).
 
-**Scheduler:** Docker service **`scheduler`** runs `schedule:work`; every minute checks whether order reconcile is due (interval from settings). **Queue** worker processes Shopify jobs on **`default`**.
+**Scheduler:** Docker service **`scheduler`** runs `schedule:work`; every minute checks whether order reconcile is due (interval from settings). Inventory pull runs daily at **03:15** America/Toronto (`shopify:inventory-pull-to-products`, before the MK index rebuild at 03:45) and skips if a pull is already queued or running. **Queue** worker processes Shopify jobs on **`default`**.
 
 ---
 
@@ -41,13 +41,13 @@ Purpose: coarse throttle for scripted crawlers honoring ops safety (see **`Exter
 
 ERP rebuilds one compact JSON catalog and upserts it into the Shopify theme snippet `snippets/ovs-model-kit-index-cache.liquid` (live Rise + AI Dev by default). Collection pages embed `#ovs-mk-index-cache`; theme JS hydrates the full MK index from that file and synthesizes filter cards so the next visitor does not wait on sequential Shopify section fetches.
 
-Compact purchase flags per row: **`a`** = ERP sellable (in stock), **`pc`** = store preorder actually closed (status or past close date), **`op`** = open store preorder. Open preorders with 0 ERP qty stay `pc=0` / `op=1` so filtered hubs do not show **Preorder closed** or **Sold out**. Synthesized filter cards still render Dawn listing CTAs from those flags (**Add to cart** / **Sold out** / **Pre-order** / **Preorder closed**) after hydrating the Shopify variant id from `/products/{handle}.js`. Homepage featured / latest-arrival cards do **not** show those buttons (see [listing CTAs](../../requirements/model-kit-collection-filters.md#listing-ctas)).
+Compact purchase flags per row: **`a`** = ERP sellable (in stock), **`pc`** = store preorder actually closed (status or past close date), **`op`** = open store preorder. Open preorders with 0 ERP qty stay `pc=0` / `op=1` so filtered hubs do not treat them as date-closed. Synthesized filter cards still render Dawn listing CTAs from those flags (**Add to cart** / **Sold out** / **Pre-order** / **Preorder full** / **Preorder closed**) after hydrating the Shopify variant id from `/products/{handle}.js`. Homepage featured / latest-arrival cards do **not** show those buttons (see [listing CTAs](../../requirements/model-kit-collection-filters.md#listing-ctas)).
 
-| Trigger | Behavior |
-| --- | --- |
+| Trigger                                         | Behavior                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Successful Shopify **model-kit** product upsert | After ERP is already on Shopify, marks the cache dirty and queues **`RebuildModelKitStorefrontIndexJob`** (unique on the `shopify` queue, 8s delay). The job **recreates the whole file**, not a per-SKU patch. Bursts coalesce. T&S / other department upserts do not poke. ERP-only saves do not poke — the storefront would still show the old Shopify product. |
-| Nightly | **`php artisan storefront:model-kit-index-rebuild`** at 03:45 America/Toronto. |
-| Manual | Same artisan command. |
+| Nightly                                         | Inventory pull at 03:15 (`shopify:inventory-pull-to-products`), then **`php artisan storefront:model-kit-index-rebuild`** at 03:45 America/Toronto.                                                                                                                                                                                                                |
+| Manual                                          | Same artisan command.                                                                                                                                                                                                                                                                                                                                              |
 
 Disable in tests via `SHOPIFY_MK_INDEX_REBUILD_ENABLED=false`. Theme git keeps an empty stub; do not overwrite the live generated file with the stub.
 
@@ -57,8 +57,8 @@ Disable in tests via `SHOPIFY_MK_INDEX_REBUILD_ENABLED=false`. Theme git keeps a
 
 Regenerates theme + docs artifacts from **`ModelKitShelfCatalog`** when shelves or filter profiles change.
 
-| Action | Endpoint |
-| --- | --- |
+| Action                                   | Endpoint                                                            |
+| ---------------------------------------- | ------------------------------------------------------------------- |
 | Regenerate manifest (typically &lt; 1 s) | **`POST /api/v1/maintenance/model-kit-collection-filter-manifest`** |
 
 Writes:
@@ -109,17 +109,17 @@ Operators use this as running log / procedure hints.
 
 Editable DM template used on **`/special-orders/:id`** (**Copy message**). Stored in **`maintenance_notes`** key **`special_order_customer_message`**.
 
-| Placeholder | Replaced with |
-| --- | --- |
-| `{product_name}` | Order product name |
-| `{price}` | Customer price formatted e.g. `$580 CAD` |
-| `{deposit_percent}` | Deposit % (e.g. `20`) |
+| Placeholder         | Replaced with                            | Required |
+| ------------------- | ---------------------------------------- | -------- |
+| `{product_name}`    | Order product name                       | Yes      |
+| `{price}`           | Customer price formatted e.g. `$580 CAD` | Yes      |
+| `{deposit_percent}` | Deposit % (e.g. `20`)                    | No       |
 
-| Action | Endpoint |
-| --- | --- |
-| Load template + default + preview metadata | **`GET /api/v1/maintenance/special-order-customer-message-template`** |
-| Save template (all three placeholders required) | **`PUT`** same path **`{ body }`** |
-| Reset to built-in default | **`PUT`** same path **`{ reset: true }`** |
+| Action                                                                                | Endpoint                                                              |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Load template + default + preview metadata                                            | **`GET /api/v1/maintenance/special-order-customer-message-template`** |
+| Save template (`{product_name}` and `{price}` required; `{deposit_percent}` optional) | **`PUT`** same path **`{ body }`**                                    |
+| Reset to built-in default                                                             | **`PUT`** same path **`{ reset: true }`**                             |
 
 Maintenance card includes live preview with sample **CCSTOYS EVA 02 / $580 / 20%**.
 
@@ -129,18 +129,18 @@ Maintenance card includes live preview with sample **CCSTOYS EVA 02 / $580 / 20%
 
 Multiplier and default deposit for **Plamod pick-list** suggested sell $ and **store preorder** open. Stored in **`maintenance_notes`** key **`opv_catalog_pricing`**. Sell $ uses the **same catalog formula as PO set-prices** (cost × multiplier, closest X.99, ties go up). PO set-prices still uses its own 1.5× unless changed separately.
 
-| Setting | Built-in default |
-| --- | --- |
-| Price multiplier (× PO cost) | **1.50** |
-| Default store-preorder deposit | **20%** |
+| Setting                        | Built-in default |
+| ------------------------------ | ---------------- |
+| Price multiplier (× PO cost)   | **1.50**         |
+| Default store-preorder deposit | **20%**          |
 
 Per-kit Sell $ can still be overridden on **Open & push to Shopify**.
 
-| Action | Endpoint |
-| --- | --- |
-| Load settings + defaults + `is_default` | **`GET /api/v1/maintenance/opv-catalog-pricing`** |
-| Save | **`PUT`** same path **`{ price_multiplier, default_deposit_percent }`** |
-| Reset to built-in defaults | **`PUT`** same path **`{ reset: true }`** |
+| Action                                  | Endpoint                                                                |
+| --------------------------------------- | ----------------------------------------------------------------------- |
+| Load settings + defaults + `is_default` | **`GET /api/v1/maintenance/opv-catalog-pricing`**                       |
+| Save                                    | **`PUT`** same path **`{ price_multiplier, default_deposit_percent }`** |
+| Reset to built-in defaults              | **`PUT`** same path **`{ reset: true }`**                               |
 
 ---
 
@@ -148,20 +148,20 @@ Per-kit Sell $ can still be overridden on **Open & push to Shopify**.
 
 Maximum CAD amounts for **formula-derived** merchandiser commission and OPV margin on **`/special-orders/:id`**, plus **default merchandiser shipping** applied when a new order is created. Stored in **`maintenance_notes`** key **`special_order_pricing_caps`** (JSON).
 
-| Setting | Built-in default |
-| --- | --- |
-| Merchandiser commission cap | **$50.00 CAD** |
-| OPV margin cap | **$150.00 CAD** |
-| Default shipping (new orders) | **100.00 RMB** |
-| Shipping rate (weight mode) | **29.00 RMB/kg** |
+| Setting                       | Built-in default |
+| ----------------------------- | ---------------- |
+| Merchandiser commission cap   | **$50.00 CAD**   |
+| OPV margin cap                | **$150.00 CAD**  |
+| Default shipping (new orders) | **100.00 RMB**   |
+| Shipping rate (weight mode)   | **29.00 RMB/kg** |
 
 Explicit **CAD overrides** on an individual order bypass caps; multiplier-only pricing is capped on load and when multipliers change.
 
-| Action | Endpoint |
-| --- | --- |
-| Load caps + defaults + `is_default` | **`GET /api/v1/maintenance/special-order-pricing-caps`** |
-| Save caps | **`PUT`** same path **`{ merchandiser_commission_cap_cad, opv_margin_cap_cad, default_shipping_cost_amount, default_shipping_cost_currency, default_shipping_cost_per_kg_cny }`** |
-| Reset to built-in defaults | **`PUT`** same path **`{ reset: true }`** |
+| Action                              | Endpoint                                                                                                                                                                          |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Load caps + defaults + `is_default` | **`GET /api/v1/maintenance/special-order-pricing-caps`**                                                                                                                          |
+| Save caps                           | **`PUT`** same path **`{ merchandiser_commission_cap_cad, opv_margin_cap_cad, default_shipping_cost_amount, default_shipping_cost_currency, default_shipping_cost_per_kg_cny }`** |
+| Reset to built-in defaults          | **`PUT`** same path **`{ reset: true }`**                                                                                                                                         |
 
 ---
 

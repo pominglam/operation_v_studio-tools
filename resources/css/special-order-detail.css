@@ -384,6 +384,7 @@
     width: fit-content;
     max-width: 100%;
     min-width: 0;
+    overflow-x: auto;
     padding: 12px 14px;
     border: 1px solid #ececec;
     background: #fafafa;
@@ -417,11 +418,34 @@
     grid-template-columns: 10.5rem 12.5rem;
 }
 
-.cao-detail__pricing-summary-grid--with-original
-    > .cao-detail__pricing-summary-head-cell:nth-child(2),
-.cao-detail__pricing-summary-grid--with-original
-    > .cao-detail__pricing-summary-value:nth-child(3n + 2) {
+.cao-detail__pricing-summary-grid--with-original.cao-detail__pricing-summary-grid--with-qty {
+    grid-template-columns: 10.5rem 10.25rem 3.25rem 7.5rem;
+}
+
+.cao-detail__pricing-summary-grid--cad-only.cao-detail__pricing-summary-grid--with-qty {
+    grid-template-columns: 10.5rem 3.25rem 8rem;
+}
+
+.cao-detail__pricing-summary-head-cell--original,
+.cao-detail__pricing-summary-value--original {
     text-align: left;
+}
+
+.cao-detail__pricing-summary-head-cell--qty,
+.cao-detail__pricing-summary-value--qty {
+    text-align: center;
+}
+
+@media (max-width: 749px) {
+    .cao-detail__pricing-summary-grid--with-original.cao-detail__pricing-summary-grid--with-qty {
+        grid-template-columns: 6.75rem 6.5rem 2.25rem 5.25rem;
+        column-gap: 8px;
+    }
+
+    .cao-detail__pricing-summary-grid--cad-only.cao-detail__pricing-summary-grid--with-qty {
+        grid-template-columns: 7.25rem 2.25rem 6.5rem;
+        column-gap: 8px;
+    }
 }
 
 .cao-detail__pricing-summary-head {
@@ -806,6 +830,24 @@
     font-weight: 600;
 }
 
+.cao-detail__ordered-date-editor {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: var(--cao-space-2);
+}
+
+.cao-detail__ordered-date-editor .po-beta__label {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cao-space-1);
+}
+
+.cao-detail__ordered-date-editor .po-beta__hint {
+    grid-column: 1 / -1;
+    margin: 0;
+}
+
 .cao-detail__panel-head {
     padding: 16px var(--cao-pad-x) 12px;
 }
@@ -1054,6 +1096,14 @@
 }
 
 @media (max-width: 640px) {
+    .cao-detail__ordered-date-editor {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .cao-detail__ordered-date-editor .po-beta__hint {
+        grid-column: auto;
+    }
+
     .po-beta--embedded .po-beta__summary--cao {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -1277,6 +1327,11 @@
     font-size: 0.875rem;
 }
 
+.cao-detail__competitor-prices-scroll {
+    max-height: 14rem;
+    overflow: auto;
+}
+
 .cao-detail__competitor-prices-table {
     width: 100%;
     border-collapse: collapse;
@@ -1289,6 +1344,14 @@
     border-bottom: 1px solid rgb(226 232 240);
     text-align: left;
     vertical-align: top;
+}
+
+.cao-detail__competitor-prices-table thead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: white;
+    box-shadow: 0 1px 0 rgb(226 232 240);
 }
 
 .cao-detail__competitor-prices-table th {

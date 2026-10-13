@@ -1265,12 +1265,22 @@ function resetPageState(): void {
         </div>
 
         <div class="space-y-4">
-            <div class="overflow-hidden rounded-lg border border-slate-200 bg-white">
+            <div class="rounded-lg border border-slate-200 bg-white">
                 <div v-if="loading" class="px-4 py-3 text-sm text-slate-600">Loading…</div>
 
-                <div v-else class="overflow-x-auto">
-                    <table class="min-w-full divide-y divide-slate-200 text-sm">
-                        <thead class="bg-slate-50">
+                <div
+                    v-else
+                    class="max-h-[70vh] overflow-auto"
+                    data-testid="price-research-table-scroll"
+                >
+                    <table
+                        class="min-w-full divide-y divide-slate-200 text-sm"
+                        data-testid="price-research-table"
+                    >
+                        <thead
+                            class="sticky top-0 z-20 bg-slate-50 shadow-sm"
+                            data-testid="price-research-table-header"
+                        >
                             <tr
                                 class="text-left text-xs font-semibold uppercase tracking-wide text-slate-600"
                             >

@@ -154,6 +154,13 @@ final class ModelKitShelfCatalog
             'gundam-reconguista-in-g' => self::singleTag('gundam-reconguista-in-g', 'Gundam Reconguista in G', 'mk:series:gundam_reconguista_in_g'),
             'gundam-x' => self::singleTag('gundam-x', 'After War Gundam X', 'mk:series:gundam_x'),
             'gundam-requiem-for-vengeance' => self::singleTag('gundam-requiem-for-vengeance', 'Gundam: Requiem for Vengeance', 'mk:series:gundam__requiem_for_vengeance'),
+            'gundam-sd-franchise' => self::orTags('gundam-sd-franchise', 'SD Gundam', [
+                'mk:series:sd_gundam',
+                'mk:series:sd_gundam_world_heroes',
+                'mk:series:gundam_world_sangoku_soketsuden',
+            ]),
+            'gundam-sd-world-heroes' => self::singleTag('gundam-sd-world-heroes', 'SD Gundam World Heroes', 'mk:series:sd_gundam_world_heroes'),
+            'gundam-sangoku-soketsuden' => self::singleTag('gundam-sangoku-soketsuden', 'Gundam World Sangoku Soketsuden', 'mk:series:gundam_world_sangoku_soketsuden'),
         ];
     }
 
@@ -207,6 +214,7 @@ final class ModelKitShelfCatalog
             'mk:series:nextuc',
             'mk:series:advance_of_zeta',
             'mk:series:titanomachia',
+            'mk:series:mobile_suit_crossbone_gundam',
         ];
     }
 
@@ -339,6 +347,7 @@ final class ModelKitShelfCatalog
             'mechatrowego' => self::singleTag('mechatrowego', 'MechatroWeGo', StorefrontTag::MK_LINE_MECHATROWEGO),
             'plamax' => self::singleTag('plamax', 'PLAMAX', StorefrontTag::MK_LINE_PLAMAX),
             'evangelion' => self::singleTag('evangelion', 'Evangelion', StorefrontTag::MK_LINE_EVANGELION),
+            'figure-rise' => self::singleTag('figure-rise', 'Figure-rise', StorefrontTag::MK_LINE_FIGURE_RISE),
         ];
     }
 

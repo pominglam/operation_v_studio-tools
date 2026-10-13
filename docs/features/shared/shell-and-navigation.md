@@ -14,6 +14,7 @@
 - **Content width:**
   - **Default:** `main` is `max-w-screen-2xl` with horizontal padding (`px-4 py-6`).
   - **Pricing / price research:** `route.path.startsWith('/price-research')` → **`max-w-none`** so the competitor table can use full viewport width.
+  - **Products, taxonomy, PO detail, PLAMOD restock:** also **`max-w-none`** so wide tables (including New on PLAMOD Line total) fit without a horizontal scrollbar.
   - **PO beta workspace:** `isStandaloneAppChromePath` → no `AppNav`, `main` has no padding (`max-w-none px-0 py-0`).
 
 ## Top navigation (admin)
@@ -22,7 +23,7 @@ When `currentAccessRole() !== 'employee'`, **`ADMIN_NAV_ENTRIES`** in `resources
 
 | Top label | Children / target |
 | --- | --- |
-| **Catalog** (dropdown) | Products → `/products`; Store preorders → `/store-preorders`; Taxonomy → `/products/taxonomy`; Inventory Check → `/inventory-check`; Pricing → `/price-research` |
+| **Catalog** (dropdown) | Products → `/products`; Store preorders → `/store-preorders`; Taxonomy → `/products/taxonomy`; Inventory Check → `/inventory-check`; Sites → `/inventory-sites`; Pricing → `/price-research` |
 | **Procurement** (dropdown) | Purchase Orders → `/purchase-orders`; Special Order → `/special-orders`; Plamod preorders → `/preorders`; Plamod Restock → `/restocking/plamod` |
 | **Sales** | `/orders` (Shopify sales list — see [screens/shopify-orders.md](../screens/shopify-orders.md)) |
 | **Events** (dropdown) | Store events → `/store-events`; Marketing notes → `/marketing-notes`; TCG Events → `/tcg-events` |

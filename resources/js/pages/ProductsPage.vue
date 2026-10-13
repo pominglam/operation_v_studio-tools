@@ -26,6 +26,7 @@ import {
 import {
     isProductsFiltersFromUrl,
     parseProductsUrlFilterState,
+    parseRouteQuerySearchTerms,
     type ProductsUrlFilterState,
 } from '../lib/productsUrlFilters';
 import {
@@ -53,6 +54,10 @@ import ProductsTable, {
 import type { ProductsBulkExportType } from '../components/products/BulkExportDialog.vue';
 import type { ProductsRecrawlSource } from '../components/products/BulkRecrawlDialog.vue';
 import type { ShopifyProductPushOptions } from '../components/products/BulkPushShopifyDialog.vue';
+import type {
+    BulkStorePreorderResult,
+    BulkStorePreorderSettings,
+} from '../components/products/BulkStorePreorderDialog.vue';
 import PlamodDrawer from '../components/products/PlamodDrawer.vue';
 import ProductDemandDetailDialog from '../components/products/ProductDemandDetailDialog.vue';
 import ProductPoLinesDrawer from '../components/products/ProductPoLinesDrawer.vue';
@@ -450,7 +455,7 @@ type PublishedFilter = 'all' | 'published' | 'not_published';
 const publishedFilter = ref<PublishedFilter>('all');
 type ArchivedFilter = 'active' | 'all' | 'archived';
 const archivedFilter = ref<ArchivedFilter>('active');
-type StorePreorderFilter = 'exclude' | 'open' | 'all';
+type StorePreorderFilter = 'exclude' | 'received_once' | 'open' | 'all';
 const storePreorderFilter = ref<StorePreorderFilter>('exclude');
 const availableMinFilter = ref('');
 const availableMaxFilter = ref('');
@@ -463,6 +468,7 @@ const reorderFilter = ref('');
 const reorderGtOne = ref(false);
 const sellingPriceMinFilter = ref('');
 const sellingPriceMaxFilter = ref('');
+const defaultStorePreorderDepositPercent = ref('20');
 
 type SearchMode = 'single' | 'bulk';
 const searchMode = ref<SearchMode>('single');
@@ -486,6 +492,13 @@ const productFlagOptions = ref<MultiSelectOption[]>([
 ]);
 
 const selectedProductFlags = ref<string[]>([]);
+
+const urgentFilter = computed(() => selectedProductFlags.value.includes('urgent'));
+
+function onUrgentFilterChange(next: boolean): void {
+    const withoutUrgent = selectedProductFlags.value.filter((flag) => flag !== 'urgent');
+    selectedProductFlags.value = next ? [...withoutUrgent, 'urgent'] : withoutUrgent;
+}
 
 const shipmentMethodOptions = ref<MultiSelectOption[]>([
     { value: 'air', label: 'Air' },
@@ -517,7 +530,8 @@ const archivedOptions = ref<LabeledFilterOption[]>([
     { value: 'archived', label: 'Archived only' },
 ]);
 const storePreorderOptions = ref<LabeledFilterOption[]>([
-    { value: 'exclude', label: 'Hide store preorders' },
+    { value: 'exclude', label: 'Hide open store preorders' },
+    { value: 'received_once', label: 'Received on PO at least once' },
     { value: 'open', label: 'Open store preorders only' },
     { value: 'all', label: 'All products' },
 ]);
@@ -758,8 +772,7 @@ function productsListParams(per_page: number, pageNum: number): Record<string, u
         selling_price_min: parseNonNegativeDecimalFilter(sellingPriceMinFilter.value),
         selling_price_max: parseNonNegativeDecimalFilter(sellingPriceMaxFilter.value),
         archived: archivedFilter.value !== 'active' ? archivedFilter.value : undefined,
-        store_preorder:
-            storePreorderFilter.value !== 'exclude' ? storePreorderFilter.value : undefined,
+        store_preorder: storePreorderFilter.value,
     };
 
     if (isBulkActive.value) {
@@ -1004,8 +1017,6 @@ function sortProducts(list: ProductRow[], key: ProductSortKey, dir: 'asc' | 'des
                 parseNullableNumber(a.po_total_cost),
                 parseNullableNumber(b.po_total_cost),
             );
-        } else if (key === 'is_urgent') {
-            cmp = Number(a.is_urgent ?? false) - Number(b.is_urgent ?? false);
         } else {
             const va = (a as Record<string, unknown>)[key];
             const vb = (b as Record<string, unknown>)[key];
@@ -1043,7 +1054,6 @@ const PRODUCT_SORT_KEYS: readonly ProductSortKey[] = [
     'not_arrived',
     'reorder',
     'po_total_cost',
-    'is_urgent',
 ] as const;
 
 function isProductSortKey(value: unknown): value is ProductSortKey {
@@ -1339,6 +1349,50 @@ async function bulkUpdate(ids: string[], changes: BulkUpdateProductChanges): Pro
     return res.data.updated;
 }
 
+async function bulkOpenStorePreorders(
+    ids: string[],
+    settings: BulkStorePreorderSettings,
+): Promise<BulkStorePreorderResult> {
+    const res = await api.post<BulkStorePreorderResult>(
+        '/api/v1/store-preorders/from-products',
+        { product_uuids: ids, ...settings },
+        { validateStatus: () => true },
+    );
+    if (res.status !== 201) {
+        const detail = extractApiError({ response: { data: res.data } });
+        throw new Error(detail || 'Failed to open selected products as preorders.');
+    }
+
+    return {
+        opened: Number(res.data.opened ?? 0),
+        reopened: Number(res.data.reopened ?? 0),
+        skipped_open: Number(res.data.skipped_open ?? 0),
+        skipped_missing_price: Number(res.data.skipped_missing_price ?? 0),
+        skipped_missing_price_skus: Array.isArray(res.data.skipped_missing_price_skus)
+            ? res.data.skipped_missing_price_skus
+            : [],
+        skipped_archived: Number(res.data.skipped_archived ?? 0),
+        skipped_archived_skus: Array.isArray(res.data.skipped_archived_skus)
+            ? res.data.skipped_archived_skus
+            : [],
+        shopify_queued: Number(res.data.shopify_queued ?? 0),
+    };
+}
+
+async function loadDefaultStorePreorderDeposit(): Promise<void> {
+    try {
+        const res = await api.get<{ data: { default_deposit_percent?: string } }>(
+            '/api/v1/maintenance/opv-catalog-pricing',
+        );
+        const deposit = Number(res.data.data?.default_deposit_percent ?? 20);
+        if (Number.isFinite(deposit) && deposit >= 1 && deposit <= 100) {
+            defaultStorePreorderDepositPercent.value = String(deposit);
+        }
+    } catch {
+        defaultStorePreorderDepositPercent.value = '20';
+    }
+}
+
 async function bulkRenamePlamodAssets(ids: string[]): Promise<{ queued: number; batchId: string }> {
     const res = await api.post<{ ok: boolean; queued: number; batch_id: string }>(
         '/api/v1/products/bulk/plamod-assets/rename',
@@ -1376,6 +1430,12 @@ async function updateProduct(id: string, payload: UpdateProductPayload): Promise
         p.id === id ? mergeProductRowFromApi(p, apiRow) : p,
     );
     void loadFilterOptions();
+}
+
+function onProductSellingPriceSaved(productId: string, sellingPrice: string | null): void {
+    products.value = products.value.map((p) =>
+        p.id === productId ? { ...p, selling_price: sellingPrice } : p,
+    );
 }
 
 async function updateProductAvailable(id: string, available: number | null): Promise<void> {
@@ -1422,14 +1482,18 @@ async function updateProductAvailable(id: string, available: number | null): Pro
 }
 
 async function updateProductHold(id: string, hold: number | null): Promise<void> {
-    const prev = products.value.find((p) => p.id === id)?.hold ?? null;
+    const prev = products.value.find((p) => p.id === id);
+    const additional = hold ?? 0;
+    const siteQty = (prev?.site_holds ?? []).reduce((sum, row) => sum + row.qty, 0);
 
-    products.value = products.value.map((p) => (p.id === id ? { ...p, hold } : p));
+    products.value = products.value.map((p) =>
+        p.id === id ? { ...p, additional_hold: additional, hold: additional + siteQty } : p,
+    );
 
     try {
         const res = await api.patch(
             `/api/v1/products/${id}/hold`,
-            { hold },
+            { hold: additional },
             { validateStatus: () => true },
         );
 
@@ -1450,12 +1514,35 @@ async function updateProductHold(id: string, hold: number | null): Promise<void>
             );
         }
 
-        const next = (res.data as any)?.data?.hold;
-        if (typeof next === 'number' || next === null) {
-            products.value = products.value.map((p) => (p.id === id ? { ...p, hold: next } : p));
+        const data = (res.data as any)?.data;
+        if (data && typeof data === 'object') {
+            products.value = products.value.map((p) =>
+                p.id === id
+                    ? {
+                          ...p,
+                          hold: typeof data.hold === 'number' ? data.hold : p.hold,
+                          additional_hold:
+                              typeof data.additional_hold === 'number'
+                                  ? data.additional_hold
+                                  : p.additional_hold,
+                          site_holds: Array.isArray(data.site_holds)
+                              ? data.site_holds
+                              : p.site_holds,
+                      }
+                    : p,
+            );
         }
     } catch (e: unknown) {
-        products.value = products.value.map((p) => (p.id === id ? { ...p, hold: prev } : p));
+        products.value = products.value.map((p) =>
+            p.id === id && prev
+                ? {
+                      ...p,
+                      hold: prev.hold,
+                      additional_hold: prev.additional_hold,
+                      site_holds: prev.site_holds,
+                  }
+                : p,
+        );
         throw e;
     }
 }
@@ -2147,7 +2234,7 @@ function onSortChange(next: ProductSortKey): void {
     }
 
     sortBy.value = next;
-    sortDir.value = next === 'received_date' || next === 'is_urgent' ? 'desc' : 'asc';
+    sortDir.value = next === 'received_date' ? 'desc' : 'asc';
 }
 
 function onPageChange(next: number): void {
@@ -2325,10 +2412,20 @@ onMounted(() => {
         }
     }
 
+    const searchTerms = parseRouteQuerySearchTerms(route.query);
+    if (searchTerms.length > 0) {
+        searchMode.value = 'bulk';
+        bulkSearchText.value = searchTerms.join('\n');
+        storePreorderFilter.value = 'all';
+        reorderGtOne.value = false;
+        reorderFilter.value = '';
+    }
+
     void (async () => {
         await hydrateSharedSavedViews();
         hydrating.value = false;
         void loadFilterOptions();
+        void loadDefaultStorePreorderDeposit();
         void load();
     })();
 
@@ -3080,6 +3177,8 @@ function resetListState(): void {
                         :sort-by="sortBy"
                         :sort-dir="sortDir"
                         :on-sort-change="onSortChange"
+                        :urgent-filter="urgentFilter"
+                        :on-urgent-filter-change="onUrgentFilterChange"
                         :on-refresh="load"
                         :on-bulk-delete="bulkDelete"
                         :on-bulk-archive="bulkArchive"
@@ -3088,6 +3187,8 @@ function resetListState(): void {
                         :on-bulk-export-selected="bulkExportSelected"
                         :on-bulk-recrawl-selected="bulkRecrawlSelected"
                         :on-bulk-push-shopify-selected="bulkPushShopifySelected"
+                        :on-bulk-open-store-preorders="bulkOpenStorePreorders"
+                        :default-store-preorder-deposit-percent="defaultStorePreorderDepositPercent"
                         :on-create-draft-purchase-order="
                             createDraftPurchaseOrderFromSelectedProducts
                         "
@@ -3106,6 +3207,7 @@ function resetListState(): void {
                         :on-open-plamod="openPlamodDrawer"
                         :on-open-po-lines="openPoLinesDrawer"
                         :on-open-demand="openDemandDialog"
+                        @selling-price-saved="onProductSellingPriceSaved"
                         :vendor-options="catalogValues(vendorOptions)"
                         :main-type-options="mainTypeOptions.map((v) => v.value)"
                         :type-options="typeOptions.map((v) => v.value)"

@@ -70,6 +70,8 @@ CASE
     WHEN UPPER(TRIM(COALESCE(subline, ''))) IN ('G GENERATION', 'G-GENERATION', 'G_GENERATION')
         OR UPPER(COALESCE(description, '')) LIKE '%G GENERATION%'
         OR UPPER(COALESCE(description, '')) LIKE '%G-GENERATION%'
+        OR UPPER(COALESCE(description, '')) LIKE '%GGENERATION%'
+        OR UPPER(COALESCE(description, '')) REGEXP '^GG[[:space:]]'
         THEN 'G Generation'
     WHEN UPPER(TRIM(COALESCE(subline, ''))) IN ('SANGOKU SOKETSUDEN', 'SANGOKU', 'SANGOKUSOKETSUDEN')
         OR UPPER(COALESCE(description, '')) LIKE '%SANGOKU%'
@@ -122,7 +124,10 @@ SQL;
         if (str_contains($text, 'SDBF')) {
             return self::BUILD_FIGHTERS;
         }
-        if (str_contains($text, 'G GENERATION') || str_contains($text, 'G-GENERATION')) {
+        if (str_contains($text, 'G GENERATION') || str_contains($text, 'G-GENERATION') || str_contains($text, 'GGENERATION')) {
+            return self::G_GENERATION;
+        }
+        if (preg_match('/^GG\s+/', $text) === 1) {
             return self::G_GENERATION;
         }
         if (str_contains($text, 'SANGOKU')) {

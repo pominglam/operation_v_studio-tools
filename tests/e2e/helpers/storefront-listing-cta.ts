@@ -15,7 +15,8 @@ export const LISTING_CTA_SELECTOR = [
     '[data-ovs-listing-cta]',
 ].join(', ');
 
-export const LISTING_CTA_LABEL = /add to cart|sold out|pre-order|preorder closed|choose options/i;
+export const LISTING_CTA_LABEL =
+    /add to cart|sold out|pre-order|preorder closed|preorder full|choose options/i;
 
 export type ListingCtaExpectation = {
     titleContains: string;

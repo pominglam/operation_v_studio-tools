@@ -37,7 +37,7 @@ TOOLS & SUPPLIES ▾
 └─────────────────────────────┘
 ```
 
-Named shelves (A–Z): Adhesives, Airbrush, Brushes, Decals, Drills & bits, Markers, Nippers & knives, Panel liners, Paints, Sanding, Scribing tools, Tapes, Tweezers, Weathering. **All** and **Other** are pinned at the bottom of the dropdown (slightly muted + divider in theme).
+Named shelves (A–Z): Adhesives, Airbrush, Brushes, Decals, Drills & bits, Markers, Nippers & knives, Panel liners, Paints, Sanding, Scratch-building, Scribing tools, Tapes, Tweezers, Weathering. **All** and **Other** are pinned at the bottom of the dropdown (slightly muted + divider in theme).
 
 > **Not the same as top-level Miscellaneous** — action bases, keychains, and kit accessories stay under site **Miscellaneous** (§4.5). **Other tools & supplies** is workshop oddments only (mis-tags, low-volume tools, items that do not fit a named shelf yet).
 
@@ -51,6 +51,7 @@ Named shelves (A–Z): Adhesives, Airbrush, Brushes, Decals, Drills & bits, Mark
 | **Drills & bits**         | `drills`               | Hand drills, bits, pin vices                      | Small                           |
 | **Tweezers**              | `tweezers`             | Tweezer / pickup tools                            | Small                           |
 | **Scribing tools**        | `scribing-tools`       | Scriber handles, pushers, scribing consumables    | Small                           |
+| **Scratch-building**      | `scratch-building`     | Pla plate and other raw modification materials    | Small                           |
 | **Adhesives**             | `adhesives`            | Cement, glue, reinforcement (e.g. ETC, MG)        | Small                           |
 | **Nippers & knives**      | `nippers-and-knives`   | `type` NIPPER, knives, blades, pen knives         | ~35+                            |
 | **Sanding**               | `sanding`              | `type` SANDING (supplies + tools)                 | ~58                             |
@@ -151,6 +152,18 @@ Collection: `scribing-tools`. Scriber handles, pushers, guides, scribing **consu
 **Tag examples:** `ts:dept:scribing`, `ts:scribing:type:scriber` (grid maps scriber/pusher → filter group `scriber-pusher`; needle/scraper → `others`)
 
 **Storefront filter URL:** `?ovs_scribing_type=scriber-pusher,handle` (comma-separated multiselect). Scribing tape (`MS-03`, `MS-06`) lives under **Tapes**, not this collection. Needle scribers (`MS-23`) belong here under **Others**. Push knives (`MS-27`) belong under **Nippers & knives**.
+
+---
+
+### 3.5a Scratch-building
+
+Collection: `scratch-building`. The initial range is DSPIAE grey HIPS pla plate (`PC-03GY`, `PC-05GY`, `PC-08GY`, `PC-10GY`).
+
+- ERP type: `PLA PLATE`
+- Product line: `Plastic sheets`
+- Storefront tags: `ts:dept:scratch-building`, `ts:scratch-build:type:pla-plate`
+- Workshop facet: `scratch_building_type=pla-plate`
+- The collection has no redundant checkbox while pla plate is its only product type.
 
 ---
 

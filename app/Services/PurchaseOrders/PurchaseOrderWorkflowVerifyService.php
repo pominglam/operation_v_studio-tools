@@ -12,6 +12,7 @@ final class PurchaseOrderWorkflowVerifyService
         private readonly PurchaseOrderWorkflowVerificationService $verification,
         private readonly PurchaseOrderWorkflowChecklistService $checklist,
         private readonly PurchaseOrderProductScopeService $scope,
+        private readonly PurchaseOrderQueryService $purchaseOrders,
     ) {}
 
     /**
@@ -52,12 +53,12 @@ final class PurchaseOrderWorkflowVerifyService
         }
 
         if ($changes !== []) {
-            $po = $this->checklist->update($purchaseOrderUuid, $changes);
+            $this->checklist->update($purchaseOrderUuid, $changes);
         }
 
         return [
             'steps' => $steps,
-            'purchase_order' => $po,
+            'purchase_order' => $this->purchaseOrders->findByUuidOrFail($purchaseOrderUuid),
         ];
     }
 

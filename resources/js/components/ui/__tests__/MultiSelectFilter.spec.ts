@@ -68,6 +68,8 @@ describe('MultiSelectFilter', () => {
         });
 
         await wrapper.find('button').trigger('click');
+        expect(wrapper.get('[data-testid="PO"]').classes()).toContain('z-30');
+        expect(wrapper.get('[data-testid="PO-panel"]').classes()).toContain('z-30');
         expect(wrapper.text()).toContain('Plamod · 71 items · 2a6fe7e6');
         expect(wrapper.text()).toContain('Not arrived · ETA Apr 10, 2026 · ordered Jul 8, 2026');
 
@@ -76,5 +78,3 @@ describe('MultiSelectFilter', () => {
         expect(wrapper.text()).not.toContain('Stedi · 12 items · abcdef01');
     });
 });
-
-

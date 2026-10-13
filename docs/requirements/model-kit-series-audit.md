@@ -40,9 +40,15 @@ docker exec pricing-tool-php php artisan products:model-kit-series-audit --min-c
 
 # 4. Operator approves → save as model-kit-series-approved.json
 
-# 5. Apply ERP + Shopify push
+# 5. Apply ERP + Shopify push (manual JSON **or** codified operator normalize)
 docker exec pricing-tool-php php artisan products:model-kit-series-apply --dry-run
 docker exec pricing-tool-php php artisan products:model-kit-series-apply
+
+# Operator-approved bulk + SKU normalization (2026-10 policy — see ModelKitSeriesNormalizationService)
+docker exec pricing-tool-php php artisan products:model-kit-series-normalize --dry-run
+docker exec pricing-tool-php php artisan products:model-kit-series-normalize
+docker exec pricing-tool-php php artisan products:model-kit-series-normalize --no-shopify
+docker exec pricing-tool-php php artisan products:model-kit-series-normalize --sku=5059233
 
 # 6. Re-audit — proposed_change / proposed_fill counts should drop
 docker exec pricing-tool-php php artisan products:model-kit-series-audit

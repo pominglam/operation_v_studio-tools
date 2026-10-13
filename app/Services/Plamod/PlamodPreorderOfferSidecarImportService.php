@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Plamod;
 
 use App\Models\PlamodPreorderOffer;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 final class PlamodPreorderOfferSidecarImportService
@@ -33,17 +34,35 @@ final class PlamodPreorderOfferSidecarImportService
             return ['skus' => 0];
         }
 
-        $imported = 0;
+        $snapshot = [];
         foreach ($decoded as $sku => $offers) {
-            if (! is_array($offers)) {
+            $normalizedSku = trim((string) $sku);
+            if ($normalizedSku === '' || ! is_array($offers)) {
                 continue;
             }
 
-            $this->upserts->replaceForSku((string) $sku, $offers);
-            if (PlamodPreorderOffer::query()->where('sku', '=', (string) $sku)->exists()) {
-                $imported++;
-            }
+            $snapshot[] = [$normalizedSku, $offers];
         }
+
+        if ($snapshot === []) {
+            return ['skus' => 0];
+        }
+
+        $imported = DB::transaction(function () use ($snapshot): int {
+            $count = 0;
+            $skus = [];
+            foreach ($snapshot as [$sku, $offers]) {
+                $skus[] = $sku;
+                $this->upserts->replaceForSku($sku, $offers);
+                if (PlamodPreorderOffer::query()->where('sku', '=', $sku)->exists()) {
+                    $count++;
+                }
+            }
+
+            PlamodPreorderOffer::query()->whereNotIn('sku', $skus)->delete();
+
+            return $count;
+        });
 
         return ['skus' => $imported];
     }

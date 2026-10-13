@@ -13,7 +13,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 final class ShopifyImageController extends Controller
 {
     public function __invoke(
-        int $id,
+        int|string $id,
         Request $request,
         ShopifyImageServeService $images,
         ShopifyImageUrlSigner $signer,
@@ -21,24 +21,45 @@ final class ShopifyImageController extends Controller
         ?string $signature = null,
         ?string $filename = null,
     ): BinaryFileResponse {
+        $assetId = $this->assetId($id, $signer);
+        if ($assetId === null) {
+            abort(404);
+        }
+
         $valid = $request->hasValidSignature();
         if (! $valid && $expires !== null && $signature !== null) {
-            $valid = $signer->isValid($id, $expires, $signature);
+            $valid = $signer->isValid($assetId, $expires, $signature);
         }
 
         if (! $valid) {
             abort(404);
         }
 
-        $resolved = $images->resolve($id, $filename);
+        $resolved = $images->resolve($assetId, $filename);
         if ($resolved === null) {
             abort(404);
         }
-        $asset = $resolved['asset'];
-        $storagePath = $resolved['storage_path'];
 
+        return $this->fileResponse($resolved);
+    }
+
+    private function assetId(int|string $id, ShopifyImageUrlSigner $signer): ?int
+    {
+        if (is_int($id) || ctype_digit($id)) {
+            return (int) $id;
+        }
+
+        return $signer->assetIdFromPublicToken($id);
+    }
+
+    /**
+     * @param  array{asset: \App\Models\ProductExternalAsset, storage_path: string}  $resolved
+     */
+    private function fileResponse(array $resolved): BinaryFileResponse
+    {
+        $asset = $resolved['asset'];
         $disk = Storage::disk('local');
-        $path = $disk->path($storagePath);
+        $path = $disk->path($resolved['storage_path']);
         if (! is_file($path) || ! is_readable($path)) {
             abort(404);
         }

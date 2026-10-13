@@ -6,6 +6,7 @@ namespace App\Services\StorePreorders;
 
 use App\Models\Product;
 use App\Models\StorePreorder;
+use App\Support\StorePreorders\StorePreorderFutureEta;
 use App\Support\StorePreorders\StorePreorderStatus;
 
 final class StorePreorderShopifyPushOverride
@@ -30,7 +31,11 @@ final class StorePreorderShopifyPushOverride
             return null;
         }
 
-        $offer = StorePreorder::query()->where('product_id', '=', $id)->first();
+        $offer = StorePreorder::query()
+            ->where('product_id', '=', $id)
+            ->orderByRaw('status = ? DESC', [StorePreorderStatus::OPEN])
+            ->orderByDesc('id')
+            ->first();
 
         return $offer instanceof StorePreorder ? new self($offer) : null;
     }
@@ -161,6 +166,10 @@ final class StorePreorderShopifyPushOverride
         $this->appendDateMetafield($fields, 'closes_on', $this->closesOn());
         $this->appendDateMetafield($fields, 'eta_on', $this->etaOn());
         $fields[] = $this->metafield('status', (string) $this->offer->status);
+        $fields[] = $this->metafield(
+            'close_mode',
+            (string) ($this->offer->close_mode ?? 'window'),
+        );
 
         return $fields;
     }
@@ -169,7 +178,7 @@ final class StorePreorderShopifyPushOverride
     {
         $stored = $this->offer->eta_date;
         if ($stored !== null) {
-            return $stored->toDateString();
+            return StorePreorderFutureEta::normalize($stored->toDateString());
         }
 
         return (new StorePreorderEtaLookup)->forSku((string) $this->offer->plamod_sku);

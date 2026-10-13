@@ -31,7 +31,7 @@ Complements **`intent-and-data-verification.mdc`**, **`rigorous-qa-before-handof
 
 - [ ] **Real path tested** — browser for UI/storefront; same API/job/export path the user/system will use (not code review alone).
 - [ ] **Hard refresh / fresh assets** — after Vite build or theme push; bundle built when required (`npm run build` per **`project.mdc`**).
-- [ ] **Primary actions exercised** — save, submit, filter, sort, navigate, bulk, export, confirm flows — at least once on real or seeded data.
+- [ ] **Primary actions exercised** — save, submit, filter, sort, navigate, bulk, export, confirm flows — at least once on real or seeded data. **Click the primary button** after filling required fields; opening a dialog and cancelling does not count (`e2e-primary-action-mandatory.mdc`). If the live row is off-limits, **duplicate it**, finish the flow, then purge (`duplicate-then-full-e2e.mdc`).
 - [ ] **Edge paths considered** — clear/deselect, empty state, error, or disabled state when applicable to the change.
 
 ### 4. Automated & regression checks

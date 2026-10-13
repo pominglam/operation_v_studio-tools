@@ -68,6 +68,22 @@ final class ShopifyAdminGraphQlMutations
         }
         GQL;
 
+    public const string PUBLISHABLE_UNPUBLISH = <<<'GQL'
+        mutation publishableUnpublish($id: ID!, $input: [PublicationInput!]!) {
+            publishableUnpublish(id: $id, input: $input) {
+                publishable {
+                    resourcePublicationsCount {
+                        count
+                    }
+                }
+                userErrors {
+                    field
+                    message
+                }
+            }
+        }
+        GQL;
+
     public const string PRODUCT_DELETE = <<<'GQL'
         mutation productDelete($input: ProductDeleteInput!) {
             productDelete(input: $input) {
@@ -187,8 +203,8 @@ final class ShopifyAdminGraphQlMutations
         GQL;
 
     public const string INVENTORY_SET_QUANTITIES = <<<'GQL'
-        mutation inventorySetQuantities($input: InventorySetQuantitiesInput!) {
-            inventorySetQuantities(input: $input) {
+        mutation inventorySetQuantities($input: InventorySetQuantitiesInput!, $idempotencyKey: String!) {
+            inventorySetQuantities(input: $input) @idempotent(key: $idempotencyKey) {
                 inventoryAdjustmentGroup {
                     reason
                 }
@@ -244,6 +260,25 @@ final class ShopifyAdminGraphQlMutations
                 userErrors {
                     field
                     message
+                }
+            }
+        }
+        GQL;
+
+    public const string SHOP_POLICY_UPDATE = <<<'GQL'
+        mutation shopPolicyUpdate($shopPolicy: ShopPolicyInput!) {
+            shopPolicyUpdate(shopPolicy: $shopPolicy) {
+                shopPolicy {
+                    id
+                    title
+                    url
+                    body
+                    type
+                }
+                userErrors {
+                    field
+                    message
+                    code
                 }
             }
         }

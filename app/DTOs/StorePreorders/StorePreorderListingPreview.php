@@ -16,9 +16,13 @@ final readonly class StorePreorderListingPreview
         public string $suggestedSku,
         public ?string $descriptionHtml,
         public ?string $etaDate,
+        public ?string $windowEndsOn,
         public ?string $retailPriceCad,
         public ?string $retailPriceNote,
         public array $images,
         public string $sourceUrl,
+        public ?string $suggestedSellingPriceCad = null,
+        public ?string $estimatedLandedCad = null,
+        public ?float $shippingPercent = null,
     ) {}
 }

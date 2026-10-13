@@ -9,6 +9,7 @@ import SpecialOrderWorkflowTimelineFilter from '../components/specialOrders/Spec
 import MultiSelectFilter, { type MultiSelectOption } from '../components/ui/MultiSelectFilter.vue';
 
 import { api } from '../lib/api';
+import { formatSpecialOrderProductQtyLabel } from '../lib/specialOrderQuantity';
 
 import { formatTorontoDate, formatTorontoDateTimeCompact } from '../lib/datetime';
 
@@ -31,6 +32,7 @@ import { clearSessionState, loadSessionState, saveSessionState } from '../lib/se
 import type {
     SpecialOrder,
     SpecialOrderFilterOptions,
+    SpecialOrderMerchandiserPayablesSummary,
     SpecialOrderWorkflowStatusCounts,
     PaginatedSpecialOrders,
 } from '../types/specialOrders';
@@ -74,6 +76,8 @@ const meta = ref({ current_page: 1, last_page: 1, per_page: 50, total: 0 });
 const filterOptions = ref<SpecialOrderFilterOptions['data'] | null>(null);
 
 const workflowStatusCounts = ref<SpecialOrderWorkflowStatusCounts | null>(null);
+
+const payablesSummary = ref<SpecialOrderMerchandiserPayablesSummary | null>(null);
 
 const loading = ref(false);
 
@@ -137,11 +141,20 @@ function restoreWorkflowFilter(): void {
 }
 
 async function loadFilterOptions(): Promise<void> {
-    const res = await api.get<SpecialOrderFilterOptions>(
-        '/api/v1/special-orders/filter-options',
-    );
+    const res = await api.get<SpecialOrderFilterOptions>('/api/v1/special-orders/filter-options');
 
     filterOptions.value = res.data.data;
+}
+
+async function fetchPayablesSummary(): Promise<void> {
+    try {
+        const res = await api.get<{ data: SpecialOrderMerchandiserPayablesSummary }>(
+            '/api/v1/special-orders/merchandiser-payables-summary',
+        );
+        payablesSummary.value = res.data.data ?? null;
+    } catch {
+        payablesSummary.value = null;
+    }
 }
 
 async function fetchOrders(): Promise<void> {
@@ -173,12 +186,35 @@ async function fetchOrders(): Promise<void> {
         meta.value = res.data.meta ?? meta.value;
 
         workflowStatusCounts.value = res.data.workflow_status_counts ?? null;
+
+        void fetchPayablesSummary();
     } catch (err) {
         errorMessage.value = err instanceof Error ? err.message : String(err);
     } finally {
         loading.value = false;
     }
 }
+
+function showOrderedOnly(): void {
+    visibleWorkflowStatuses.value = ['ordered', 'received', 'balance_paid'];
+    page.value = 1;
+}
+
+const payablesSummaryMissingLines = computed((): string[] => {
+    const summary = payablesSummary.value;
+    if (summary === null || summary.missing_pay_amount_count === 0) {
+        return [];
+    }
+
+    const reasons = summary.missing_pay_amount_reasons ?? {};
+    const lines = Object.entries(reasons).map(([reason, count]) => `${count} missing: ${reason}`);
+
+    if (lines.length > 0) {
+        return lines;
+    }
+
+    return [`${summary.missing_pay_amount_count} missing: complete Merchandiser quote`];
+});
 
 function persistState(): void {
     savePageState(PAGE_STATE_KEY, {
@@ -270,7 +306,7 @@ onMounted(async () => {
     restoreWorkflowFilter();
 
     try {
-        await Promise.all([loadFilterOptions(), fetchOrders()]);
+        await Promise.all([loadFilterOptions(), fetchOrders(), fetchPayablesSummary()]);
     } finally {
         listBootstrapping = false;
     }
@@ -339,6 +375,51 @@ onMounted(async () => {
             />
         </div>
 
+        <div
+            v-if="payablesSummary && payablesSummary.order_count > 0"
+            class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+            data-testid="special-orders-payables-summary"
+        >
+            <div>
+                <p class="font-medium">
+                    Merchandiser ordered (committed) — {{ payablesSummary.order_count }} order(s)
+                </p>
+                <p class="mt-1">
+                    Owe to merchandiser:
+                    <span class="font-medium tabular-nums">{{
+                        formatMoney2OrEmpty(payablesSummary.pay_merchandiser_cad_total)
+                    }}</span>
+                </p>
+                <p class="mt-0.5">
+                    Customer collected:
+                    <span class="font-medium tabular-nums">{{
+                        formatMoney2OrEmpty(payablesSummary.customer_collected_cad_total)
+                    }}</span>
+                </p>
+                <p
+                    v-for="(line, index) in payablesSummaryMissingLines"
+                    :key="index"
+                    class="mt-0.5 text-amber-900"
+                >
+                    {{ line }}
+                </p>
+                <p class="mt-1 text-xs text-amber-900/80">
+                    Owe uses quoted landed + commission until reconciliation actual landed is
+                    entered. Customer collected includes ERP milestones plus paid Shopify
+                    special-order deposit/balance invoices (matched by customer, amount, and
+                    line title). Excludes Done and rejected. Not reduced after you pay the
+                    merchandiser (no paid milestone yet).
+                </p>
+            </div>
+            <button
+                type="button"
+                class="shrink-0 rounded-md border border-amber-300 bg-white px-3 py-1.5 text-sm font-medium text-amber-950 hover:bg-amber-100"
+                @click="showOrderedOnly"
+            >
+                Show ordered pipeline
+            </button>
+        </div>
+
         <p
             v-if="errorMessage"
             class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
@@ -346,9 +427,15 @@ onMounted(async () => {
             {{ errorMessage }}
         </p>
 
-        <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-            <table class="min-w-full text-sm">
-                <thead class="bg-slate-50 text-left text-slate-600">
+        <div
+            class="max-h-[70vh] overflow-auto rounded-lg border border-slate-200 bg-white"
+            data-testid="special-orders-table-scroll"
+        >
+            <table class="min-w-full text-sm" data-testid="special-orders-table">
+                <thead
+                    class="sticky top-0 z-20 bg-slate-50 text-left text-slate-600 shadow-sm"
+                    data-testid="special-orders-table-header"
+                >
                     <tr>
                         <th class="cursor-pointer px-3 py-2" @click="toggleSort('product_name')">
                             Product {{ sortIndicator('product_name') }}
@@ -367,6 +454,8 @@ onMounted(async () => {
                         <th class="cursor-pointer px-3 py-2" @click="toggleSort('customer_price')">
                             Price {{ sortIndicator('customer_price') }}
                         </th>
+
+                        <th class="px-3 py-2 whitespace-nowrap">Pay merch.</th>
 
                         <th class="cursor-pointer px-3 py-2" @click="toggleSort('balance')">
                             Balance {{ sortIndicator('balance') }}
@@ -388,11 +477,11 @@ onMounted(async () => {
 
                 <tbody>
                     <tr v-if="loading">
-                        <td colspan="9" class="px-3 py-8 text-center text-slate-500">Loading…</td>
+                        <td colspan="10" class="px-3 py-8 text-center text-slate-500">Loading…</td>
                     </tr>
 
                     <tr v-else-if="rows.length === 0">
-                        <td colspan="9" class="px-3 py-8 text-center text-slate-500">
+                        <td colspan="10" class="px-3 py-8 text-center text-slate-500">
                             No special orders found.
                         </td>
                     </tr>
@@ -408,7 +497,12 @@ onMounted(async () => {
                                 :to="`/special-orders/${row.id}`"
                                 class="font-medium text-slate-900 hover:underline"
                             >
-                                {{ row.product_name || '—' }}
+                                {{
+                                    formatSpecialOrderProductQtyLabel(
+                                        row.product_name,
+                                        row.quantity,
+                                    ) || '—'
+                                }}
                             </RouterLink>
                         </td>
 
@@ -427,16 +521,17 @@ onMounted(async () => {
                         <td class="px-3 py-2">{{ formatMoney2OrEmpty(row.customer_price_cad) }}</td>
 
                         <td class="px-3 py-2 whitespace-nowrap">
+                            {{ formatMoney2OrEmpty(row.pay_merchandiser_cad) }}
+                        </td>
+
+                        <td class="px-3 py-2 whitespace-nowrap">
                             <span
                                 :class="
-                                    specialOrderRemainingBalanceIsPaid(row)
-                                        ? 'text-green-700'
-                                        : ''
+                                    specialOrderRemainingBalanceIsPaid(row) ? 'text-green-700' : ''
                                 "
                             >
                                 {{
-                                    formatMoney2OrEmpty(specialOrderRemainingBalanceCad(row)) ||
-                                    '—'
+                                    formatMoney2OrEmpty(specialOrderRemainingBalanceCad(row)) || '—'
                                 }}
                             </span>
                         </td>

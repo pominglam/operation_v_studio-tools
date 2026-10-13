@@ -1,0 +1,41 @@
+---
+description: Primary actions must be completed in a real browser — never stop at a disabled button or confirm dialog
+alwaysApply: true
+---
+
+# E2E the primary action (mandatory)
+
+Opening a dialog, seeing a form, or stopping at **Cancel** is **not** a test. That is how disabled buttons, dead confirms, and unwrapped Vue refs ship.
+
+## Hard gate
+
+Before **done / fixed / verified / ready for review** on any user-visible flow with a primary action (Save, Confirm, Open & push, Submit, Delete, Include):
+
+1. **Fill every required field** the way the operator would (type the cap, pick the date, enter the price).
+2. **Assert the primary button becomes enabled** after valid input. If it stays disabled, that is a **bug** — fix it; do not hand off.
+3. **Click the primary button.** Watch the request finish (success toast, row change, or a real 4xx/5xx).
+4. **Prove the persisted outcome** on the next surface (list, API, or storefront) — not only that the dialog closed.
+5. **Operator data is off-limits — duplicate it, do not skip.** Copy the reported live row into an `E2E-*` fixture (same screen and fields), **replicate the bug**, run steps 1–4 on that copy, then **purge**. A blank invented SKU that is not a duplicate is a shortcut. See **`duplicate-then-full-e2e.mdc`**.
+
+## Forbidden
+
+- “I opened the dialog and cancelled” as QA
+- Skipping confirm because the row is live (duplicate it instead)
+- Shipping a confirm/save that was never clicked
+- Assuming `:disabled="missingX"` works without typing X and watching the button enable
+- Passing a `ref` from a Vue template into a helper (`patch(onDemandCapBySku, …)` writes `.value` on the unwrapped object; the ref never updates)
+
+```vue
+<!-- ❌ template unwraps the ref -->
+@update:cap="(sku, v) => patch(onDemandCapBySku, sku, v)"
+
+<!-- ✅ script closes over the Ref -->
+@update:cap="setOnDemandCap"
+```
+
+## Related
+
+- `duplicate-then-full-e2e.mdc` — copy the live product; no shortcuts
+- `verify-ui-before-done.mdc` — click the control
+- `agent-test-cleanup.mdc` — purge `E2E-*` after the fixture run
+- `operator-expectations.mdc` — do not mutate operator store preorders

@@ -34,6 +34,8 @@ it('classifies cutting styles for nippers and knives', function (): void {
     $resolver = new CuttingProductResolver;
 
     expect($resolver->resolveStyles(cuttingTestProduct(['sku' => 'MS-104', 'type' => 'NIPPER', 'description' => "Beginner's single blade nipper"])))->toBe(['beginner', 'single-edge'])
+        ->and($resolver->resolveCategory(cuttingTestProduct(['sku' => 'ST-C2-GSR2026', 'type' => 'Others', 'description' => 'Racing Miku Single edge Nipper GSR2026'])))->toBe('nipper')
+        ->and($resolver->resolveStyles(cuttingTestProduct(['sku' => 'ST-C2-GSR2026', 'type' => 'Others', 'description' => 'Racing Miku Single edge Nipper GSR2026'])))->toBe(['single-edge'])
         ->and($resolver->resolveStyles(cuttingTestProduct(['sku' => 'MS-112', 'type' => 'NIPPER', 'description' => 'Double-edged modeling nipper'])))->toBe(['double-edge'])
         ->and($resolver->resolveStyles(cuttingTestProduct(['sku' => 'MS-22', 'type' => 'TOOLS', 'description' => 'Model 6mm pen knife set'])))->toBe(['pen-knife'])
         ->and($resolver->resolveStyles(cuttingTestProduct(['sku' => 'MS-24', 'type' => 'TOOLS', 'description' => '4MM ceramic pen knife'])))->toBe(['ceramic']);

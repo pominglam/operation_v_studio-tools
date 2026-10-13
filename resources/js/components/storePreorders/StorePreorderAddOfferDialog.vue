@@ -1,6 +1,16 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api, extractApiError } from '../../lib/api';
+import { asTrimmedString } from '../../lib/asTrimmedString';
+import { formatMoney2 } from '../../lib/money';
+import {
+    formatShippingPercentLabel,
+    multiplierFromSellAndLanded,
+} from '../../lib/storePreorderPricing';
+import {
+    storePreorderAddOfferCanSave,
+    storePreorderAddOfferPayload,
+} from '../../lib/storePreorderAddOfferPayload';
 import { storePreorderManualSku } from '../../lib/storePreorderManualSku';
 
 type StagedPhoto = { id: string; preview_url: string };
@@ -10,7 +20,11 @@ type ListingPreview = {
     suggested_sku: string;
     description_html: string | null;
     eta_date: string | null;
+    window_ends_on: string | null;
     retail_price_note: string | null;
+    suggested_selling_price: string | null;
+    estimated_landed_cad: string | null;
+    shipping_percent: number | null;
     images: StagedPhoto[];
 };
 
@@ -30,12 +44,15 @@ const uploading = ref(false);
 const saving = ref(false);
 const errorMessage = ref<string | null>(null);
 const crawlNote = ref<string | null>(null);
+const crawlProgress = ref<string | null>(null);
 const retailNote = ref<string | null>(null);
 const productName = ref('');
 const sku = ref('');
 const skuTouched = ref(false);
 const descriptionHtml = ref('');
 const sellingPrice = ref('');
+const estimatedLanded = ref<string | null>(null);
+const shippingPercent = ref<number | null>(null);
 const depositPercent = ref('20');
 const capQty = ref('');
 const windowEndsOn = ref('');
@@ -44,30 +61,41 @@ const photos = ref<StagedPhoto[]>([]);
 const fileInput = ref<HTMLInputElement | null>(null);
 const dragFrom = ref<number | null>(null);
 const backdropCloseArmed = ref(false);
+let crawlProgressTimer: number | null = null;
 
 const canSave = computed(
     () =>
-        productName.value.trim() !== '' &&
-        sku.value.trim() !== '' &&
-        sellingPrice.value.trim() !== '' &&
+        storePreorderAddOfferCanSave({
+            product_name: productName.value,
+            sku: sku.value,
+            selling_price: sellingPrice.value,
+        }) &&
         !props.busy &&
         !saving.value &&
         !crawling.value,
 );
 
+const sellMultiplier = computed(() =>
+    multiplierFromSellAndLanded(sellingPrice.value, estimatedLanded.value),
+);
+
 function resetForm(): void {
+    stopCrawlProgress();
     listingUrl.value = '';
     crawling.value = false;
     uploading.value = false;
     saving.value = false;
     errorMessage.value = null;
     crawlNote.value = null;
+    crawlProgress.value = null;
     retailNote.value = null;
     productName.value = '';
     sku.value = '';
     skuTouched.value = false;
     descriptionHtml.value = '';
     sellingPrice.value = '';
+    estimatedLanded.value = null;
+    shippingPercent.value = null;
     capQty.value = '';
     windowEndsOn.value = '';
     etaDate.value = '';
@@ -87,7 +115,7 @@ watch(
 
 watch(productName, (name) => {
     if (!skuTouched.value) {
-        sku.value = name.trim() === '' ? '' : storePreorderManualSku(name);
+        sku.value = asTrimmedString(name) === '' ? '' : storePreorderManualSku(String(name));
     }
 });
 
@@ -103,45 +131,74 @@ async function loadDefaultDeposit(): Promise<void> {
     }
 }
 
+function stopCrawlProgress(): void {
+    if (crawlProgressTimer !== null) {
+        window.clearTimeout(crawlProgressTimer);
+        crawlProgressTimer = null;
+    }
+    crawlProgress.value = null;
+}
+
+function startCrawlProgress(): void {
+    stopCrawlProgress();
+    crawlProgressTimer = window.setTimeout(() => {
+        crawlProgress.value = 'Still fetching the product page…';
+    }, 5000);
+}
+
 async function crawlListing(): Promise<void> {
-    const url = listingUrl.value.trim();
+    const url = asTrimmedString(listingUrl.value);
     if (url === '' || crawling.value) {
         return;
     }
     crawling.value = true;
     errorMessage.value = null;
     crawlNote.value = null;
+    startCrawlProgress();
     try {
         const res = await api.post<{ data: ListingPreview }>(
             '/api/v1/store-preorders/listing-preview',
             {
                 url,
             },
+            { timeout: 180000 },
         );
         applyPreview(res.data.data);
     } catch (err) {
         errorMessage.value = extractApiError(err);
         crawlNote.value = null;
         retailNote.value = null;
+        estimatedLanded.value = null;
+        shippingPercent.value = null;
     } finally {
+        stopCrawlProgress();
         crawling.value = false;
     }
 }
 
 function applyPreview(preview: ListingPreview): void {
     productName.value = preview.title;
-    if (!skuTouched.value) {
-        sku.value = preview.suggested_sku;
-    }
+    sku.value = preview.suggested_sku;
+    skuTouched.value = true;
     if (preview.description_html) {
         descriptionHtml.value = preview.description_html;
     }
     if (preview.eta_date && etaDate.value === '') {
         etaDate.value = preview.eta_date;
     }
+    if (preview.window_ends_on && windowEndsOn.value === '') {
+        windowEndsOn.value = preview.window_ends_on;
+    }
     retailNote.value = preview.retail_price_note;
-    photos.value = [...photos.value, ...preview.images];
-    crawlNote.value = `Filled from ${listingUrl.value.trim()}. Set sell $ yourself.`;
+    estimatedLanded.value = preview.estimated_landed_cad;
+    shippingPercent.value = preview.shipping_percent;
+    if (preview.suggested_selling_price) {
+        sellingPrice.value = preview.suggested_selling_price;
+    }
+    photos.value = preview.images.length > 0 ? preview.images : photos.value;
+    crawlNote.value = preview.suggested_selling_price
+        ? `Filled from ${asTrimmedString(listingUrl.value)}.`
+        : `Filled from ${asTrimmedString(listingUrl.value)}. Set sell $ yourself.`;
 }
 
 async function uploadFiles(fileList: FileList | File[]): Promise<void> {
@@ -194,18 +251,20 @@ async function save(): Promise<void> {
     saving.value = true;
     errorMessage.value = null;
     try {
-        const capRaw = capQty.value.trim();
-        await api.post('/api/v1/store-preorders/manual', {
-            sku: sku.value.trim(),
-            product_name: productName.value.trim(),
-            description_html: descriptionHtml.value.trim() || null,
-            selling_price: sellingPrice.value.trim(),
-            deposit_percent: depositPercent.value.trim(),
-            cap_qty: capRaw === '' ? null : Number(capRaw),
-            window_ends_on: windowEndsOn.value || null,
-            eta_date: etaDate.value || null,
-            photo_ids: photos.value.map((photo) => photo.id),
-        });
+        await api.post(
+            '/api/v1/store-preorders/manual',
+            storePreorderAddOfferPayload({
+                sku: sku.value,
+                product_name: productName.value,
+                description_html: descriptionHtml.value,
+                selling_price: sellingPrice.value,
+                deposit_percent: depositPercent.value,
+                cap_qty: capQty.value,
+                window_ends_on: windowEndsOn.value,
+                eta_date: etaDate.value,
+                photo_ids: photos.value.map((photo) => photo.id),
+            }),
+        );
         emit('saved');
     } catch (err) {
         errorMessage.value = extractApiError(err);
@@ -237,6 +296,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
     window.removeEventListener('keydown', onKeyDown);
+    stopCrawlProgress();
 });
 </script>
 
@@ -270,7 +330,7 @@ onBeforeUnmount(() => {
                             <input
                                 v-model="listingUrl"
                                 type="url"
-                                placeholder="https://fuwafuwaland.ca/products/…"
+                                placeholder="https://plamod.com/retailer/products/… or Fuwa Fuwa"
                                 class="h-9 flex-1 rounded-md border border-slate-300 px-2 text-sm font-normal text-slate-800"
                                 data-testid="store-preorder-add-url"
                                 @keydown.enter.prevent="crawlListing"
@@ -283,7 +343,7 @@ onBeforeUnmount(() => {
                             <button
                                 type="button"
                                 class="h-9 rounded-md bg-slate-900 px-3 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-                                :disabled="crawling || listingUrl.trim() === ''"
+                                :disabled="crawling || asTrimmedString(listingUrl) === ''"
                                 data-testid="store-preorder-add-crawl"
                                 @click="crawlListing"
                             >
@@ -291,6 +351,7 @@ onBeforeUnmount(() => {
                             </button>
                         </div>
                     </label>
+                    <p v-if="crawlProgress" class="text-sm text-slate-600">{{ crawlProgress }}</p>
                     <p v-if="crawlNote" class="text-sm text-emerald-800">{{ crawlNote }}</p>
                     <p v-if="retailNote" class="text-sm text-slate-600">
                         Retailer price: {{ retailNote }}
@@ -319,25 +380,47 @@ onBeforeUnmount(() => {
                                 @input="skuTouched = true"
                             />
                         </label>
-                        <label class="flex flex-col gap-1 text-xs font-medium text-slate-600">
-                            Sell $
-                            <input
-                                v-model="sellingPrice"
-                                type="text"
-                                inputmode="decimal"
-                                autocomplete="off"
-                                class="h-9 rounded-md border border-slate-300 px-2 text-sm font-normal text-slate-800"
-                                data-testid="store-preorder-add-sell"
-                            />
-                        </label>
+                        <div class="flex flex-col gap-1">
+                            <label class="flex flex-col gap-1 text-xs font-medium text-slate-600">
+                                Sell $
+                                <input
+                                    v-model="sellingPrice"
+                                    type="text"
+                                    inputmode="decimal"
+                                    autocomplete="off"
+                                    class="h-9 rounded-md border border-slate-300 px-2 text-sm font-normal text-slate-800"
+                                    data-testid="store-preorder-add-sell"
+                                />
+                            </label>
+                            <p
+                                v-if="estimatedLanded"
+                                class="text-xs text-slate-600"
+                                data-testid="store-preorder-add-costing"
+                            >
+                                Landed
+                                <span class="font-medium text-slate-900"
+                                    >${{ formatMoney2(estimatedLanded) }}</span
+                                >
+                                <span v-if="shippingPercent !== null" class="text-slate-500">
+                                    ({{ formatShippingPercentLabel(shippingPercent) }} ship)
+                                </span>
+                                <span class="ml-3">
+                                    Mult.
+                                    <span class="font-medium text-slate-900">{{
+                                        sellMultiplier ? `${sellMultiplier}×` : '—'
+                                    }}</span>
+                                </span>
+                            </p>
+                        </div>
                         <label class="flex flex-col gap-1 text-xs font-medium text-slate-600">
                             Deposit %
                             <input
                                 v-model="depositPercent"
-                                type="number"
+                                type="text"
+                                inputmode="decimal"
                                 min="1"
                                 max="100"
-                                step="1"
+                                autocomplete="off"
                                 class="h-9 rounded-md border border-slate-300 px-2 text-sm font-normal text-slate-800"
                             />
                         </label>
@@ -345,9 +428,9 @@ onBeforeUnmount(() => {
                             Cap
                             <input
                                 v-model="capQty"
-                                type="number"
-                                min="1"
-                                max="9999"
+                                type="text"
+                                inputmode="numeric"
+                                autocomplete="off"
                                 placeholder="No cap"
                                 class="h-9 rounded-md border border-slate-300 px-2 text-sm font-normal text-slate-800"
                             />

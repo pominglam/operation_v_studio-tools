@@ -193,10 +193,10 @@ final class FakeShopifyAdminGraphQlClient implements ShopifyAdminGraphQlClientIn
     {
         $variantGid = is_string($overrides['variant_gid'] ?? null)
             ? $overrides['variant_gid']
-            : 'gid://shopify/ProductVariant/'.substr(md5($sku), 0, 8);
+            : 'gid://shopify/ProductVariant/'.sprintf('%u', crc32($sku));
         $inventoryItemGid = is_string($overrides['inventory_item_gid'] ?? null)
             ? $overrides['inventory_item_gid']
-            : 'gid://shopify/InventoryItem/'.substr(md5($sku.'inv'), 0, 8);
+            : 'gid://shopify/InventoryItem/'.sprintf('%u', crc32($sku.'inv'));
 
         return [
             'data' => [

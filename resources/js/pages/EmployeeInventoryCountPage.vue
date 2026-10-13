@@ -467,9 +467,18 @@ onBeforeUnmount(() => {
                 >
                     Scanned items
                 </div>
-                <div class="overflow-x-auto">
-                    <table class="min-w-full divide-y divide-slate-200 text-sm">
-                        <thead class="bg-slate-50">
+                <div
+                    class="max-h-[60vh] overflow-auto"
+                    data-testid="employee-inventory-count-table-scroll"
+                >
+                    <table
+                        class="min-w-full divide-y divide-slate-200 text-sm"
+                        data-testid="employee-inventory-count-table"
+                    >
+                        <thead
+                            class="sticky top-0 z-20 bg-slate-50 shadow-sm"
+                            data-testid="employee-inventory-count-table-header"
+                        >
                             <tr
                                 class="text-left text-xs font-semibold uppercase tracking-wide text-slate-600"
                             >
@@ -589,4 +598,3 @@ onBeforeUnmount(() => {
         </template>
     </section>
 </template>
-

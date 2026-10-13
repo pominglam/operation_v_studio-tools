@@ -110,6 +110,7 @@ final class ModelKitCollectionFilterProfileCatalog
             'g-gundam', 'gundam-build-fighters', 'gundam-build-divers', 'gundam-age', 'gundam-hathaway',
             'gundam-iron-blooded-orphans', 'gundam-witch-from-mercury', 'gundam-reconguista-in-g', 'gundam-x',
             'gundam-requiem-for-vengeance',
+            'gundam-sd-franchise', 'gundam-sd-world-heroes', 'gundam-sangoku-soketsuden',
         ] as $handle) {
             $profiles[$handle] = 'series-leaf';
         }
@@ -131,7 +132,7 @@ final class ModelKitCollectionFilterProfileCatalog
         }
         foreach ([
             'pokemon', 'kotobukiya', 'moderoid', 'keroro', 'snaa', 'one-piece', 'eureka-seven',
-            'mechatrowego', 'plamax', 'evangelion',
+            'mechatrowego', 'plamax', 'evangelion', 'figure-rise',
         ] as $handle) {
             $profiles[$handle] = 'brand-leaf';
         }

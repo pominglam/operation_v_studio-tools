@@ -132,6 +132,29 @@ export function resolveOpvMarginCad(input: SpecialOrderPricingMathInput): string
     return null;
 }
 
+/** Selling price from spread + capped OPV margin (ignores stored customer price). */
+export function resolveFormulaSellingPriceCad(
+    input: SpecialOrderPricingMathInput,
+): string | null {
+    return resolveSellingPriceCad({ ...input, customerPriceCad: '' });
+}
+
+export function customerPriceMatchesFormulaSelling(
+    storedCustomerPriceCad: string,
+    input: SpecialOrderPricingMathInput,
+): boolean {
+    const formula = resolveFormulaSellingPriceCad(input);
+    const stored = storedCustomerPriceCad.trim();
+    if (formula === null) {
+        return stored === '';
+    }
+    if (stored === '') {
+        return false;
+    }
+
+    return Math.abs(Number(stored) - Number(formula)) < 0.005;
+}
+
 export function resolveSellingPriceCad(input: SpecialOrderPricingMathInput): string | null {
     const explicitCustomer = input.customerPriceCad.trim();
     if (explicitCustomer !== '') {
@@ -139,17 +162,18 @@ export function resolveSellingPriceCad(input: SpecialOrderPricingMathInput): str
     }
 
     const spread = parseAmount(resolveOpvSpreadCad(input));
-    const ourMultiplier = parseMultiplier(input.ourPriceMultiplier);
-    if (spread !== null && ourMultiplier !== null && ourMultiplier >= 1) {
-        return formatCadAmount(spread * ourMultiplier);
-    }
-
-    const opvMargin = parseAmount(resolveOpvMarginCad(input));
-    if (spread === null || opvMargin === null) {
+    if (spread === null) {
         return null;
     }
 
-    return formatCadAmount(spread + opvMargin);
+    const opvMargin = parseAmount(
+        resolveOpvMarginCad({ ...input, customerPriceCad: '' }),
+    );
+    if (opvMargin !== null) {
+        return formatCadAmount(spread + opvMargin);
+    }
+
+    return null;
 }
 
 export function merchandiserCommissionFromMultiplier(
@@ -224,12 +248,7 @@ export function syncPricesAfterMerchandiserCommissionChange(
     }
 
     const resolvedOpvMargin = opvMargin ?? 0;
-
-    const ourMultiplier = parseMultiplier(input.ourPriceMultiplier);
-    const sellingPrice =
-        ourMultiplier !== null && ourMultiplier >= 1
-            ? spread * ourMultiplier
-            : spread + resolvedOpvMargin;
+    const sellingPrice = spread + resolvedOpvMargin;
 
     return {
         merchandiserPriceCad: formatCadAmount(spread),

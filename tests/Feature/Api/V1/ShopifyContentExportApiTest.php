@@ -189,14 +189,15 @@ it('prepares shopify content export and returns download_url + skipped lists', f
 
     $csv = (string) $download->streamedContent();
     expect((string) $download->headers->get('content-disposition'))->toContain('shopify-products-with-content-');
-    expect($csv)->toContain('https://abc.trycloudflare.com/shopify-images/');
+    expect($csv)->toContain('https://abc.trycloudflare.com/shopify-images/public/');
     expect($csv)->not->toContain('?expires=');
-    expect($csv)->toMatch('/https:\\/\\/abc\\.trycloudflare\\.com\\/shopify-images\\/\\d+\\/\\d+\\/[a-f0-9]{64}\\//');
+    expect($csv)->toMatch('/https:\\/\\/abc\\.trycloudflare\\.com\\/shopify-images\\/public\\/[A-Za-z0-9_-]+\\/\\d+\\/[a-f0-9]{64}\\//');
+    expect($csv)->not->toMatch('/shopify-images\\/\\d+\\//');
 
     // Respects preferred description source when available and normalizes HTML for Shopify.
     expect($csv)->toContain('This is a posable, high-grade kit.');
     expect($csv)->toContain('Second paragraph.');
-    expect($csv)->not->toContain('<br');
+    expect($csv)->toContain('<br>');
     expect($csv)->not->toContain('Â');
     expect($csv)->not->toContain('HLJ desc');
 

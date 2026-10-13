@@ -15,10 +15,16 @@ final class SpecialOrderCustomerMessageTemplate
     public const PLACEHOLDER_DEPOSIT_PERCENT = '{deposit_percent}';
 
     /** @var list<string> */
-    public const REQUIRED_PLACEHOLDERS = [
+    public const AVAILABLE_PLACEHOLDERS = [
         self::PLACEHOLDER_PRODUCT_NAME,
         self::PLACEHOLDER_PRICE,
         self::PLACEHOLDER_DEPOSIT_PERCENT,
+    ];
+
+    /** @var list<string> */
+    public const REQUIRED_PLACEHOLDERS = [
+        self::PLACEHOLDER_PRODUCT_NAME,
+        self::PLACEHOLDER_PRICE,
     ];
 
     public static function defaultBody(): string

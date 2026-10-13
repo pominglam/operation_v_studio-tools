@@ -1,7 +1,9 @@
 <?php
 
+use App\Http\Controllers\MerchantCenterDirectFeedController;
 use App\Http\Controllers\Shopify\ShopifyOAuthCallbackController;
 use App\Http\Controllers\Shopify\ShopifyOAuthInstallController;
+use App\Support\MerchantCenter\MerchantCenterDirectFeedPublicPath;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/external-login', [\App\Http\Controllers\ExternalLoginController::class, 'show']);
@@ -20,6 +22,21 @@ Route::get('/shopify-images/{id}', \App\Http\Controllers\ShopifyImageController:
         \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class,
     ])
     ->name('shopify-images');
+
+// New outbound image payloads use an encrypted asset token so ERP database IDs do not leave the ERP.
+Route::get('/shopify-images/public/{id}/{expires}/{signature}/{filename}', \App\Http\Controllers\ShopifyImageController::class)
+    ->where('id', '[A-Za-z0-9_-]+')
+    ->whereNumber('expires')
+    ->where('signature', '[a-f0-9]{64}')
+    ->where('filename', '[^/]+')
+    ->withoutMiddleware([
+        \Illuminate\Cookie\Middleware\EncryptCookies::class,
+        \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
+        \Illuminate\Session\Middleware\StartSession::class,
+        \Illuminate\View\Middleware\ShareErrorsFromSession::class,
+        \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class,
+    ])
+    ->name('shopify-images-public-path-filename');
 
 // Path-signed variant (Shopify CSV imports may strip query parameters).
 Route::get('/shopify-images/{id}/{expires}/{signature}', \App\Http\Controllers\ShopifyImageController::class)
@@ -54,6 +71,16 @@ Route::get('/shopify/oauth/install', ShopifyOAuthInstallController::class)
     ->name('shopify.oauth.install');
 Route::get('/shopify/oauth/callback', ShopifyOAuthCallbackController::class)
     ->name('shopify.oauth.callback');
+
+Route::get(MerchantCenterDirectFeedPublicPath::configuredPath(), MerchantCenterDirectFeedController::class)
+    ->withoutMiddleware([
+        \Illuminate\Cookie\Middleware\EncryptCookies::class,
+        \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
+        \Illuminate\Session\Middleware\StartSession::class,
+        \Illuminate\View\Middleware\ShareErrorsFromSession::class,
+        \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class,
+    ])
+    ->name('merchant-center.direct-feed');
 
 Route::get('/', function () {
     return view('app');

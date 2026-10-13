@@ -144,15 +144,17 @@ final class ProductModelKitErpClassifyService
      */
     private function applyKeroroGrade(Product $product, string $text, array $patch): array
     {
-        if ($this->nullableString($product->grade) !== null || isset($patch['grade'])) {
+        if (preg_match('/\b(?:KERORO|SGT\.?\s*FROG)\b/', $text) !== 1 || preg_match('/\bGUNDAM\b/', $text) === 1) {
             return $patch;
         }
 
-        if (preg_match('/\b(?:KERORO|SGT\.?\s*FROG)\b/', $text) !== 1) {
+        $desiredGrade = preg_match('/\bHG\b/', $text) === 1 ? 'HG' : 'EG';
+        $currentGrade = $this->nullableString($patch['grade'] ?? $product->grade);
+        if ($currentGrade === $desiredGrade) {
             return $patch;
         }
 
-        $patch['grade'] = 'Keroro';
+        $patch['grade'] = $desiredGrade;
 
         if ($this->nullableString($product->franchise) === null) {
             $patch['franchise'] = 'Sgt. Frog';

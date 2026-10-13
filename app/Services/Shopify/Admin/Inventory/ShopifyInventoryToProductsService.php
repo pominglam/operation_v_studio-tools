@@ -26,7 +26,48 @@ final class ShopifyInventoryToProductsService
             $this->coordinator->sync('inventory_levels');
         }
 
-        $qtyBySku = $this->aggregateAvailableBySku();
+        return $this->applyQtyBySku($this->aggregateAvailableBySku());
+    }
+
+    /**
+     * @param  list<string>  $skus
+     * @return array{matched:int, updated:int, skipped:int}
+     */
+    public function pullSkusToAvailableQty(array $skus, bool $syncLevelsFirst = false): array
+    {
+        $normalized = [];
+        foreach ($skus as $sku) {
+            $trimmed = strtoupper(trim($sku));
+            if ($trimmed !== '') {
+                $normalized[$trimmed] = $trimmed;
+            }
+        }
+        $skuList = array_values($normalized);
+        if ($skuList === []) {
+            return ['matched' => 0, 'updated' => 0, 'skipped' => 0];
+        }
+
+        if ($syncLevelsFirst) {
+            $this->coordinator->sync('products');
+            $this->coordinator->sync('inventory_levels');
+        }
+
+        $qtyBySku = $this->aggregateAvailableBySku($skuList);
+        foreach ($skuList as $sku) {
+            if (! array_key_exists($sku, $qtyBySku)) {
+                $qtyBySku[$sku] = 0;
+            }
+        }
+
+        return $this->applyQtyBySku($qtyBySku);
+    }
+
+    /**
+     * @param  array<string, int>  $qtyBySku
+     * @return array{matched:int, updated:int, skipped:int}
+     */
+    private function applyQtyBySku(array $qtyBySku): array
+    {
         $matched = 0;
         $updated = 0;
         $skipped = 0;
@@ -58,24 +99,33 @@ final class ShopifyInventoryToProductsService
     }
 
     /**
+     * @param  list<string>|null  $onlySkus
      * @return array<string, int>
      */
-    private function aggregateAvailableBySku(): array
+    private function aggregateAvailableBySku(?array $onlySkus = null): array
     {
-        /** @var array<string, string> $itemSkus */
-        $itemSkus = DB::table('shopify_product_variants as v')
+        $variants = DB::table('shopify_product_variants as v')
             ->join('shopify_products as p', 'p.gid', '=', 'v.product_gid')
             ->where('p.status', '=', 'ACTIVE')
             ->whereNotNull('v.inventory_item_gid')
             ->where('v.inventory_item_gid', '!=', '')
             ->whereNotNull('v.sku')
-            ->where('v.sku', '!=', '')
-            ->pluck('v.sku', 'v.inventory_item_gid')
-            ->all();
+            ->where('v.sku', '!=', '');
+
+        if ($onlySkus !== null) {
+            $variants->whereIn('v.sku', $onlySkus);
+        }
+
+        /** @var array<string, string> $itemSkus */
+        $itemSkus = $variants->pluck('v.sku', 'v.inventory_item_gid')->all();
+        if ($itemSkus === []) {
+            return [];
+        }
 
         $totals = [];
         ShopifyInventoryLevel::query()
             ->select(['inventory_item_gid', 'quantity_available'])
+            ->whereIn('inventory_item_gid', array_keys($itemSkus))
             ->orderBy('inventory_item_gid')
             ->chunk(500, function ($levels) use ($itemSkus, &$totals): void {
                 foreach ($levels as $level) {

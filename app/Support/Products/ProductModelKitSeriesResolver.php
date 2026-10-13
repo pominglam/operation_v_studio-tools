@@ -22,7 +22,7 @@ final class ProductModelKitSeriesResolver
 
         $existing = trim((string) ($product->series ?? ''));
         if ($existing !== '') {
-            return $existing;
+            return $this->inference->normalizeStoredSeries($existing);
         }
 
         return $inferred?->erpSeries;

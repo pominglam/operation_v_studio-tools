@@ -23,7 +23,24 @@ use App\Http\Controllers\Api\V1\InventoryCheckIndexController;
 use App\Http\Controllers\Api\V1\InventoryCheckItemAssignProductController;
 use App\Http\Controllers\Api\V1\InventoryCheckItemUpdateController;
 use App\Http\Controllers\Api\V1\InventoryCheckShowController;
+use App\Http\Controllers\Api\V1\InventoryCheckSyncProgressController;
 use App\Http\Controllers\Api\V1\InventoryCheckUpdateController;
+use App\Http\Controllers\Api\V1\InventoryPlacementApplyScanController;
+use App\Http\Controllers\Api\V1\InventoryPlacementDeleteController;
+use App\Http\Controllers\Api\V1\InventoryPlacementIndexController;
+use App\Http\Controllers\Api\V1\InventoryPlacementShowController;
+use App\Http\Controllers\Api\V1\InventoryPlacementStoreController;
+use App\Http\Controllers\Api\V1\InventoryPlacementSyncProgressController;
+use App\Http\Controllers\Api\V1\InventoryPlacementSyncShopifyController;
+use App\Http\Controllers\Api\V1\InventoryPlacementUpdateController;
+use App\Http\Controllers\Api\V1\InventorySiteApplyScanController;
+use App\Http\Controllers\Api\V1\InventorySiteDeleteController;
+use App\Http\Controllers\Api\V1\InventorySiteIndexController;
+use App\Http\Controllers\Api\V1\InventorySiteShowController;
+use App\Http\Controllers\Api\V1\InventorySiteStoreController;
+use App\Http\Controllers\Api\V1\InventorySiteSyncProgressController;
+use App\Http\Controllers\Api\V1\InventorySiteSyncShopifyController;
+use App\Http\Controllers\Api\V1\InventorySiteUpdateController;
 use App\Http\Controllers\Api\V1\JobBatchCancelController;
 use App\Http\Controllers\Api\V1\JobBatchIndexController;
 use App\Http\Controllers\Api\V1\JobBatchItemsController;
@@ -195,6 +212,7 @@ use App\Http\Controllers\Api\V1\SpecialOrderLockOfferController;
 use App\Http\Controllers\Api\V1\SpecialOrderMarkCustomerConsideringController;
 use App\Http\Controllers\Api\V1\SpecialOrderMerchandiserOrderedController;
 use App\Http\Controllers\Api\V1\SpecialOrderMerchandiserOrderProofUploadController;
+use App\Http\Controllers\Api\V1\SpecialOrderMerchandiserPayablesSummaryController;
 use App\Http\Controllers\Api\V1\SpecialOrderPricingCapsShowController;
 use App\Http\Controllers\Api\V1\SpecialOrderPricingCapsUpdateController;
 use App\Http\Controllers\Api\V1\SpecialOrderProductNameSuggestController;
@@ -222,16 +240,19 @@ use App\Http\Controllers\Api\V1\StoreMarketingNoteDeleteController;
 use App\Http\Controllers\Api\V1\StoreMarketingNoteIndexController;
 use App\Http\Controllers\Api\V1\StoreMarketingNoteStoreController;
 use App\Http\Controllers\Api\V1\StoreMarketingNoteUpdateController;
+use App\Http\Controllers\Api\V1\StorePreorderAlreadyOrderedUpdateController;
 use App\Http\Controllers\Api\V1\StorePreorderBulkDeleteController;
 use App\Http\Controllers\Api\V1\StorePreorderBulkUpdateController;
 use App\Http\Controllers\Api\V1\StorePreorderCapUpdateController;
 use App\Http\Controllers\Api\V1\StorePreorderCloseController;
 use App\Http\Controllers\Api\V1\StorePreorderDeleteController;
+use App\Http\Controllers\Api\V1\StorePreorderExistingProductsStoreController;
 use App\Http\Controllers\Api\V1\StorePreorderIndexController;
 use App\Http\Controllers\Api\V1\StorePreorderListingPhotoShowController;
 use App\Http\Controllers\Api\V1\StorePreorderListingPhotoStoreController;
 use App\Http\Controllers\Api\V1\StorePreorderListingPreviewController;
 use App\Http\Controllers\Api\V1\StorePreorderManualStoreController;
+use App\Http\Controllers\Api\V1\StorePreorderOnDemandStoreController;
 use App\Http\Controllers\Api\V1\StorePreorderShopifyPushController;
 use App\Http\Controllers\Api\V1\StorePreorderStoreController;
 use App\Http\Controllers\Api\V1\TcgEventsIndexController;
@@ -369,6 +390,9 @@ Route::prefix('v1')
         Route::get('/inventory-check/{id}', InventoryCheckShowController::class)->whereUuid('id');
         Route::get('/inventory-check/{id}/download', InventoryCheckDownloadController::class)->whereUuid('id');
         Route::post('/inventory-check/{id}/apply', InventoryCheckApplyController::class)->whereUuid('id');
+        Route::get('/inventory-check/{id}/sync-progress/{token}', InventoryCheckSyncProgressController::class)
+            ->whereUuid('id')
+            ->whereUuid('token');
         Route::patch('/inventory-check/{id}/items/{lineId}', InventoryCheckItemUpdateController::class)
             ->whereUuid('id')
             ->whereNumber('lineId');
@@ -385,6 +409,28 @@ Route::prefix('v1')
         Route::delete('/inventory-check/employee/sessions/{id}/lines/{lineId}', [EmployeeInventoryCountController::class, 'removeLine'])
             ->whereUuid('id')
             ->whereNumber('lineId');
+
+        Route::get('/inventory-sites', InventorySiteIndexController::class);
+        Route::post('/inventory-sites', InventorySiteStoreController::class);
+        Route::get('/inventory-sites/{id}', InventorySiteShowController::class)->whereUuid('id');
+        Route::patch('/inventory-sites/{id}', InventorySiteUpdateController::class)->whereUuid('id');
+        Route::delete('/inventory-sites/{id}', InventorySiteDeleteController::class)->whereUuid('id');
+        Route::post('/inventory-sites/{id}/apply-scan', InventorySiteApplyScanController::class)->whereUuid('id');
+        Route::post('/inventory-sites/{id}/sync-shopify', InventorySiteSyncShopifyController::class)->whereUuid('id');
+        Route::get('/inventory-sites/{id}/sync-progress/{token}', InventorySiteSyncProgressController::class)
+            ->whereUuid('id')
+            ->whereUuid('token');
+
+        Route::get('/inventory-placements', InventoryPlacementIndexController::class);
+        Route::post('/inventory-placements', InventoryPlacementStoreController::class);
+        Route::get('/inventory-placements/{id}', InventoryPlacementShowController::class)->whereUuid('id');
+        Route::patch('/inventory-placements/{id}', InventoryPlacementUpdateController::class)->whereUuid('id');
+        Route::delete('/inventory-placements/{id}', InventoryPlacementDeleteController::class)->whereUuid('id');
+        Route::post('/inventory-placements/{id}/apply-scan', InventoryPlacementApplyScanController::class)->whereUuid('id');
+        Route::post('/inventory-placements/{id}/sync-shopify', InventoryPlacementSyncShopifyController::class)->whereUuid('id');
+        Route::get('/inventory-placements/{id}/sync-progress/{token}', InventoryPlacementSyncProgressController::class)
+            ->whereUuid('id')
+            ->whereUuid('token');
 
         Route::get('/products/{id}/demand', ProductDemandShowController::class)->whereUuid('id');
 
@@ -470,6 +516,7 @@ Route::prefix('v1')
 
         Route::get('/special-orders/filter-options', SpecialOrderFilterOptionsController::class);
         Route::get('/special-orders/product-name-suggestions', SpecialOrderProductNameSuggestController::class);
+        Route::get('/special-orders/merchandiser-payables-summary', SpecialOrderMerchandiserPayablesSummaryController::class);
         Route::get('/special-orders', SpecialOrderIndexController::class);
         Route::post('/special-orders', SpecialOrderStoreController::class);
         Route::get('/special-orders/{id}', SpecialOrderShowController::class)->whereUuid('id');
@@ -503,6 +550,8 @@ Route::prefix('v1')
 
         Route::get('/store-preorders', StorePreorderIndexController::class);
         Route::post('/store-preorders', StorePreorderStoreController::class);
+        Route::post('/store-preorders/from-products', StorePreorderExistingProductsStoreController::class);
+        Route::post('/store-preorders/on-demand', StorePreorderOnDemandStoreController::class);
         Route::post('/store-preorders/manual', StorePreorderManualStoreController::class);
         Route::post('/store-preorders/listing-preview', StorePreorderListingPreviewController::class);
         Route::post('/store-preorders/listing-photos', StorePreorderListingPhotoStoreController::class);
@@ -512,6 +561,7 @@ Route::prefix('v1')
         Route::post('/store-preorders/push-shopify', StorePreorderShopifyPushController::class);
         Route::post('/store-preorders/{id}/close', StorePreorderCloseController::class)->whereUuid('id');
         Route::patch('/store-preorders/{id}/cap', StorePreorderCapUpdateController::class)->whereUuid('id');
+        Route::patch('/store-preorders/{id}/already-ordered', StorePreorderAlreadyOrderedUpdateController::class)->whereUuid('id');
         Route::delete('/store-preorders/{id}', StorePreorderDeleteController::class)->whereUuid('id');
 
         Route::get('/preorders', PlamodPreordersIndexController::class);

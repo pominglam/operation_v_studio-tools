@@ -9,6 +9,7 @@ use App\Models\SpecialOrder;
 use App\Services\Shopify\Admin\Orders\ShopifyDraftOrderWriter;
 use App\Support\SpecialOrders\SpecialOrderContactMedia;
 use App\Support\SpecialOrders\SpecialOrderCustomerPricing;
+use App\Support\SpecialOrders\SpecialOrderQuantity;
 use App\Support\SpecialOrders\SpecialOrderShopifyInvoiceLineTitle;
 use App\Support\SpecialOrders\SpecialOrderShopifyInvoiceNote;
 use Illuminate\Support\Carbon;
@@ -275,6 +276,11 @@ final class SpecialOrderShopifyInvoiceService
 
         $productName = trim((string) $order->product_name);
         if ($productName !== '') {
+            $quantity = SpecialOrderQuantity::fromOrder($order->quantity);
+            if ($quantity > 1) {
+                return $productName.' ×'.$quantity;
+            }
+
             return $productName;
         }
 

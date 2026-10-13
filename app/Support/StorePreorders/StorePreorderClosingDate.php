@@ -19,7 +19,34 @@ final class StorePreorderClosingDate
             return null;
         }
 
-        return $due->subDay();
+        return $due->copy()->subDay();
+    }
+
+    /**
+     * Plamod PDP closing text is often month/day only (e.g. "Oct 28" inside "Closing in 21 days (Oct 28)").
+     * Store window ends one calendar day before that due date, with year rolled forward when needed.
+     */
+    public static function storeWindowFromPlamodDueText(?string $text): ?string
+    {
+        $trimmed = trim((string) $text);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        $due = self::parseDay($trimmed);
+        if ($due === null) {
+            return null;
+        }
+
+        $dueYmd = StorePreorderFutureEta::normalize($due->toDateString());
+        if ($dueYmd === null) {
+            return null;
+        }
+
+        return Carbon::parse($dueYmd, 'America/Toronto')
+            ->startOfDay()
+            ->subDay()
+            ->toDateString();
     }
 
     public static function parseDay(mixed $value): ?Carbon

@@ -10,6 +10,7 @@ use App\DAL\PurchaseOrders\PurchaseOrderRepository;
 use App\Models\InventoryLot;
 use App\Models\Product;
 use App\Models\PurchaseOrder;
+use App\Models\PurchaseOrderInventoryCheckApplication;
 use App\Models\PurchaseOrderItem;
 use App\Services\Plamod\PlamodRestockPlannedMaintainService;
 use App\Services\Products\ProductLatestCostCacheService;
@@ -632,10 +633,26 @@ final class PurchaseOrderImportService
                     && filter_var($meta['reset_receipt_before_reimport'], FILTER_VALIDATE_BOOLEAN);
 
                 if ($resetReceipt && $itemIds !== []) {
+                    $hasAppliedInventory = $po->items->contains(
+                        static fn ($line): bool => (int) ($line->qty_applied_to_inventory ?? 0) > 0,
+                    );
+                    if ($hasAppliedInventory) {
+                        throw new PurchaseOrderImportException(
+                            'Re-import reset blocked: received quantities have already been applied to inventory.',
+                            [
+                                ['kind' => 'receipt_inventory_already_applied', 'purchase_order_uuid' => (string) $po->uuid],
+                            ],
+                        );
+                    }
+
                     $this->inventory->deleteMovementsAndLotsForPurchaseOrderItems($itemIds);
+                    PurchaseOrderInventoryCheckApplication::query()
+                        ->where('purchase_order_id', '=', (int) $po->id)
+                        ->delete();
                     foreach ($po->items as $line) {
                         $line->qty_received = null;
                         $line->qty_damaged = 0;
+                        $line->qty_applied_to_inventory = 0;
                         $this->purchaseOrders->saveItem($line);
                     }
                     $po->load('items');

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\StorePreorders;
 
 use App\DTOs\StorePreorders\StorePreorderOrderStats;
-use App\Models\Shopify\ShopifyOrder;
 use App\Models\Shopify\ShopifyOrderLineItem;
 use App\Models\StorePreorder;
 use App\Services\Shopify\Admin\Orders\ShopifyOrderDemandEligibility;
@@ -20,19 +19,34 @@ final class StorePreorderOrderStatsService
 
     public function totals(): StorePreorderOrderStats
     {
-        $orders = ShopifyOrder::query()->whereHas('storePreorderLines');
-        $this->eligibility->scopeDemandEligibleOrders($orders);
+        /** @var Collection<int, StorePreorder> $offers */
+        $offers = StorePreorder::query()->get([
+            'id',
+            'product_id',
+            'plamod_sku',
+            'opened_at',
+            'closed_at',
+        ]);
+        if ($offers->isEmpty()) {
+            return new StorePreorderOrderStats(0, 0);
+        }
+        $lines = $this->matchingLines($offers->all());
+        $orderGids = [];
+        $lineIds = [];
+        $unitQty = 0;
 
-        $lines = ShopifyOrderLineItem::query()->where(function (Builder $query): void {
-            $query->whereIn('product_id', StorePreorder::query()->select('product_id'))
-                ->orWhereIn('sku', StorePreorder::query()->select('plamod_sku'));
-        });
-        $this->eligibility->scopeDemandEligibleLineItems($lines);
+        foreach ($offers as $offer) {
+            foreach ($lines as $line) {
+                if (! $this->lineCountsForOffer($line, $offer) || isset($lineIds[$line->id])) {
+                    continue;
+                }
+                $lineIds[$line->id] = true;
+                $orderGids[(string) $line->order_gid] = true;
+                $unitQty += max(0, (int) $line->quantity);
+            }
+        }
 
-        return new StorePreorderOrderStats(
-            (int) $orders->count(),
-            (int) $lines->sum('quantity'),
-        );
+        return new StorePreorderOrderStats(count($orderGids), $unitQty);
     }
 
     /**
@@ -77,18 +91,21 @@ final class StorePreorderOrderStatsService
             }
         }
 
-        $query = ShopifyOrderLineItem::query()->where(function (Builder $inner) use ($productIds, $skus): void {
-            if ($productIds !== []) {
-                $inner->whereIn('product_id', array_values(array_unique($productIds)));
-            }
-            if ($skus !== []) {
-                $method = $productIds !== [] ? 'orWhereIn' : 'whereIn';
-                $inner->{$method}('sku', array_values(array_unique($skus)));
-            }
-        });
+        $query = ShopifyOrderLineItem::query()
+            ->storePreorder()
+            ->with(['order:gid,ordered_at_shop_tz'])
+            ->where(function (Builder $inner) use ($productIds, $skus): void {
+                if ($productIds !== []) {
+                    $inner->whereIn('product_id', array_values(array_unique($productIds)));
+                }
+                if ($skus !== []) {
+                    $method = $productIds !== [] ? 'orWhereIn' : 'whereIn';
+                    $inner->{$method}('sku', array_values(array_unique($skus)));
+                }
+            });
         $this->eligibility->scopeDemandEligibleLineItems($query);
 
-        return $query->get(['order_gid', 'sku', 'product_id', 'quantity']);
+        return $query->get(['id', 'order_gid', 'line_gid', 'sku', 'product_id', 'quantity']);
     }
 
     /**
@@ -99,7 +116,7 @@ final class StorePreorderOrderStatsService
         $orderGids = [];
         $unitQty = 0;
         foreach ($lines as $line) {
-            if (! $this->lineMatchesOffer($line, $offer)) {
+            if (! $this->lineCountsForOffer($line, $offer)) {
                 continue;
             }
             $orderGids[(string) $line->order_gid] = true;
@@ -107,6 +124,21 @@ final class StorePreorderOrderStatsService
         }
 
         return new StorePreorderOrderStats(count($orderGids), $unitQty);
+    }
+
+    private function lineCountsForOffer(ShopifyOrderLineItem $line, StorePreorder $offer): bool
+    {
+        if (! $this->lineMatchesOffer($line, $offer)) {
+            return false;
+        }
+
+        $orderedAt = $line->order?->ordered_at_shop_tz;
+
+        if ($orderedAt === null || $orderedAt->lessThan($offer->opened_at)) {
+            return false;
+        }
+
+        return $offer->closed_at === null || $orderedAt->lessThanOrEqualTo($offer->closed_at);
     }
 
     private function lineMatchesOffer(ShopifyOrderLineItem $line, StorePreorder $offer): bool

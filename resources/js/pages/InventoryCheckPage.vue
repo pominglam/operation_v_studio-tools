@@ -291,9 +291,18 @@ onMounted(() => {
                     <h3 class="text-xs font-semibold text-slate-900">
                         Needs attention (quantity in store)
                     </h3>
-                    <div class="mt-2 overflow-x-auto">
-                        <table class="min-w-full text-left text-xs">
-                            <thead class="text-slate-600">
+                    <div
+                        class="mt-2 max-h-56 overflow-auto"
+                        data-testid="inventory-check-not-applied-scroll"
+                    >
+                        <table
+                            class="min-w-full text-left text-xs"
+                            data-testid="inventory-check-not-applied-table"
+                        >
+                            <thead
+                                class="sticky top-0 z-20 bg-slate-50 text-slate-600 shadow-sm"
+                                data-testid="inventory-check-not-applied-header"
+                            >
                                 <tr>
                                     <th class="px-2 py-1">Handle</th>
                                     <th class="px-2 py-1">Vendor</th>
@@ -319,9 +328,18 @@ onMounted(() => {
 
                 <div v-if="importResult!.unmatched_rows.length > 0" class="mt-4">
                     <h3 class="text-xs font-semibold text-slate-900">Unmatched rows</h3>
-                    <div class="mt-2 overflow-x-auto">
-                        <table class="min-w-full text-left text-xs">
-                            <thead class="text-slate-600">
+                    <div
+                        class="mt-2 max-h-56 overflow-auto"
+                        data-testid="inventory-check-unmatched-scroll"
+                    >
+                        <table
+                            class="min-w-full text-left text-xs"
+                            data-testid="inventory-check-unmatched-table"
+                        >
+                            <thead
+                                class="sticky top-0 z-20 bg-slate-50 text-slate-600 shadow-sm"
+                                data-testid="inventory-check-unmatched-header"
+                            >
                                 <tr>
                                     <th class="px-2 py-1">Handle</th>
                                     <th class="px-2 py-1">Vendor</th>
@@ -347,9 +365,18 @@ onMounted(() => {
 
                 <div v-if="importResult!.ambiguous_rows.length > 0" class="mt-4">
                     <h3 class="text-xs font-semibold text-slate-900">Ambiguous rows</h3>
-                    <div class="mt-2 overflow-x-auto">
-                        <table class="min-w-full text-left text-xs">
-                            <thead class="text-slate-600">
+                    <div
+                        class="mt-2 max-h-56 overflow-auto"
+                        data-testid="inventory-check-ambiguous-scroll"
+                    >
+                        <table
+                            class="min-w-full text-left text-xs"
+                            data-testid="inventory-check-ambiguous-table"
+                        >
+                            <thead
+                                class="sticky top-0 z-20 bg-slate-50 text-slate-600 shadow-sm"
+                                data-testid="inventory-check-ambiguous-header"
+                            >
                                 <tr>
                                     <th class="px-2 py-1">Handle</th>
                                     <th class="px-2 py-1">Vendor</th>
@@ -391,9 +418,19 @@ onMounted(() => {
             <p v-if="error" class="mt-3 text-sm text-red-700">{{ error }}</p>
             <p v-else-if="loading" class="mt-3 text-sm text-slate-600">Loading…</p>
 
-            <div v-else class="mt-3 overflow-x-auto">
-                <table class="min-w-full text-left text-sm">
-                    <thead class="text-slate-600">
+            <div
+                v-else
+                class="mt-3 max-h-[70vh] overflow-auto"
+                data-testid="inventory-check-history-scroll"
+            >
+                <table
+                    class="min-w-full text-left text-sm"
+                    data-testid="inventory-check-history-table"
+                >
+                    <thead
+                        class="sticky top-0 z-20 bg-white text-slate-600 shadow-sm"
+                        data-testid="inventory-check-history-header"
+                    >
                         <tr>
                             <th class="px-2 py-2">Created</th>
                             <th class="px-2 py-2">Last updated</th>

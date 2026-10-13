@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Contracts\Inventory\InventorySkuShopifySyncContract;
 use App\Contracts\ShipmentTracking\TrackingBrowser;
 use App\DAL\Customers\EloquentShopifyOrderIdentityRepository;
 use App\DAL\Customers\ShopifyOrderIdentityRepository;
@@ -9,6 +10,10 @@ use App\DAL\Inventory\EloquentInventoryRepository;
 use App\DAL\Inventory\InventoryRepository;
 use App\DAL\InventoryChecks\EloquentInventoryCheckRepository;
 use App\DAL\InventoryChecks\InventoryCheckRepository;
+use App\DAL\InventoryPlacements\EloquentInventoryPlacementRepository;
+use App\DAL\InventoryPlacements\InventoryPlacementRepository;
+use App\DAL\InventorySites\EloquentInventorySiteRepository;
+use App\DAL\InventorySites\InventorySiteRepository;
 use App\DAL\Jobs\EloquentJobBatchItemRepository;
 use App\DAL\Jobs\JobBatchItemRepository;
 use App\DAL\Maintenance\DatabaseBackupRepository;
@@ -86,6 +91,7 @@ use App\Services\Shopify\CloudflaredTunnelService;
 use App\Services\Shopify\CloudflareQuickTunnelVerifier;
 use App\Services\SpecialOrders\SpecialOrderCompetitorPriceLookupService;
 use App\Services\StorePreorders\Listing\StorePreorderListingCrawlerRegistry;
+use App\Services\StorePreorders\Listing\StorePreorderPlamodListingCrawler;
 use App\Services\StorePreorders\Listing\StorePreorderShopifyListingCrawler;
 use App\Services\TcgEvents\Providers\BandaiTcgPlusApi;
 use App\Services\TcgEvents\Providers\HttpBandaiTcgPlusApi;
@@ -112,6 +118,12 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(JobBatchItemRepository::class, EloquentJobBatchItemRepository::class);
         $this->app->bind(RuntimeSettingRepository::class, EloquentRuntimeSettingRepository::class);
         $this->app->bind(InventoryCheckRepository::class, EloquentInventoryCheckRepository::class);
+        $this->app->bind(
+            InventorySkuShopifySyncContract::class,
+            \App\Services\InventoryPlacements\InventoryPlacementSyncShopifyService::class,
+        );
+        $this->app->bind(InventoryPlacementRepository::class, EloquentInventoryPlacementRepository::class);
+        $this->app->bind(InventorySiteRepository::class, EloquentInventorySiteRepository::class);
         $this->app->bind(PurchaseOrderRepository::class, EloquentPurchaseOrderRepository::class);
         $this->app->bind(InventoryRepository::class, EloquentInventoryRepository::class);
         $this->app->bind(TcgEventRepository::class, EloquentTcgEventRepository::class);
@@ -120,6 +132,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(StorePreorderListingCrawlerRegistry::class, function ($app): StorePreorderListingCrawlerRegistry {
             return new StorePreorderListingCrawlerRegistry([
                 $app->make(StorePreorderShopifyListingCrawler::class),
+                $app->make(StorePreorderPlamodListingCrawler::class),
             ]);
         });
         $this->app->bind(StoreEventRepository::class, EloquentStoreEventRepository::class);

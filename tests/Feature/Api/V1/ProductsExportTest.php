@@ -108,7 +108,7 @@ it('exports Shopify CSV for products with selling price only', function (): void
     // Row contains handle + title + sku + qty + policy + price + barcode + status.
     expect($row[0])->toBe('hg-1144-demi-barding');
     expect($row[1])->toBe('HG 1/144 DEMI BARDING');
-    expect($row[2])->toBe('<p>Line one.</p><p>Line two.</p>');
+    expect($row[2])->toBe('<p>Line one.</p><br><p>Line two.</p>');
     expect($row[5])->toBe('HG');
     expect($row[6])->toBe('model kit, HG, latest arrival');
     expect($row[7])->toBe('FALSE');

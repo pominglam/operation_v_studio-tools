@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services\PurchaseOrders;
 
-use App\DAL\Inventory\InventoryRepository;
 use App\DAL\PurchaseOrders\PurchaseOrderRepository;
 use App\Models\InventoryCheckItem;
+use App\Models\PurchaseOrderInventoryCheckApplication;
 use App\Models\PurchaseOrderItem;
 use App\Services\Products\InventoryCheckQueryService;
 use App\Services\Products\ProductLatestCostCacheService;
+use App\Services\PurchaseOrders\Exceptions\PurchaseOrderInventoryCheckApplicationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -18,67 +19,88 @@ final class PurchaseOrderApplyInventoryCheckService
     public function __construct(
         private readonly PurchaseOrderRepository $purchaseOrders,
         private readonly InventoryCheckQueryService $inventoryChecks,
-        private readonly InventoryRepository $inventory,
         private readonly ProductLatestCostCacheService $latestCosts,
     ) {}
 
     /**
-     * Resets receipt on this PO (removes PO-linked lots and their movements, clears qty_received),
-     * then overwrites qty_received from inventory check lines matched by trimmed SKU.
-     *
      * @return array{
      *   lines_updated: int,
+     *   total_received_added: int,
+     *   already_applied: bool,
+     *   prior_total_received_added: int,
      *   warnings: list<array<string, mixed>>,
-     *   reset: array{movements_deleted: int, lots_deleted: int, qty_received_cleared: int}
      * }
      */
     public function apply(string $purchaseOrderUuid, string $inventoryCheckUuid): array
     {
         return DB::transaction(function () use ($purchaseOrderUuid, $inventoryCheckUuid): array {
-            $po = $this->purchaseOrders->findByUuidOrFail($purchaseOrderUuid);
-            $po->loadMissing('items');
-
+            $po = $this->purchaseOrders->findByUuidOrFail($purchaseOrderUuid, true);
             $check = $this->inventoryChecks->findByUuidOrFail($inventoryCheckUuid);
             $check->loadMissing('items');
 
-            $itemIds = $po->items->pluck('id')->map(static fn ($v): int => (int) $v)->all();
-            $reset = $this->inventory->deleteMovementsAndLotsForPurchaseOrderItems($itemIds);
-            $reset['qty_received_cleared'] = $this->clearQtyReceivedOnAllLines($po->items);
+            $existing = PurchaseOrderInventoryCheckApplication::query()
+                ->where('inventory_check_id', '=', (int) $check->id)
+                ->first();
+            if ($existing !== null) {
+                return $this->alreadyAppliedResult((int) $po->id, $existing);
+            }
 
+            $items = $this->purchaseOrders->itemsForPurchaseOrderId((int) $po->id, true);
             $qtyBySku = $this->aggregateQuantitiesBySku($check->items);
-            $poSkus = $this->nonEmptySkusOnPurchaseOrder($po->items);
+            $poSkus = $this->nonEmptySkusOnPurchaseOrder($items);
             $warnings = $this->warningsForCheckSkusNotOnPurchaseOrder($qtyBySku, $poSkus);
+            $result = $this->addQtyReceivedFromCheck($items, $qtyBySku, $warnings);
 
-            $linesUpdated = $this->overwriteQtyReceivedFromCheck($po->items, $qtyBySku, $warnings);
+            if ($result['total_received_added'] <= 0) {
+                throw new PurchaseOrderInventoryCheckApplicationException(
+                    'The selected inventory check has no positive quantities matching this purchase order.',
+                );
+            }
 
-            $this->latestCosts->recomputeForSkus($po->items->pluck('sku')->all());
+            PurchaseOrderInventoryCheckApplication::query()->create([
+                'purchase_order_id' => (int) $po->id,
+                'inventory_check_id' => (int) $check->id,
+                'total_received_added' => $result['total_received_added'],
+            ]);
+
+            $this->latestCosts->recomputeForSkus($result['touched_skus']);
 
             return [
-                'lines_updated' => $linesUpdated,
+                'lines_updated' => $result['lines_updated'],
+                'total_received_added' => $result['total_received_added'],
+                'already_applied' => false,
+                'prior_total_received_added' => 0,
                 'warnings' => $warnings,
-                'reset' => [
-                    'movements_deleted' => $reset['movements_deleted'],
-                    'lots_deleted' => $reset['lots_deleted'],
-                    'qty_received_cleared' => $reset['qty_received_cleared'],
-                ],
             ];
         });
     }
 
     /**
-     * @param  Collection<int, PurchaseOrderItem>  $items
+     * @return array{
+     *   lines_updated:int,
+     *   total_received_added:int,
+     *   already_applied:bool,
+     *   prior_total_received_added:int,
+     *   warnings:list<array<string, mixed>>
+     * }
      */
-    private function clearQtyReceivedOnAllLines(Collection $items): int
-    {
-        $n = 0;
-        foreach ($items as $item) {
-            $item->qty_received = null;
-            $item->qty_damaged = 0;
-            $this->purchaseOrders->saveItem($item);
-            $n++;
+    private function alreadyAppliedResult(
+        int $purchaseOrderId,
+        PurchaseOrderInventoryCheckApplication $application,
+    ): array {
+        if ((int) $application->purchase_order_id !== $purchaseOrderId) {
+            throw new PurchaseOrderInventoryCheckApplicationException(
+                'This inventory check has already been applied to another purchase order.',
+            );
         }
 
-        return $n;
+        return [
+            'lines_updated' => 0,
+            'total_received_added' => 0,
+            'already_applied' => true,
+            'prior_total_received_added' => (int) $application->total_received_added,
+            'warnings' => [],
+        ];
     }
 
     /**
@@ -106,13 +128,21 @@ final class PurchaseOrderApplyInventoryCheckService
      * @param  Collection<int, PurchaseOrderItem>  $items
      * @param  array<string, int>  $qtyBySku
      * @param  list<array<string, mixed>>  $warnings
+     * @return array{
+     *   lines_updated:int,
+     *   total_received_added:int,
+     *   touched_skus:list<string>
+     * }
      */
-    private function overwriteQtyReceivedFromCheck(
+    private function addQtyReceivedFromCheck(
         Collection $items,
         array $qtyBySku,
         array &$warnings,
-    ): int {
+    ): array {
         $linesUpdated = 0;
+        $totalReceivedAdded = 0;
+        $touchedSkus = [];
+
         foreach ($items as $item) {
             $sku = $this->normalizeSku((string) $item->sku);
             if ($sku === '') {
@@ -125,21 +155,26 @@ final class PurchaseOrderApplyInventoryCheckService
             }
 
             if (! isset($qtyBySku[$sku])) {
-                $warnings[] = [
-                    'kind' => 'po_line_no_inventory_match',
-                    'purchase_order_item_id' => (int) $item->id,
-                    'sku' => $sku,
-                ];
-
                 continue;
             }
 
-            $item->qty_received = $qtyBySku[$sku];
+            $qtyToAdd = max(0, $qtyBySku[$sku]);
+            if ($qtyToAdd <= 0) {
+                continue;
+            }
+
+            $item->qty_received = (int) ($item->qty_received ?? 0) + $qtyToAdd;
             $this->purchaseOrders->saveItem($item);
             $linesUpdated++;
+            $totalReceivedAdded += $qtyToAdd;
+            $touchedSkus[] = $sku;
         }
 
-        return $linesUpdated;
+        return [
+            'lines_updated' => $linesUpdated,
+            'total_received_added' => $totalReceivedAdded,
+            'touched_skus' => array_values(array_unique($touchedSkus)),
+        ];
     }
 
     /**

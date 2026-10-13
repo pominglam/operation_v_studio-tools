@@ -1,0 +1,156 @@
+{
+    "mode": "dry-run",
+    "dryRun": [
+        {
+            "handle": "entry-grade-eg",
+            "gid": "gid:\/\/shopify\/Collection\/680383053905",
+            "collectionTitle": "Entry Grade",
+            "currentSeoTitle": "Entry Grade Gundam Model Kits & Gunpla | Operation V Studio",
+            "newSeoTitle": "Entry Grade Gundam Model Kits & Gunpla | Operation V Studio",
+            "currentMetaDescription": "Shop Entry Grade Gundam model kits and Gunpla onlineΓÇöbeginner-friendly builds with shipping across Canada and pickup in Montreal.",
+            "newMetaDescription": "Shop Entry Grade Gundam model kits and Gunpla onlineΓÇöbeginner-friendly builds with shipping across Canada and pickup in Montreal.",
+            "otherFieldsChanging": "NONE"
+        },
+        {
+            "handle": "high-grade-hg",
+            "gid": "gid:\/\/shopify\/Collection\/680259092561",
+            "collectionTitle": "High Grade (HG)",
+            "currentSeoTitle": "HG Gundam Model Kits & High Grade Gunpla | Operation V Studio",
+            "newSeoTitle": "HG Gundam Model Kits & High Grade Gunpla | Operation V Studio",
+            "currentMetaDescription": "Shop HG Gundam model kits and High Grade Gunpla in 1\/144 scale across popular series. Canada-wide shipping and Montreal pickup from Operation V Studio.",
+            "newMetaDescription": "Shop HG Gundam model kits and High Grade Gunpla in 1\/144 scale across popular series. Canada-wide shipping and Montreal pickup from Operation V Studio.",
+            "otherFieldsChanging": "NONE"
+        },
+        {
+            "handle": "real-grade-rg",
+            "gid": "gid:\/\/shopify\/Collection\/680259256401",
+            "collectionTitle": "Real Grade (RG)",
+            "currentSeoTitle": "RG Gundam Model Kits & Real Grade Gunpla | Operation V Studio",
+            "newSeoTitle": "RG Gundam Model Kits & Real Grade Gunpla | Operation V Studio",
+            "currentMetaDescription": "Shop RG Gundam model kits and Real Grade Gunpla with detailed 1\/144 builds from popular series. Canada-wide shipping and Montreal pickup.",
+            "newMetaDescription": "Shop RG Gundam model kits and Real Grade Gunpla with detailed 1\/144 builds from popular series. Canada-wide shipping and Montreal pickup.",
+            "otherFieldsChanging": "NONE"
+        },
+        {
+            "handle": "master-grade-mg",
+            "gid": "gid:\/\/shopify\/Collection\/680259190865",
+            "collectionTitle": "Master Grade (MG)",
+            "currentSeoTitle": "MG Gundam Model Kits & Master Grade Gunpla | Operation V Studio",
+            "newSeoTitle": "MG Gundam Model Kits & Master Grade Gunpla | Operation V Studio",
+            "currentMetaDescription": "Shop MG Gundam model kits and Master Grade Gunpla, including 1\/100 builds and Ver.Ka releases. Canada-wide shipping and Montreal pickup.",
+            "newMetaDescription": "Shop MG Gundam model kits and Master Grade Gunpla, including 1\/100 builds and Ver.Ka releases. Canada-wide shipping and Montreal pickup.",
+            "otherFieldsChanging": "NONE"
+        },
+        {
+            "handle": "perfect-grade-pg",
+            "gid": "gid:\/\/shopify\/Collection\/680259158097",
+            "collectionTitle": "Perfect Grade (PG)",
+            "currentSeoTitle": "PG Gundam Model Kits & Perfect Grade Gunpla | Operation V Studio",
+            "newSeoTitle": "PG Gundam Model Kits & Perfect Grade Gunpla | Operation V Studio",
+            "currentMetaDescription": "Shop PG Gundam model kits and Perfect Grade Gunpla in 1\/60 scale, including PG Unleashed. Canada-wide shipping and Montreal pickup.",
+            "newMetaDescription": "Shop PG Gundam model kits and Perfect Grade Gunpla in 1\/60 scale, including PG Unleashed. Canada-wide shipping and Montreal pickup.",
+            "otherFieldsChanging": "NONE"
+        },
+        {
+            "handle": "sd-gundam",
+            "gid": "gid:\/\/shopify\/Collection\/696961630289",
+            "collectionTitle": "SD Gundam",
+            "currentSeoTitle": "SD Gundam Model Kits & Gunpla | Operation V Studio",
+            "newSeoTitle": "SD Gundam Model Kits & Gunpla | Operation V Studio",
+            "currentMetaDescription": "Shop SD Gundam model kits and Gunpla, including EX-Standard, Cross Silhouette, BB Senshi and SDW Heroes. Shipping across Canada; Montreal pickup.",
+            "newMetaDescription": "Shop SD Gundam model kits and Gunpla, including EX-Standard, Cross Silhouette, BB Senshi and SDW Heroes. Shipping across Canada; Montreal pickup.",
+            "otherFieldsChanging": "NONE"
+        },
+        {
+            "handle": "gundam-universal-century",
+            "gid": "gid:\/\/shopify\/Collection\/696962089041",
+            "collectionTitle": "Gundam Universal Century",
+            "currentSeoTitle": "Universal Century Gundam Model Kits & Gunpla | Operation V Studio",
+            "newSeoTitle": "Universal Century Gundam Model Kits & Gunpla | Operation V Studio",
+            "currentMetaDescription": "Shop Universal Century Gundam model kits and Gunpla across HG, RG, MG and more, from Mobile Suit Gundam to Unicorn. Canada-wide shipping.",
+            "newMetaDescription": "Shop Universal Century Gundam model kits and Gunpla across HG, RG, MG and more, from Mobile Suit Gundam to Unicorn. Canada-wide shipping.",
+            "otherFieldsChanging": "NONE"
+        },
+        {
+            "handle": "gundam-seed",
+            "gid": "gid:\/\/shopify\/Collection\/696962121809",
+            "collectionTitle": "Gundam SEED",
+            "currentSeoTitle": "Gundam SEED Model Kits & Gunpla | Operation V Studio",
+            "newSeoTitle": "Gundam SEED Model Kits & Gunpla | Operation V Studio",
+            "currentMetaDescription": "Shop Gundam SEED and SEED Destiny model kits and Gunpla across HGCE, RG, MG and more. Canada-wide shipping and Montreal pickup.",
+            "newMetaDescription": "Shop Gundam SEED and SEED Destiny model kits and Gunpla across HGCE, RG, MG and more. Canada-wide shipping and Montreal pickup.",
+            "otherFieldsChanging": "NONE"
+        },
+        {
+            "handle": "gundam-wing",
+            "gid": "gid:\/\/shopify\/Collection\/696962154577",
+            "collectionTitle": "Gundam Wing",
+            "currentSeoTitle": "Gundam Wing Model Kits & Gunpla | Operation V Studio",
+            "newSeoTitle": "Gundam Wing Model Kits & Gunpla | Operation V Studio",
+            "currentMetaDescription": "Shop Gundam Wing and Endless Waltz model kits and Gunpla across EG, HG, RG, MG and more. Canada-wide shipping and Montreal pickup.",
+            "newMetaDescription": "Shop Gundam Wing and Endless Waltz model kits and Gunpla across EG, HG, RG, MG and more. Canada-wide shipping and Montreal pickup.",
+            "otherFieldsChanging": "NONE"
+        },
+        {
+            "handle": "gundam-00",
+            "gid": "gid:\/\/shopify\/Collection\/696962187345",
+            "collectionTitle": "Gundam 00",
+            "currentSeoTitle": "Gundam 00 Model Kits & Gunpla | Operation V Studio",
+            "newSeoTitle": "Gundam 00 Model Kits & Gunpla | Operation V Studio",
+            "currentMetaDescription": "Shop Gundam 00 model kits and Gunpla across HG, RG, MG, MGSD and more, including Exia and 00 Raiser. Canada-wide shipping.",
+            "newMetaDescription": "Shop Gundam 00 model kits and Gunpla across HG, RG, MG, MGSD and more, including Exia and 00 Raiser. Canada-wide shipping.",
+            "otherFieldsChanging": "NONE"
+        },
+        {
+            "handle": "gundam-witch-from-mercury",
+            "gid": "gid:\/\/shopify\/Collection\/696962252881",
+            "collectionTitle": "Gundam The Witch from Mercury",
+            "currentSeoTitle": "Witch from Mercury Model Kits & Gunpla | Operation V Studio",
+            "newSeoTitle": "Witch from Mercury Model Kits & Gunpla | Operation V Studio",
+            "currentMetaDescription": "Shop Witch from Mercury model kits and Gunpla, including Gundam Aerial, Calibarn and more. Canada-wide shipping and Montreal pickup.",
+            "newMetaDescription": "Shop Witch from Mercury model kits and Gunpla, including Gundam Aerial, Calibarn and more. Canada-wide shipping and Montreal pickup.",
+            "otherFieldsChanging": "NONE"
+        },
+        {
+            "handle": "30-minutes-missions",
+            "gid": "gid:\/\/shopify\/Collection\/696962285649",
+            "collectionTitle": "30 Minutes Missions",
+            "currentSeoTitle": "30 Minutes Missions (30MM) Model Kits | Operation V Studio",
+            "newSeoTitle": "30 Minutes Missions (30MM) Model Kits | Operation V Studio",
+            "currentMetaDescription": "Shop Bandai 30 Minutes Missions (30MM) model kits, option parts and weapons for customizable 1\/144 mecha builds. Shipping across Canada.",
+            "newMetaDescription": "Shop Bandai 30 Minutes Missions (30MM) model kits, option parts and weapons for customizable 1\/144 mecha builds. Shipping across Canada.",
+            "otherFieldsChanging": "NONE"
+        },
+        {
+            "handle": "30-minutes-sisters",
+            "gid": "gid:\/\/shopify\/Collection\/696962351185",
+            "collectionTitle": "30 Minutes Sisters",
+            "currentSeoTitle": "30 Minutes Sisters (30MS) Model Kits | Operation V Studio",
+            "newSeoTitle": "30 Minutes Sisters (30MS) Model Kits | Operation V Studio",
+            "currentMetaDescription": "Shop Bandai 30 Minutes Sisters (30MS) character model kits, body parts, hair parts and accessories. Shipping across Canada; Montreal pickup.",
+            "newMetaDescription": "Shop Bandai 30 Minutes Sisters (30MS) character model kits, body parts, hair parts and accessories. Shipping across Canada; Montreal pickup.",
+            "otherFieldsChanging": "NONE"
+        },
+        {
+            "handle": "pokemon",
+            "gid": "gid:\/\/shopify\/Collection\/680259616849",
+            "collectionTitle": "Pok├⌐mon",
+            "currentSeoTitle": "Pok├⌐mon Model Kits & Bandai Plastic Kits | Operation V Studio",
+            "newSeoTitle": "Pok├⌐mon Model Kits & Bandai Plastic Kits | Operation V Studio",
+            "currentMetaDescription": "Shop Bandai Pok├⌐mon model kits and plastic kits, including Pok├⌐mon Quick!! and fan-favourite characters. Shipping across Canada; Montreal pickup.",
+            "newMetaDescription": "Shop Bandai Pok├⌐mon model kits and plastic kits, including Pok├⌐mon Quick!! and fan-favourite characters. Shipping across Canada; Montreal pickup.",
+            "otherFieldsChanging": "NONE"
+        },
+        {
+            "handle": "evangelion",
+            "gid": "gid:\/\/shopify\/Collection\/696994103377",
+            "collectionTitle": "Evangelion",
+            "currentSeoTitle": "Evangelion Model Kits & EVA Plastic Models | Operation V Studio",
+            "newSeoTitle": "Evangelion Model Kits & EVA Plastic Models | Operation V Studio",
+            "currentMetaDescription": "Shop Evangelion model kits and EVA plastic models, including MODEROID releases. Shipping across Canada with pickup in Montreal.",
+            "newMetaDescription": "Shop Evangelion model kits and EVA plastic models, including MODEROID releases. Shipping across Canada with pickup in Montreal.",
+            "otherFieldsChanging": "NONE"
+        }
+    ],
+    "apply": []
+}

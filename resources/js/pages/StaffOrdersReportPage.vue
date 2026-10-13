@@ -233,7 +233,7 @@ onMounted(() => void load());
             after order sync picks up subtotals, or wait for the next incremental sync.
         </div>
 
-        <div class="overflow-hidden rounded-lg border border-slate-200 bg-white">
+        <div class="rounded-lg border border-slate-200 bg-white">
             <div
                 class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3"
             >
@@ -258,9 +258,15 @@ onMounted(() => void load());
             <div v-if="loading" class="px-4 py-3 text-sm text-slate-600">Loading report…</div>
             <div v-else-if="error" class="px-4 py-3 text-sm text-rose-700">{{ error }}</div>
 
-            <div v-else class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-slate-200 text-sm">
-                    <thead class="bg-slate-50">
+            <div v-else class="max-h-[70vh] overflow-auto" data-testid="staff-orders-table-scroll">
+                <table
+                    class="min-w-full divide-y divide-slate-200 text-sm"
+                    data-testid="staff-orders-table"
+                >
+                    <thead
+                        class="sticky top-0 z-20 bg-slate-50 shadow-sm"
+                        data-testid="staff-orders-table-header"
+                    >
                         <tr
                             class="text-left text-xs font-semibold uppercase tracking-wide text-slate-600"
                         >

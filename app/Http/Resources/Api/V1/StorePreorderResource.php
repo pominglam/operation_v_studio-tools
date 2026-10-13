@@ -6,6 +6,7 @@ namespace App\Http\Resources\Api\V1;
 
 use App\Models\StorePreorder;
 use App\Services\StorePreorders\StorePreorderEtaLookup;
+use App\Support\StorePreorders\StorePreorderFutureEta;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -23,12 +24,15 @@ final class StorePreorderResource extends JsonResource
         return [
             'id' => $this->uuid,
             'status' => $this->status,
+            'close_mode' => $this->close_mode ?? 'window',
             'plamod_sku' => $this->plamod_sku,
             'product_id' => $product?->uuid,
             'sku' => $sku,
+            'vendor' => $product?->vendor,
             'product_name' => $product?->description,
             'deposit_percent' => $this->deposit_percent,
             'cap_qty' => $this->cap_qty,
+            'already_ordered_qty' => (int) ($this->already_ordered_qty ?? 0),
             'remaining_qty' => $this->remainingCapQty(),
             'selling_price_cad' => $this->selling_price_cad,
             'po_cost_cad' => $this->po_cost_cad,
@@ -58,10 +62,10 @@ final class StorePreorderResource extends JsonResource
     {
         $stored = $this->eta_date;
         if ($stored instanceof \DateTimeInterface) {
-            return $stored->format('Y-m-d');
+            return StorePreorderFutureEta::normalize($stored->format('Y-m-d'));
         }
         if (is_string($stored) && $stored !== '') {
-            return substr($stored, 0, 10);
+            return StorePreorderFutureEta::normalize(substr($stored, 0, 10));
         }
 
         return app(StorePreorderEtaLookup::class)->forSku((string) $this->plamod_sku);

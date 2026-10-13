@@ -4,12 +4,10 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\DAL\Products\ProductRepository;
-use App\DTOs\Shopify\ShopifyProductPushOptionsDTO;
+use App\DTOs\Products\ModelKitSeriesPatchDTO;
 use App\Models\Product;
-use App\Services\Shopify\Admin\Write\ShopifyProductPushBySkusService;
+use App\Services\Products\ModelKitSeriesApplyService;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
 
 final class ProductsModelKitSeriesApplyCommand extends Command
 {
@@ -19,7 +17,7 @@ final class ProductsModelKitSeriesApplyCommand extends Command
 
     protected $description = 'Apply operator-approved model-kit series patches from JSON, then push affected SKUs to Shopify';
 
-    public function handle(ProductRepository $repo, ShopifyProductPushBySkusService $shopifyPush): int
+    public function handle(ModelKitSeriesApplyService $apply): int
     {
         $path = (string) $this->argument('file');
         if (! is_file($path)) {
@@ -45,8 +43,8 @@ final class ProductsModelKitSeriesApplyCommand extends Command
         }
 
         $dryRun = (bool) $this->option('dry-run');
-        /** @var list<string> */
-        $pushSkus = [];
+        /** @var list<ModelKitSeriesPatchDTO> $patches */
+        $patches = [];
 
         foreach ($decoded as $index => $entry) {
             if (! is_array($entry)) {
@@ -56,14 +54,19 @@ final class ProductsModelKitSeriesApplyCommand extends Command
             }
 
             $sku = isset($entry['sku']) ? trim((string) $entry['sku']) : '';
-            $series = isset($entry['series']) ? trim((string) $entry['series']) : '';
-            $note = isset($entry['note']) ? trim((string) $entry['note']) : '';
-
-            if ($sku === '' || $series === '') {
-                $this->warn("Skipping index {$index}: sku and series required");
+            if ($sku === '' || ! array_key_exists('series', $entry)) {
+                $this->warn("Skipping index {$index}: sku and series key required");
 
                 continue;
             }
+
+            $seriesRaw = $entry['series'];
+            $series = $seriesRaw === null ? null : trim((string) $seriesRaw);
+            if ($series === '') {
+                $series = null;
+            }
+
+            $note = isset($entry['note']) ? trim((string) $entry['note']) : '';
 
             $product = Product::query()->where('sku', $sku)->first();
             if ($product === null) {
@@ -73,18 +76,22 @@ final class ProductsModelKitSeriesApplyCommand extends Command
             }
 
             $before = trim((string) ($product->series ?? ''));
+            $beforeLabel = $before !== '' ? $before : 'null';
+            $afterLabel = $series ?? 'null';
             $this->line("{$sku}: ".($note !== '' ? $note : 'series update'));
-            $this->line('  series: '.($before !== '' ? $before : 'null')." → {$series}");
+            $this->line("  series: {$beforeLabel} → {$afterLabel}");
 
-            if ($dryRun) {
-                continue;
-            }
+            $patches[] = new ModelKitSeriesPatchDTO(
+                sku: $sku,
+                series: $series,
+                reason: $note !== '' ? $note : 'approved json',
+            );
+        }
 
-            DB::transaction(function () use ($product, $series, $repo): void {
-                $product->series = $series;
-                $repo->save($product);
-            });
-            $pushSkus[] = $sku;
+        if ($patches === []) {
+            $this->warn('No rows to apply.');
+
+            return self::SUCCESS;
         }
 
         if ($dryRun) {
@@ -93,33 +100,16 @@ final class ProductsModelKitSeriesApplyCommand extends Command
             return self::SUCCESS;
         }
 
-        if ($pushSkus === []) {
-            $this->warn('No rows applied.');
-
-            return self::SUCCESS;
-        }
-
-        $this->info('Pushing '.count($pushSkus).' SKU(s) to Shopify…');
-        $rows = $shopifyPush->push($pushSkus, new ShopifyProductPushOptionsDTO(
-            info: true,
-            images: false,
-            quantities: false,
-            price: false,
-            publishStatus: false,
-            salesChannels: false,
-        ));
-        $succeeded = count(array_filter($rows, static fn (array $row): bool => $row['action'] !== 'error'));
-        $failed = count($rows) - $succeeded;
-        $this->line("Success: {$succeeded}");
-        $this->line("Failed: {$failed}");
-        foreach ($rows as $row) {
-            if ($row['action'] === 'error') {
-                $this->error("  {$row['sku']}: {$row['tags']}");
-            }
+        $result = $apply->applyPatches($patches, false, true);
+        $this->info('Pushed '.count($result['push_skus']).' SKU(s) to Shopify…');
+        $this->line("Success: {$result['shopify_succeeded']}");
+        $this->line("Failed: {$result['shopify_failed']}");
+        foreach ($result['errors'] as $error) {
+            $this->error("  {$error}");
         }
 
         $this->info('Re-run: php artisan products:model-kit-series-audit');
 
-        return self::SUCCESS;
+        return $result['errors'] === [] ? self::SUCCESS : self::FAILURE;
     }
 }

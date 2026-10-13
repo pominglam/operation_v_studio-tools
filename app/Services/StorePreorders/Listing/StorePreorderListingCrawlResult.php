@@ -16,5 +16,7 @@ final readonly class StorePreorderListingCrawlResult
         public ?string $retailPriceCad,
         public array $imageUrls,
         public string $sourceUrl,
+        public ?string $suggestedSku = null,
+        public ?string $windowEndsOn = null,
     ) {}
 }

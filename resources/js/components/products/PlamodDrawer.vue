@@ -50,7 +50,10 @@ function isBlank(s: string | null | undefined): boolean {
 function htmlToPlainText(html: string): string {
     const el = document.createElement('div');
     el.innerHTML = html;
-    return (el.textContent ?? '').trim();
+    el.querySelectorAll('br').forEach((br) => {
+        br.replaceWith('\n');
+    });
+    return (el.textContent ?? '').replaceAll('\u00a0', ' ').trim();
 }
 
 function escapeHtml(s: string): string {

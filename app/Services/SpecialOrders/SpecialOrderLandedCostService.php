@@ -27,6 +27,7 @@ final class SpecialOrderLandedCostService
         ?string $productCurrency,
         ?string $shippingAmount,
         ?string $shippingCurrency,
+        int $quantity = 1,
     ): array {
         if ($productAmount === null || $productCurrency === null || $shippingAmount === null || $shippingCurrency === null) {
             return [
@@ -43,8 +44,11 @@ final class SpecialOrderLandedCostService
         $productFx = $this->fxRates->rate($productCurrency, SpecialOrderCurrency::CAD);
         $shippingFx = $this->fxRates->rate($shippingCurrency, SpecialOrderCurrency::CAD);
 
-        $productCad = round((float) $productAmount * $productFx, 2);
-        $shippingCad = round((float) $shippingAmount * $shippingFx, 2);
+        $quantity = max(1, $quantity);
+        $unitProductCad = round((float) $productAmount * $productFx, 2);
+        $unitShippingCad = round((float) $shippingAmount * $shippingFx, 2);
+        $productCad = round($unitProductCad * $quantity, 2);
+        $shippingCad = round($unitShippingCad * $quantity, 2);
         $landed = round($productCad + $shippingCad, 2);
 
         return [

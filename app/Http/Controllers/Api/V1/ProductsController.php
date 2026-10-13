@@ -9,6 +9,7 @@ use App\Http\Requests\Api\V1\ProductsIndexRequest;
 use App\Http\Requests\Api\V1\StoreProductRequest;
 use App\Http\Requests\Api\V1\UpdateProductRequest;
 use App\Http\Resources\Api\V1\ProductResource;
+use App\Services\InventorySites\ProductSiteHoldQueryService;
 use App\Services\Products\Exceptions\DuplicateSkuException;
 use App\Services\Products\ProductCreateService;
 use App\Services\Products\ProductsQueryService;
@@ -22,6 +23,7 @@ final class ProductsController extends Controller
         private readonly ProductsQueryService $products,
         private readonly ProductCreateService $creator,
         private readonly ProductUpdateService $updater,
+        private readonly ProductSiteHoldQueryService $siteHolds,
     ) {}
 
     public function index(ProductsIndexRequest $request): AnonymousResourceCollection
@@ -106,39 +108,40 @@ final class ProductsController extends Controller
         $missingLandedCost = (bool) ($request->validated('missing_landed_cost') ?? false);
         $hasLandedCost = (bool) ($request->validated('has_landed_cost') ?? false);
 
-        return ProductResource::collection(
-            $this->products->paginate(
-                $perPage,
-                $search,
-                $mainTypes,
-                $types,
-                $vendors,
-                $missing,
-                $sortBy,
-                $sortDir,
-                $purchaseOrderUuids,
-                $searchTerms,
-                $archivedFilter,
-                $poProductNovelty,
-                $ready,
-                $published,
-                $availableMin,
-                $availableMax,
-                $notArrivedFilter,
-                $notArrivedMinFilter,
-                $reorderFilter,
-                $reorderGtOne,
-                $productFlags,
-                $shipmentMethods,
-                $notArrivedIncludeDraftOrders,
-                $sellingPriceMin,
-                $sellingPriceMax,
-                $missingLandedCost,
-                $hasLandedCost,
-                $request->canonicalTaxonomyFilters(),
-                $request->storePreorderFilter(),
-            ),
+        $paginator = $this->products->paginate(
+            $perPage,
+            $search,
+            $mainTypes,
+            $types,
+            $vendors,
+            $missing,
+            $sortBy,
+            $sortDir,
+            $purchaseOrderUuids,
+            $searchTerms,
+            $archivedFilter,
+            $poProductNovelty,
+            $ready,
+            $published,
+            $availableMin,
+            $availableMax,
+            $notArrivedFilter,
+            $notArrivedMinFilter,
+            $reorderFilter,
+            $reorderGtOne,
+            $productFlags,
+            $shipmentMethods,
+            $notArrivedIncludeDraftOrders,
+            $sellingPriceMin,
+            $sellingPriceMax,
+            $missingLandedCost,
+            $hasLandedCost,
+            $request->canonicalTaxonomyFilters(),
+            $request->storePreorderFilter(),
         );
+        $this->siteHolds->attach($paginator->getCollection());
+
+        return ProductResource::collection($paginator);
     }
 
     public function store(StoreProductRequest $request): JsonResponse

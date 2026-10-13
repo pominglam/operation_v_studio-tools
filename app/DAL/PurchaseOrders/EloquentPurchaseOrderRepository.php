@@ -55,13 +55,18 @@ final class EloquentPurchaseOrderRepository implements PurchaseOrderRepository
     /**
      * @return Collection<int, PurchaseOrderItem>
      */
-    public function itemsForPurchaseOrderId(int $purchaseOrderId): Collection
+    public function itemsForPurchaseOrderId(int $purchaseOrderId, bool $lockForUpdate = false): Collection
     {
-        /** @var Collection<int, PurchaseOrderItem> $items */
-        $items = PurchaseOrderItem::query()
+        $query = PurchaseOrderItem::query()
             ->where('purchase_order_id', '=', $purchaseOrderId)
-            ->orderBy('id')
-            ->get();
+            ->orderBy('id');
+
+        if ($lockForUpdate) {
+            $query->lockForUpdate();
+        }
+
+        /** @var Collection<int, PurchaseOrderItem> $items */
+        $items = $query->get();
 
         return $items;
     }
@@ -316,13 +321,18 @@ final class EloquentPurchaseOrderRepository implements PurchaseOrderRepository
         return $vendors;
     }
 
-    public function findByUuidOrFail(string $uuid): PurchaseOrder
+    public function findByUuidOrFail(string $uuid, bool $lockForUpdate = false): PurchaseOrder
     {
-        /** @var PurchaseOrder|null $po */
-        $po = PurchaseOrder::query()
+        $query = PurchaseOrder::query()
             ->with(['items' => fn ($q) => $q->orderBy('id')->with('purchaseOrder'), 'items.product'])
-            ->where('uuid', '=', $uuid)
-            ->first();
+            ->where('uuid', '=', $uuid);
+
+        if ($lockForUpdate) {
+            $query->lockForUpdate();
+        }
+
+        /** @var PurchaseOrder|null $po */
+        $po = $query->first();
 
         if ($po === null) {
             throw (new ModelNotFoundException)->setModel(PurchaseOrder::class, [$uuid]);

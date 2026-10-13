@@ -130,6 +130,8 @@ final class ShopifyProductCreateFromErpService
             $this->imageSourceVerifier->assertReachable($files);
         }
 
+        ShopifyProductSetPayloadValidator::assertValid($productSet);
+
         $startedAt = microtime(true);
         Log::channel('shopify')->info('shopify.write.product_set.start', [
             'sku' => (string) $product->sku,

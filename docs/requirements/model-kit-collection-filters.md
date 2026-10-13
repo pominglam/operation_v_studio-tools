@@ -1,6 +1,6 @@
 # Model kit collection filters
 
-Client-side OVS filters on **85** ERP-provisioned model-kit smart collections (`ModelKitShelfCatalog`). **Availability** is always the **last** filter — native Shopify `filter.v.availability` only; OVS hides native price/tag facets on these shelves.
+Client-side OVS filters on **89** ERP-provisioned model-kit smart collections (`ModelKitShelfCatalog`). **Availability** is always the **last** filter — native Shopify `filter.v.availability` only; OVS hides native price/tag facets on these shelves.
 
 Regenerate manifests after catalog changes:
 
@@ -13,11 +13,9 @@ Regenerate manifests after catalog changes:
 | --- | --- |
 | Filter order | Custom OVS groups (profile-specific) → **Price** (when present) → **Availability** (Shopify native, always last) |
 | Pagination | 250 products/page on filtered shelves; hidden while any OVS param is active |
-| Matching | Union (OR) of checked values **within** a group; intersection (AND) **across** groups (Grade ∩ Gundam series, etc.). Price and Availability also AND. |
 | URL params | Comma-separated multiselect: `ovs_mk_grade`, `ovs_mk_series`, `ovs_mk_franchise`, `ovs_mk_line`, `ovs_mk_price` |
+| Gundam series | UC + AU + **SD Gundam** (`sd-all` → SDW, Sangoku). Mega-menu Sangoku lands on `ovs_mk_grade=sd&ovs_mk_series=gundam_world_sangoku_soketsuden` and must stay checked. |
 | Product attrs | `data-ovs-mk-grade`, `data-ovs-mk-sublines`, `data-ovs-mk-series`, `data-ovs-mk-lines`, `data-ovs-price-cents` on grid items |
-| Filtered-card Sold out | Client-filtered hub cards (mega menu / `ovs_mk_*`) show Dawn **Sold out** **on the photo** (`position:absolute` overlay) when the kit index `a` flag is unavailable **and** the kit is not an open store preorder (`op`). Index `pc` is **Preorder closed** only when the ERP offer is closed or past `window_ends_on` — zero ERP stock on an **open** preorder is not closed. Preorder closed wins over Sold out. |
-| Listing CTAs | See **[Listing CTAs](#listing-ctas)** below. |
 | Theme path | `OVS_SHOPIFY_THEME_PATH` in `.env`, or sibling `../ovs-shopify-theme` |
 
 ## Profile → filter groups
@@ -99,6 +97,9 @@ Regenerate manifests after catalog changes:
 | `gundam-reconguista-in-g` | Gundam Reconguista in G | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
 | `gundam-x` | After War Gundam X | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
 | `gundam-requiem-for-vengeance` | Gundam: Requiem for Vengeance | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
+| `gundam-sd-franchise` | SD Gundam | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
+| `gundam-sd-world-heroes` | SD Gundam World Heroes | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
+| `gundam-sangoku-soketsuden` | Gundam World Sangoku Soketsuden | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
 | `patlabor` | Patlabor | `franchise-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
 | `macross-delta` | Macross Delta | `franchise-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
 | `armored-trooper-votoms` | Armored Trooper Votoms | `franchise-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
@@ -127,34 +128,9 @@ Regenerate manifests after catalog changes:
 | `mechatrowego` | MechatroWeGo | `brand-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
 | `plamax` | PLAMAX | `brand-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
 | `evangelion` | Evangelion | `brand-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
+| `figure-rise` | Figure-rise | `brand-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
 
 ## Out of scope (not in `ModelKitShelfCatalog`)
 
 - `beginner-kits` — price-rule collection, not `mk:*` shelf
 - `latest-arrivals` — store-wide arrivals, not taxonomy shelf
-
-## Listing CTAs
-
-Every **product listing page** card shows a Dawn full-width quick-add under the price. Labels:
-
-| State | Button | Also on photo |
-| --- | --- | --- |
-| In stock | **Add to cart** | — |
-| Unavailable, not an open store preorder | **Sold out** (disabled) | **Sold out** badge |
-| Open store preorder | **Pre-order** | — |
-| Closed store preorder | **Preorder closed** (disabled) | **Preorder closed** badge |
-
-**Required on**
-
-- Client-filtered MK hubs (`/collections/model-kits?ovs_mk_*` and other MK filter handles) — synthesized JS cards
-- Native collection grids (MK shelves, T&S, Miscellaneous, Pre-orders)
-- Search results
-- PDP related-products row
-- Product pages (PDP buy button)
-
-**Exception — homepage**
-
-- `/` Featured Products and Latest Arrivals: **no** Add to cart / Sold out / Pre-order / Preorder closed button. Photo + title + price only. Photo sold-out badges may still appear.
-- Theme: `templates/index.json` featured-collection `quick_add` = `none`. Do not re-enable without operator approval.
-
-E2e: `listingCtaCases` on every collection listing asserts a CTA on each visible card; homepage is `expectNoCtas`. Sold-out photo-badge geometry stays on filtered hubs.

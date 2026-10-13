@@ -14,6 +14,45 @@ final class SpecialOrderCustomerPricing
 
     public const DEFAULT_DEPOSIT_PERCENT = '20.00';
 
+    public static function formulaSellingPriceCad(
+        ?string $landedCostCad,
+        ?string $merchandiserPriceCad,
+        ?string $merchandiserCommissionOverrideCad,
+        ?string $merchandiserMultiplier,
+        ?string $ourMultiplier,
+        ?string $opvMarginOverrideCad,
+        ?string $opvMarginCapCad,
+        ?string $merchandiserCommissionCapCad,
+    ): ?string {
+        $spread = self::opvSpread(
+            $landedCostCad,
+            $merchandiserPriceCad,
+            $merchandiserCommissionOverrideCad,
+            $merchandiserMultiplier,
+            $merchandiserCommissionCapCad,
+        );
+        if ($spread === null) {
+            return null;
+        }
+
+        $margin = self::ourCommission(
+            $landedCostCad,
+            $merchandiserPriceCad,
+            null,
+            $opvMarginOverrideCad,
+            $merchandiserMultiplier,
+            $ourMultiplier,
+            $merchandiserCommissionOverrideCad,
+            $opvMarginCapCad,
+            $merchandiserCommissionCapCad,
+        );
+        if ($margin === null) {
+            return null;
+        }
+
+        return number_format((float) $spread + (float) $margin, 2, '.', '');
+    }
+
     public static function opvSpread(
         ?string $landedCostCad,
         ?string $merchandiserPriceCad,

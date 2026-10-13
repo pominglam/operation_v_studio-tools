@@ -58,6 +58,9 @@ export type PlamodRestockNewRow = {
     price_missing: boolean;
     image_url: string | null;
     plamod_pdp_url: string | null;
+    po_due_date?: string | null;
+    eta_date?: string | null;
+    price_preorder?: string | null;
 };
 
 export type PlamodRestockTotals = {
@@ -181,7 +184,7 @@ export const MAINTAIN_TOOLTIP =
     'Target stock level in ERP. Edit here to update maintain qty; suggested reorder recalculates on save.';
 
 export const NOT_ARRIVED_TOOLTIP =
-    'Qty ordered on purchase orders not yet fully on shelves. Received-but-not-shelved quantities remain included. Draft POs are excluded (ordered or shipped POs only).';
+    'Remaining qty on ordered or shipped purchase orders: Qty ordered minus Qty applied to inventory. Draft POs are excluded.';
 
 export const PREORDER_COMMITTED_TOOLTIP =
     'Qty already committed on PLAMOD preorders (your PLAMOD account). Hover or click the number to see ETA breakdown by offer. Distinct from Not arrived (ERP open POs).';

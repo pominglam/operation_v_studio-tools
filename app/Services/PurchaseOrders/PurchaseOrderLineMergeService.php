@@ -169,6 +169,9 @@ final class PurchaseOrderLineMergeService
         $survivor->qty_damaged = array_sum(
             array_map(static fn (PurchaseOrderItem $i): int => (int) $i->qty_damaged, $all),
         );
+        $survivor->qty_applied_to_inventory = array_sum(
+            array_map(static fn (PurchaseOrderItem $i): int => (int) $i->qty_applied_to_inventory, $all),
+        );
 
         $survivor->unit_cost = $this->weightedAverageDecimal($unitCostPairs);
         $survivor->vendor_unit_cost = $this->weightedAverageDecimal($vendorCostPairs);

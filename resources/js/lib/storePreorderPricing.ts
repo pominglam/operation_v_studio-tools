@@ -31,6 +31,23 @@ export function multiplierFromSellAndLanded(
     return (sell / cost).toFixed(2);
 }
 
+export function suggestedSellFromLanded(
+    landed: string | number | null | undefined,
+    multiplier: number,
+): string | null {
+    const cost = parseMoney(landed);
+    if (cost === null || cost <= 0 || !Number.isFinite(multiplier) || multiplier <= 0) {
+        return null;
+    }
+
+    const target = cost * multiplier;
+    const low = Math.floor(target) - 0.01;
+    const high = Math.floor(target) + 0.99;
+    const pick = Math.abs(high - target) <= Math.abs(target - low) ? high : low;
+
+    return Math.max(0.99, pick).toFixed(2);
+}
+
 export function formatShippingPercentLabel(shippingPercent: number): string {
     if (!Number.isFinite(shippingPercent)) {
         return '5%';

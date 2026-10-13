@@ -55,6 +55,7 @@ export const ADMIN_NAV_ENTRIES: NavEntry[] = [
                 routeIs('store-preorders'),
                 routeIs('product-taxonomy'),
                 pathStartsWith('/inventory-check'),
+                pathStartsWith('/inventory-sites') || pathStartsWith('/inventory-placements'),
                 pathStartsWith('/price-research'),
             ]),
         children: [
@@ -81,6 +82,13 @@ export const ADMIN_NAV_ENTRIES: NavEntry[] = [
                 label: 'Inventory Check',
                 path: '/inventory-check',
                 isActive: pathStartsWith('/inventory-check'),
+            },
+            {
+                id: 'inventory-sites',
+                label: 'Sites',
+                path: '/inventory-sites',
+                isActive:
+                    pathStartsWith('/inventory-sites') || pathStartsWith('/inventory-placements'),
             },
             {
                 id: 'price-research',

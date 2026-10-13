@@ -20,6 +20,18 @@ final class ModelKitCollectionFilterHubNavigation
         'master-grade-mg' => ['grades' => ['mg']],
         'gunpla-option-parts' => ['grades' => ['option-parts']],
         'action-base' => ['grades' => ['action-base']],
+        'gundam-sd-franchise' => [
+            'grades' => ['sd'],
+            'series' => ['sd-all'],
+        ],
+        'gundam-sd-world-heroes' => [
+            'grades' => ['sd'],
+            'series' => ['sd_gundam_world_heroes'],
+        ],
+        'gundam-sangoku-soketsuden' => [
+            'grades' => ['sd'],
+            'series' => ['gundam_world_sangoku_soketsuden'],
+        ],
     ];
 
     /** Handles that stay on their own collection (not redirected to hub). */
@@ -29,13 +41,28 @@ final class ModelKitCollectionFilterHubNavigation
 
     /** Shelves with a working Shopify smart collection — mega menu uses /collections/{handle}. */
     private const ABSOLUTE_SHELF_HANDLES = [
+        'entry-grade-eg',
+        'high-grade-hg',
+        'real-grade-rg',
+        'master-grade-mg',
+        'perfect-grade-pg',
+        'sd-gundam',
+        'gundam-universal-century',
+        'gundam-seed',
+        'gundam-wing',
+        'gundam-00',
+        'gundam-witch-from-mercury',
+        '30-minutes-missions',
+        '30-minutes-sisters',
+        'pokemon',
+        'evangelion',
         'gunpla-option-parts',
         'action-base',
+        'figure-rise',
     ];
 
     /** Shelves kept in ERP/catalog but hidden from mega menu + facet grade list until stocked. */
     private const CUSTOMER_HIDDEN_CATALOG_KEYS = [
-        'sd-g-generation',
     ];
 
     /** Hub-only grade prefilters (no dedicated Shopify collection shelf). */
@@ -275,6 +302,7 @@ final class ModelKitCollectionFilterHubNavigation
             'mechatrowego',
             'evangelion',
             'one_piece',
+            'figure_rise',
         ], true);
     }
 
@@ -333,6 +361,9 @@ final class ModelKitCollectionFilterHubNavigation
             'gundam-reconguista-in-g' => 'gundam_reconguista_in_g_series_url',
             'gundam-x' => 'gundam_x_series_url',
             'gundam-requiem-for-vengeance' => 'gundam_requiem_for_vengeance_series_url',
+            'gundam-sd-franchise' => 'gundam_sd_franchise_series_url',
+            'gundam-sd-world-heroes' => 'gundam_sd_world_heroes_series_url',
+            'gundam-sangoku-soketsuden' => 'gundam_sangoku_soketsuden_series_url',
             '30-minutes-missions' => 'thirty_mm_url',
             '30-minutes-armored-core' => 'thirty_mm_armored_core_url',
             '30-minutes-sisters' => 'thirty_ms_url',

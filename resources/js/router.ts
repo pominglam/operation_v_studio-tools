@@ -13,6 +13,8 @@ import InventoryByMainTypeReportPage from './pages/InventoryByMainTypeReportPage
 import SyncProgressPage from './pages/SyncProgressPage.vue';
 import InventoryCheckPage from './pages/InventoryCheckPage.vue';
 import InventoryCheckDetailPage from './pages/InventoryCheckDetailPage.vue';
+import InventorySitesPage from './pages/InventorySitesPage.vue';
+import InventorySiteDetailPage from './pages/InventorySiteDetailPage.vue';
 import PurchaseOrdersPage from './pages/PurchaseOrdersPage.vue';
 import PurchaseOrderDetailPage from './pages/PurchaseOrderDetailPage.vue';
 import PurchaseOrderDetailBetaPage from './pages/PurchaseOrderDetailBetaPage.vue';
@@ -25,6 +27,7 @@ import PlamodRestockPage from './pages/PlamodRestockPage.vue';
 import SpecialOrdersPage from './pages/SpecialOrdersPage.vue';
 import SpecialOrderDetailPage from './pages/SpecialOrderDetailPage.vue';
 import EmployeeInventoryCountPage from './pages/EmployeeInventoryCountPage.vue';
+import ProductTaxonomyReviewPage from './pages/ProductTaxonomyReviewPage.vue';
 import { currentAccessRole } from './lib/accessRole';
 
 const accessRole = currentAccessRole();
@@ -42,7 +45,7 @@ const routes: RouteRecordRaw[] = [
     {
         path: '/products/taxonomy',
         name: 'product-taxonomy',
-        component: () => import('./pages/ProductTaxonomyReviewPage.vue'),
+        component: ProductTaxonomyReviewPage,
     },
     { path: '/purchase-orders', name: 'purchase-orders', component: PurchaseOrdersPage },
     { path: '/orders', name: 'shopify-orders', component: ShopifyOrdersPage },
@@ -73,6 +76,18 @@ const routes: RouteRecordRaw[] = [
         name: 'inventory-check-detail',
         component: InventoryCheckDetailPage,
     },
+    {
+        path: '/inventory-sites',
+        name: 'inventory-sites',
+        component: InventorySitesPage,
+    },
+    {
+        path: '/inventory-sites/:id',
+        name: 'inventory-site-detail',
+        component: InventorySiteDetailPage,
+    },
+    { path: '/inventory-placements', redirect: '/inventory-sites' },
+    { path: '/inventory-placements/:id', redirect: '/inventory-sites' },
     { path: '/price-research', name: 'price-research', component: PriceResearchPage },
     {
         path: '/price-research/reports',

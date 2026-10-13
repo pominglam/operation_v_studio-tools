@@ -22,15 +22,90 @@ it('infers Gundam Unicorn from title', function (): void {
         ->and($proposal->confidence)->toBe('high');
 });
 
-it('prefers SEED DESTINY over generic SEED', function (): void {
+it('keeps Seed Destiny kits under Gundam SEED', function (): void {
     $product = new Product(['subline' => 'HGCE']);
     $text = 'HGCE GUNDAM SEED DESTINY STRIKE FREEDOM';
 
     $proposal = $this->inference->infer($product, $text);
 
     expect($proposal)->not->toBeNull()
-        ->and($proposal->erpSeries)->toBe('Gundam Seed Destiny')
-        ->and($proposal->tagSlug)->toBe('gundam_seed_destiny');
+        ->and($proposal->erpSeries)->toBe('Gundam SEED')
+        ->and($proposal->tagSlug)->toBe('gundam_seed');
+});
+
+it('lumps Narrative kits into Gundam Unicorn but keeps Next UC separate', function (): void {
+    $narrative = $this->inference->infer(
+        new Product(['description' => 'HG UNICORN GUNDAM 03 PHENEX NARRATIVE VER.']),
+        'HG UNICORN GUNDAM 03 PHENEX NARRATIVE VER.',
+    );
+    $nextUc = $this->inference->infer(
+        new Product(['description' => 'HG MOBILE SUIT GUNDAM NARRATIVE (UC)']),
+        'HG MOBILE SUIT GUNDAM NARRATIVE (UC)',
+    );
+
+    expect($narrative?->erpSeries)->toBe('Gundam Unicorn')
+        ->and($nextUc?->erpSeries)->toBe('Mobile Suit Gundam Narrative (UC)');
+});
+
+it('uses Sangoku and SDW as franchise series on SD kits not Wing', function (): void {
+    $sangoku = new Product([
+        'grade' => 'SD',
+        'description' => 'SD SANGOKU SOKETSUDEN [04] CAO CAO WING GUNDAM',
+        'series' => 'SD Gundam',
+    ]);
+    $sdw = new Product([
+        'grade' => 'SD',
+        'description' => 'SDW HEROES MUSHA GUNDAM THE 78th',
+        'series' => 'SD Gundam',
+    ]);
+
+    $sangokuProposal = $this->inference->infer($sangoku, $this->inference->searchableText($sangoku));
+    $sdwProposal = $this->inference->infer($sdw, $this->inference->searchableText($sdw));
+
+    expect($sangokuProposal?->erpSeries)->toBe('Gundam World Sangoku Soketsuden')
+        ->and($sdwProposal?->erpSeries)->toBe('SD Gundam World Heroes');
+});
+
+it('maps Endless Waltz kits to Gundam Wing series', function (): void {
+    $product = new Product(['subline' => 'MG']);
+    $text = 'MG WING GUNDAM ZERO EW ENDLESS WALTZ';
+
+    $proposal = $this->inference->infer($product, $text);
+
+    expect($proposal)->not->toBeNull()
+        ->and($proposal->erpSeries)->toBe('Gundam Wing')
+        ->and($proposal->tagSlug)->toBe('gundam_wing');
+});
+
+it('keeps HGBF kits on Build Fighters when the title names a Wing mobile suit', function (): void {
+    $product = new Product(['subline' => 'HGBF', 'description' => 'HGBF 1/144 GUNDAM FENICE']);
+    $text = $this->inference->searchableText($product);
+
+    $proposal = $this->inference->infer($product, $text);
+
+    expect($proposal)->not->toBeNull()
+        ->and($proposal->erpSeries)->toBe('Gundam Build Fighters')
+        ->and($proposal->ruleId)->toBe('line:hgbf');
+});
+
+it('prefers Getter Robo over Mazinger signals', function (): void {
+    $product = new Product(['description' => 'HG GETTER ROBO']);
+    $text = $this->inference->searchableText($product);
+
+    $proposal = $this->inference->infer($product, $text);
+
+    expect($proposal)->not->toBeNull()
+        ->and($proposal->erpSeries)->toBe('Getter Robo');
+});
+
+it('groups Crossbone kits under Crossbone Gundam', function (): void {
+    $product = new Product(['description' => 'MG 1/100 CROSSBONE GUNDAM X1 VER.KA']);
+    $text = $this->inference->searchableText($product);
+
+    $proposal = $this->inference->infer($product, $text);
+
+    expect($proposal)->not->toBeNull()
+        ->and($proposal->erpSeries)->toBe('Mobile Suit Crossbone Gundam');
 });
 
 it('infers Iron-Blooded Orphans from Barbatos', function (): void {
@@ -40,13 +115,19 @@ it('infers Iron-Blooded Orphans from Barbatos', function (): void {
     $proposal = $this->inference->infer($product, $text);
 
     expect($proposal)->not->toBeNull()
-        ->and($proposal->erpSeries)->toBe('Iron-Blooded Orphans');
+        ->and($proposal->erpSeries)->toBe('Mobile Suit Gundam: Iron-Blooded Orphans');
 });
 
 it('normalizes stored series via catalog slug', function (): void {
     $canonical = $this->inference->normalizeStoredSeries('Gundam Seed');
 
     expect($canonical)->toBe('Gundam SEED');
+});
+
+it('collapses stored Endless Waltz series to Gundam Wing', function (): void {
+    $canonical = $this->inference->normalizeStoredSeries('Gundam Wing: Endless Waltz');
+
+    expect($canonical)->toBe('Gundam Wing');
 });
 
 it('overrides stored Votoms series when the title is Asuka Shikinami', function (): void {

@@ -10,6 +10,7 @@ use App\Models\ProductExternalContent;
 use App\Services\PriceResearch\FxRateService;
 use App\Support\Products\ShopifyHandleSlugger;
 use App\Support\Products\Storefront\ProductStorefrontClassifier;
+use App\Support\Shopify\ShopifyPublicBodyHtmlSanitizer;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
@@ -21,6 +22,7 @@ final class ProductExportService
         private readonly ProductRepository $products,
         private readonly FxRateService $fxRates,
         private readonly ProductStorefrontClassifier $storefrontClassifier,
+        private readonly ShopifyPublicBodyHtmlSanitizer $bodySanitizer,
     ) {}
 
     /**
@@ -537,16 +539,7 @@ final class ProductExportService
 
     private function normalizeBodyHtmlForShopify(string $html): string
     {
-        $html = trim($html);
-        if ($html === '') {
-            return '';
-        }
-
-        $html = preg_replace('#<\s*br\s*/?\s*>#i', '', $html) ?? $html;
-        $html = str_replace('Â ', ' ', $html);
-        $html = preg_replace('/[ \t\r\n]+/', ' ', $html) ?? $html;
-
-        return trim($html);
+        return $this->bodySanitizer->sanitize($html);
     }
 
     private function toFloatOrNull(string|int|float|null $value): ?float

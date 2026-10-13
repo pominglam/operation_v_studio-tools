@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Plamod;
 
-use App\Models\PlamodInstockItem;
 use App\Models\PlamodPreorder;
 use App\Services\StorePreorders\Exceptions\StorePreorderOpenException;
 use Illuminate\Database\Eloquent\Builder;
@@ -35,16 +34,10 @@ final class PlamodPreorderLiveWindow
         return $price !== null && trim((string) $price) !== '';
     }
 
-    public function isInStock(string $sku): bool
-    {
-        return PlamodInstockItem::query()->where('sku', '=', trim($sku))->exists();
-    }
-
     public function isConfirmedLivePreorder(PlamodPreorder $row): bool
     {
         return $this->hasPreorderPrice($row->price_preorder)
-            && $this->isWindowOpen($row->po_due_date)
-            && ! $this->isInStock(trim((string) $row->sku));
+            && $this->isWindowOpen($row->po_due_date);
     }
 
     /** @param Builder<PlamodPreorder> $query */
@@ -54,8 +47,7 @@ final class PlamodPreorderLiveWindow
         $query->whereNotNull('price_preorder')
             ->where(function (Builder $q) use ($today): void {
                 $q->whereNull('po_due_date')->orWhereDate('po_due_date', '>=', $today);
-            })
-            ->whereNotIn('sku', PlamodInstockItem::query()->select('sku'));
+            });
     }
 
     /** @param Builder<PlamodPreorder> $query */
@@ -71,12 +63,6 @@ final class PlamodPreorderLiveWindow
         if (! $this->hasPreorderPrice($row->price_preorder)) {
             throw new StorePreorderOpenException(
                 $sku.' is a Plamod stock listing — not a live preorder.',
-            );
-        }
-
-        if ($this->isInStock($sku)) {
-            throw new StorePreorderOpenException(
-                $sku.' is on Plamod in-stock now — not a live preorder.',
             );
         }
 

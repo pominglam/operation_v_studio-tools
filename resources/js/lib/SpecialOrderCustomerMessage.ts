@@ -1,9 +1,9 @@
 import { parseMoney } from './money';
 
 export const SPECIAL_ORDER_CUSTOMER_MESSAGE_PLACEHOLDERS = [
-    '{product_name}',
-    '{price}',
-    '{deposit_percent}',
+    { token: '{product_name}', label: 'product name' },
+    { token: '{price}', label: 'customer price' },
+    { token: '{deposit_percent}', label: 'deposit % (optional)' },
 ] as const;
 
 export const DEFAULT_SPECIAL_ORDER_CUSTOMER_MESSAGE_TEMPLATE = `{product_name} — Special Order
@@ -29,8 +29,13 @@ export function formatSpecialOrderCustomerPriceLabel(
     return `$${formatted} CAD`;
 }
 
-function formatDepositPercentLabel(depositPercent: string | number | null | undefined): string | null {
-    const raw = depositPercent === null || depositPercent === undefined ? '' : String(depositPercent).trim();
+function formatDepositPercentLabel(
+    depositPercent: string | number | null | undefined,
+): string | null {
+    const raw =
+        depositPercent === null || depositPercent === undefined
+            ? ''
+            : String(depositPercent).trim();
     if (raw === '') {
         return null;
     }
@@ -112,16 +117,17 @@ export function buildSpecialOrderCustomerMessage(input: {
     depositPercent: string | number | null | undefined;
     depositAmountOverrideCad?: string | number | null | undefined;
 }): string | null {
-    const template =
-        input.template?.trim() || DEFAULT_SPECIAL_ORDER_CUSTOMER_MESSAGE_TEMPLATE;
+    const template = input.template?.trim() || DEFAULT_SPECIAL_ORDER_CUSTOMER_MESSAGE_TEMPLATE;
 
     return renderSpecialOrderCustomerMessage(template, input);
 }
 
 export function previewSpecialOrderCustomerMessage(template: string): string {
-    return renderSpecialOrderCustomerMessage(template, {
-        productName: 'CCSTOYS EVA 02',
-        customerPriceCad: '580',
-        depositPercent: '20',
-    }) ?? '';
+    return (
+        renderSpecialOrderCustomerMessage(template, {
+            productName: 'CCSTOYS EVA 02',
+            customerPriceCad: '580',
+            depositPercent: '20',
+        }) ?? ''
+    );
 }

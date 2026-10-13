@@ -28,7 +28,7 @@ final class ProductsIndexRequest extends FormRequest
             'po_product_novelty' => ['sometimes', 'string', Rule::in(['all', 'new', 'existing'])],
             'include_archived' => ['sometimes', 'boolean'],
             'archived' => ['sometimes', 'string', Rule::in(['active', 'all', 'archived'])],
-            'store_preorder' => ['sometimes', 'string', Rule::in(['exclude', 'open', 'all'])],
+            'store_preorder' => ['sometimes', 'string', Rule::in(['exclude', 'open', 'all', 'received_once'])],
             'ready' => ['sometimes', 'string', Rule::in(['all', 'ready', 'not_ready'])],
             'published' => ['sometimes', 'string', Rule::in(['all', 'published', 'not_published'])],
             'product_flags' => ['sometimes', 'array'],
@@ -161,7 +161,7 @@ final class ProductsIndexRequest extends FormRequest
     public function storePreorderFilter(): string
     {
         $value = $this->validated('store_preorder');
-        if (is_string($value) && in_array($value, ['open', 'all'], true)) {
+        if (is_string($value) && in_array($value, ['open', 'all', 'received_once'], true)) {
             return $value;
         }
 

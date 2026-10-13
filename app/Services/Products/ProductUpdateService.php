@@ -6,6 +6,7 @@ namespace App\Services\Products;
 
 use App\DAL\Products\ProductRepository;
 use App\Models\Product;
+use App\Services\InventorySites\ProductSiteHoldQueryService;
 use App\Services\Products\Exceptions\DuplicateSkuException;
 use App\Support\Products\ProductHoldQty;
 use Illuminate\Database\QueryException;
@@ -14,6 +15,7 @@ final class ProductUpdateService
 {
     public function __construct(
         private readonly ProductRepository $products,
+        private readonly ProductSiteHoldQueryService $siteHolds,
     ) {}
 
     private function isSkuUniqueViolation(QueryException $e): bool
@@ -165,14 +167,20 @@ final class ProductUpdateService
     public function updateHold(string $uuid, ?int $hold): Product
     {
         $product = $this->products->findByUuidOrFail($uuid);
-        $nextHold = $hold === null ? 0 : max(0, $hold);
-        ProductHoldQty::assertHoldWithinAvailable($nextHold, $product->available_qty);
+        $additional = $hold === null ? 0 : max(0, $hold);
+        $siteQty = $this->siteHolds->siteQtyForProductId((int) $product->id);
+        $total = $additional + $siteQty;
+        ProductHoldQty::assertHoldWithinAvailable($total, $product->available_qty);
 
         $product->fill([
-            'hold_qty' => $nextHold,
+            'additional_hold_qty' => $additional,
+            'hold_qty' => $total,
         ]);
 
-        return $this->products->save($product);
+        $saved = $this->products->save($product);
+        $this->siteHolds->attach([$saved]);
+
+        return $saved;
     }
 
     public function updateReady(string $uuid, bool $isReady): Product

@@ -61,6 +61,7 @@ final class PurchaseOrderItemResource extends JsonResource
             'qty_shipped' => $item->qty_shipped,
             'qty_received' => $item->qty_received,
             'qty_damaged' => $item->qty_damaged,
+            'qty_applied_to_inventory' => (int) ($item->qty_applied_to_inventory ?? 0),
             'available' => $item->getAttribute('product_available') !== null
                 ? (int) $item->getAttribute('product_available')
                 : $item->product?->available_qty,

@@ -53,3 +53,9 @@ Thumbs.db
 
 # Cursor — local AI handoff (never commit)
 .cursor/tmp/
+
+# Local theme mirrors / QA scratch (never commit)
+/storage/tmp-*/
+/storage/contact-form.liquid
+/tmp-*.php
+/public/footer-mobile-options.html

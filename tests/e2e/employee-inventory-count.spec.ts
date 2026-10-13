@@ -25,6 +25,10 @@ test('employee inventory count page scans and edits quantities', async ({
 
     await page.goto('/employee/inventory-count');
     await expect(page.getByTestId('employee-scan-input')).toBeVisible();
+    const sessionId = await page.evaluate(() =>
+        window.localStorage.getItem('employee_inventory_count_session_id'),
+    );
+    expect(sessionId).toBeTruthy();
 
     await page.getByTestId('employee-scan-input').fill(barcode);
     await page.getByTestId('employee-scan-submit').click();
@@ -44,5 +48,65 @@ test('employee inventory count page scans and edits quantities', async ({
 
     await line.getByRole('button', { name: 'Remove' }).click();
     await expect(page.locator('tr', { hasText: sku })).toHaveCount(0);
+
+    const cleanup = await request.delete(`/api/v1/inventory-check/${sessionId}`);
+    expect(cleanup.ok(), 'Employee count session cleanup failed').toBeTruthy();
 });
 
+test('employee inventory count table header stays visible while rows scroll', async ({
+    page,
+    request,
+    trackE2EProductId,
+}) => {
+    const uniq = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const products: Array<{ barcode: string }> = [];
+    for (const index of Array.from({ length: 16 }, (_, value) => value)) {
+        const sku = `E2E-EMP-STICKY-${index}-${uniq}`;
+        const barcode = `86${Date.now()}${String(index).padStart(2, '0')}`.slice(-13);
+        const response = await request.post('/api/v1/products', {
+            data: {
+                sku,
+                barcode,
+                description: `Employee sticky row ${index} ${uniq}`,
+                vendor: 'Plamod',
+                available: index,
+            },
+        });
+        const body = await response.json();
+        expect(response.ok(), `Create row ${index} failed`).toBeTruthy();
+        trackE2EProductId(String(body.data.id));
+        products.push({ barcode });
+    }
+
+    await page.goto('/employee/inventory-count');
+    await expect(page.getByTestId('employee-scan-input')).toBeVisible();
+    const sessionId = await page.evaluate(() =>
+        window.localStorage.getItem('employee_inventory_count_session_id'),
+    );
+    expect(sessionId).toBeTruthy();
+
+    for (const product of products) {
+        const response = await request.post(
+            `/api/v1/inventory-check/employee/sessions/${sessionId}/scan`,
+            { data: { barcode: product.barcode } },
+        );
+        expect(response.ok(), `Scan ${product.barcode} failed`).toBeTruthy();
+    }
+
+    await page.reload();
+    const table = page.getByTestId('employee-inventory-count-table');
+    const scroller = page.getByTestId('employee-inventory-count-table-scroll');
+    const header = page.getByTestId('employee-inventory-count-table-header');
+    const rows = table.locator('tbody tr');
+    await expect(rows).toHaveCount(16);
+    await scroller.evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+    });
+
+    await expect(rows.first()).not.toBeInViewport();
+    await expect(header).toBeInViewport();
+    await expect(header).toHaveCSS('position', 'sticky');
+
+    const cleanup = await request.delete(`/api/v1/inventory-check/${sessionId}`);
+    expect(cleanup.ok(), 'Employee sticky session cleanup failed').toBeTruthy();
+});

@@ -221,6 +221,24 @@ export type MkFiltersManifest = {
 
         closedPath: string;
 
+        noDueDatePath: string;
+
+        noDueDateComboPath: string;
+
+        openMgsdPath: string;
+
+        gundamXSeriesPath: string;
+
+        expectGundamXMinVisibleProducts: number;
+
+        expectGundamXVisibleTextAny: string[];
+
+        expectOpenMgsdVisibleTextAny: string[];
+
+        expectOpenMgsdCta: string;
+
+        expectOpenMgsdOnPhotoBadgeSelector: string;
+
         expectMinVisibleProducts: number;
 
         expectTitle: string;
@@ -228,6 +246,12 @@ export type MkFiltersManifest = {
         brandOtherExpectTitleOnce: string;
 
         expectClosedVisibleTextAny: string[];
+
+        expectNoDueDateVisibleTextAny: string[];
+
+        expectNoDueDateComboVisibleTextAny: string[];
+
+        expectLastOpenedCloseLabel: string;
 
     };
 

@@ -6,6 +6,7 @@ namespace App\Services\StorePreorders;
 
 use App\DAL\Products\ProductRepository;
 use App\DTOs\Products\ProductSellingPriceUpsertContext;
+use App\Models\PlamodInstockItem;
 use App\Models\PlamodPreorder;
 use App\Models\Product;
 use App\Services\Products\Exceptions\DuplicateSkuException;
@@ -62,6 +63,65 @@ final class StorePreorderProductEnsureService
         return ['product' => $product, 'created' => true];
     }
 
+    /**
+     * @return array{product: Product, created: bool}
+     */
+    public function ensureFromInstock(PlamodInstockItem $item, ?string $sellingOverride = null): array
+    {
+        $sku = trim((string) $item->sku);
+        $existing = $this->products->findBySkus([$sku])->first();
+        if ($existing instanceof Product) {
+            $this->applyInstockCostAndPrice($existing, $item, false, $sellingOverride);
+
+            return ['product' => $existing, 'created' => false];
+        }
+
+        try {
+            $product = $this->create->create([
+                'sku' => $sku,
+                'barcode' => $this->nullableTrim($item->barcode),
+                'description' => $this->instockCatalogDescription($item, $sku),
+                'manufacturer' => $this->nullableTrim($item->manufacturer),
+                'series' => $this->nullableTrim($item->series),
+                'vendor' => 'Plamod',
+                'available' => 0,
+            ]);
+        } catch (DuplicateSkuException) {
+            $raced = $this->products->findBySkus([$sku])->first();
+            if ($raced instanceof Product) {
+                $this->applyInstockCostAndPrice($raced, $item, false, $sellingOverride);
+
+                return ['product' => $raced, 'created' => false];
+            }
+
+            throw new DuplicateSkuException('SKU already exists.');
+        }
+
+        $this->applyInstockCostAndPrice($product, $item, true, $sellingOverride);
+
+        return ['product' => $product, 'created' => true];
+    }
+
+    public function sellingPriceFromInstock(PlamodInstockItem $item, ?string $override = null): ?string
+    {
+        $normalized = OpvCatalogPricingSettings::normalizeMoney($override);
+        if ($normalized !== null) {
+            return OpvStandardCatalogPrice::fromEnteredPrice($normalized);
+        }
+
+        return $this->suggestedSell->fromPoCost($this->instockCostBasis($item));
+    }
+
+    public function instockCostBasis(PlamodInstockItem $item): ?string
+    {
+        $value = $item->price_stock;
+        if ($value !== null && trim((string) $value) !== '') {
+            return trim((string) $value);
+        }
+
+        return null;
+    }
+
     public function sellingPriceFromPlamod(PlamodPreorder $plamod, ?string $override = null): ?string
     {
         $normalized = OpvCatalogPricingSettings::normalizeMoney($override);
@@ -113,6 +173,48 @@ final class StorePreorderProductEnsureService
             'CAD',
             new ProductSellingPriceUpsertContext('store_preorder'),
         );
+    }
+
+    private function applyInstockCostAndPrice(
+        Product $product,
+        PlamodInstockItem $item,
+        bool $forceSelling,
+        ?string $sellingOverride,
+    ): void {
+        $cost = $this->instockCostBasis($item);
+        if ($cost !== null && ($product->latest_unit_cost === null || trim((string) $product->latest_unit_cost) === '')) {
+            $product->latest_unit_cost = $cost;
+            $this->products->save($product);
+        }
+
+        $selling = $this->sellingPriceFromInstock($item, $sellingOverride);
+        if ($selling === null) {
+            return;
+        }
+
+        $product->loadMissing('sellingPrice');
+        $hasSelling = $product->sellingPrice !== null && $product->sellingPrice->selling_price !== null;
+        $hasOverride = OpvCatalogPricingSettings::normalizeMoney($sellingOverride) !== null;
+        if (! $forceSelling && ! $hasOverride && $hasSelling) {
+            return;
+        }
+
+        $this->sellingPrices->upsertForProductUuid(
+            $product->uuid,
+            $selling,
+            'CAD',
+            new ProductSellingPriceUpsertContext('store_preorder'),
+        );
+    }
+
+    private function instockCatalogDescription(PlamodInstockItem $item, string $sku): string
+    {
+        $name = trim((string) $item->product_name);
+        if ($name !== '' && strcasecmp($name, $sku) !== 0) {
+            return $name;
+        }
+
+        return $this->nullableTrim($item->series) ?? $sku;
     }
 
     private function catalogDescription(PlamodPreorder $plamod, string $sku): string

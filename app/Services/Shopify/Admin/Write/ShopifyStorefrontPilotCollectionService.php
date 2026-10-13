@@ -84,6 +84,11 @@ final class ShopifyStorefrontPilotCollectionService
             'title' => 'Scribing tools',
             'tag' => StorefrontTag::DEPT_SCRIBING,
         ],
+        'scratch-building' => [
+            'handle' => 'scratch-building',
+            'title' => 'Scratch-building',
+            'tag' => StorefrontTag::DEPT_SCRATCH_BUILDING,
+        ],
         'adhesives' => [
             'handle' => 'adhesives',
             'title' => 'Adhesives',
