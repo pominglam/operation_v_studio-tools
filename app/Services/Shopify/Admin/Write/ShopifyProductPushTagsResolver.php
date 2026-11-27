@@ -7,6 +7,7 @@ namespace App\Services\Shopify\Admin\Write;
 use App\DAL\StorePreorders\StorePreorderRepository;
 use App\Models\Product;
 use App\Services\StorePreorders\StorePreorderShopifyPushOverride;
+use App\Services\StorePreorders\StorePreorderStorefrontEligibility;
 use App\Support\Products\Storefront\ProductStorefrontClassifier;
 use App\Support\Products\Storefront\StorefrontClassification;
 use App\Support\Products\Storefront\StorefrontTag;
@@ -17,6 +18,7 @@ final class ShopifyProductPushTagsResolver
     public function __construct(
         private readonly ProductStorefrontClassifier $classifier,
         private readonly StorePreorderRepository $offers,
+        private readonly StorePreorderStorefrontEligibility $storefrontEligibility,
     ) {}
 
     /**
@@ -31,6 +33,18 @@ final class ShopifyProductPushTagsResolver
         bool $isInfoPush,
     ): ?array {
         if ($isUpdate && ! $isInfoPush) {
+            if ($this->shouldPatchBandaiPosModelKitTags($product, $productGid)) {
+                $classification = $this->classifier->classify($product);
+                $existing = $productGid !== null ? $this->existingTags($productGid) : [];
+                $openStorePreorder = StorePreorderShopifyPushOverride::forProduct($product) !== null;
+
+                return $this->withStorePreorderTag(
+                    $product,
+                    $this->mergeForPush($existing, $classification),
+                    $openStorePreorder,
+                );
+            }
+
             return null;
         }
 
@@ -52,10 +66,16 @@ final class ShopifyProductPushTagsResolver
                 );
             }
 
-            if ($this->hasStorePreorderOffer($product) || $openStorePreorder) {
+            if ($openStorePreorder || $this->storefrontEligibility->shouldExposeAsStorePreorder($product)) {
                 $existing = $productGid !== null ? $this->existingTags($productGid) : [];
 
                 return $this->mergeTagLists($existing, [StorefrontTag::STORE_PREORDER]);
+            }
+
+            if ($this->offers->existsForProductId((int) $product->id)) {
+                $existing = $productGid !== null ? $this->existingTags($productGid) : [];
+
+                return $this->withoutStorePreorderTag($existing);
             }
 
             return null;
@@ -72,21 +92,77 @@ final class ShopifyProductPushTagsResolver
      */
     private function withStorePreorderTag(Product $product, array $tags, bool $forceOpenOfferTag = false): array
     {
-        if (! $forceOpenOfferTag && ! $this->hasStorePreorderOffer($product)) {
-            return $tags;
+        if ($forceOpenOfferTag || $this->storefrontEligibility->shouldExposeAsStorePreorder($product)) {
+            return $this->mergeTagLists($tags, [StorefrontTag::STORE_PREORDER]);
         }
 
-        return $this->mergeTagLists($tags, [StorefrontTag::STORE_PREORDER]);
+        return $this->withoutStorePreorderTag($tags);
     }
 
-    private function hasStorePreorderOffer(Product $product): bool
+    /**
+     * @param  array<int, string>  $tags
+     * @return array<int, string>
+     */
+    private function withoutStorePreorderTag(array $tags): array
     {
-        return $this->offers->existsForProductId((int) $product->id);
+        $needle = strtolower(StorefrontTag::STORE_PREORDER);
+
+        return array_values(array_filter(
+            $tags,
+            static fn (string $tag): bool => strtolower(trim($tag)) !== $needle,
+        ));
     }
 
     /**
      * @return array<int, string>
      */
+    private function shouldPatchBandaiPosModelKitTags(Product $product, ?string $productGid): bool
+    {
+        if (! $this->isBandaiSpiritsModelKit($product)) {
+            return false;
+        }
+
+        if ($productGid === null || trim($productGid) === '') {
+            return true;
+        }
+
+        $existing = $this->existingTags($productGid);
+
+        return ! $this->tagListContains($existing, StorefrontTag::POS_BANDAI_MODEL_KIT);
+    }
+
+    private function isBandaiSpiritsModelKit(Product $product): bool
+    {
+        if (mb_strtolower(trim((string) ($product->manufacturer ?? ''))) !== 'bandai spirits') {
+            return false;
+        }
+
+        if (mb_strtolower(trim((string) ($product->department ?? ''))) === 'model kits') {
+            return true;
+        }
+
+        return mb_strtolower(trim((string) $product->main_type)) === 'model kit';
+    }
+
+    /**
+     * @param  array<int, string>  $tags
+     */
+    private function tagListContains(array $tags, string $needle): bool
+    {
+        $needleKey = strtolower(trim($needle));
+        if ($needleKey === '') {
+            return false;
+        }
+
+        foreach ($tags as $tag) {
+            if (strtolower(trim((string) $tag)) === $needleKey) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function mergeForPush(array $existing, StorefrontClassification $classification): array
     {
         $legacyKeys = [];

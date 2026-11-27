@@ -47,7 +47,33 @@ final readonly class ShopifyProductPushOptionsDTO
         return new self(
             info: true,
             images: true,
-            quantities: true,
+            quantities: false,
+            price: true,
+            publishStatus: true,
+            salesChannels: true,
+        );
+    }
+
+    /** PO Latest Arrivals push — listing/content/collection order; qty only via Apply received. */
+    public static function poWorkflowLatestArrivalsPush(): self
+    {
+        return new self(
+            info: true,
+            images: true,
+            quantities: false,
+            price: true,
+            publishStatus: true,
+            salesChannels: true,
+        );
+    }
+
+    /** Store preorder shelf sync before auto-close — listing without inventory quantity. */
+    public static function storePreorderCloseListingPush(): self
+    {
+        return new self(
+            info: true,
+            images: false,
+            quantities: false,
             price: true,
             publishStatus: true,
             salesChannels: true,

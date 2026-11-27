@@ -25,9 +25,14 @@ import {
 } from './helpers/storefront-mk-collection-filters-manifest';
 
 import {
+    armPreorderFullFixture,
+    assertMatrixListingCta,
     assertPdpHasListingCta,
     assertVisibleListingCardsHaveCtas,
     flattenMkListingCtaCases,
+    flattenMkListingCtaMatrixCases,
+    restorePreorderFullFixture,
+    waitForArmedPreorderFullOnPdp,
 } from './helpers/storefront-listing-cta';
 import { assertUniqueVisibleProductHandles } from './helpers/storefront-unique-product-handles';
 
@@ -35,6 +40,12 @@ const STOREFRONT_BASE_URL =
     process.env.STOREFRONT_BASE_URL ??
     process.env.E2E_STOREFRONT_URL ??
     'https://operationvstudio.com';
+
+/** Manifest paths historically used `&` as the first query separator (`/path&a=1`). */
+function storefrontUrl(path: string): string {
+    const normalized = path.replace(/^(\/[^?&#]+)&/, '$1?');
+    return `${STOREFRONT_BASE_URL}${normalized}`;
+}
 
 const manifest = loadStorefrontMkCollectionFiltersManifest();
 
@@ -558,7 +569,7 @@ async function assertPrefilterStability(
 
     stabilityCase: MkPrefilterStabilityCase & { handle: string },
 ): Promise<void> {
-    await page.goto(`${STOREFRONT_BASE_URL}${stabilityCase.path}`, {
+    await page.goto(storefrontUrl(stabilityCase.path), {
         waitUntil: 'domcontentloaded',
     });
 
@@ -683,6 +694,44 @@ async function assertPrefilterStability(
         );
     }
 
+    if (stabilityCase.expectProductImagesMin !== undefined) {
+        await assertVisibleCardImagesMin(page, stabilityCase.expectProductImagesMin);
+    }
+
+}
+
+async function assertVisibleCardImagesMin(
+    page: import('@playwright/test').Page,
+    min: number,
+): Promise<void> {
+    await expect
+        .poll(
+            async () =>
+                page.evaluate(() => {
+                    let count = 0;
+                    document
+                        .querySelectorAll('#product-grid li.grid__item:not([hidden])')
+                        .forEach((item) => {
+                            const img = item.querySelector('.card__media img');
+                            if (!(img instanceof HTMLImageElement)) {
+                                return;
+                            }
+                            const src = (img.currentSrc || img.src || img.getAttribute('src') || '').trim();
+                            if (
+                                src !== '' &&
+                                (/^https?:\/\//i.test(src) ||
+                                    src.startsWith('//') ||
+                                    src.includes('cdn/shop') ||
+                                    src.includes('cdn.shopify'))
+                            ) {
+                                count += 1;
+                            }
+                        });
+                    return count;
+                }),
+            { timeout: 45000 },
+        )
+        .toBeGreaterThanOrEqual(min);
 }
 
 
@@ -1147,43 +1196,14 @@ test.describe('Storefront MK pre-orders filters', () => {
         await assertUniqueVisibleProductHandles(page);
     });
 
-    test('pre-orders: sold-out MGSD stays on Open until the close date', async ({ page }) => {
-        test.setTimeout(90_000);
-        await page.setViewportSize({ width: 1400, height: 900 });
-        await page.goto(`${STOREFRONT_BASE_URL}${manifest.preorders.openMgsdPath}`, {
-            waitUntil: 'networkidle',
-        });
-        await expect(page.locator('.ovs-ts-collection-title')).toContainText(
-            manifest.preorders.expectTitle,
-        );
-        const grid = page.locator('#product-grid');
-        await expect(grid).not.toHaveClass(/ovs-po-filters-pending/, { timeout: 20000 });
-        const visibleCards = grid.locator(':scope > .grid__item:not([hidden])');
-        await expect(visibleCards).toHaveCount(1);
-        const needle = manifest.preorders.expectOpenMgsdVisibleTextAny[0];
-        await expect(
-            visibleCards
-                .filter({
-                    hasText: new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'),
-                })
-                .first(),
-        ).toBeVisible();
-        await expect(visibleCards.first().locator('.quick-add__submit, button[name="add"]')).toContainText(
-            manifest.preorders.expectOpenMgsdCta,
-        );
-        await assertBadgesOverlapPhoto(
-            page,
-            manifest.preorders.expectOpenMgsdOnPhotoBadgeSelector,
-            1,
-        );
-        await assertUniqueVisibleProductHandles(page);
-    });
+    // Preorder full (open + inventory 0) is covered by listingCtaMatrixCases plp-preorder-full
+    // with the temporary e2e fixture (SKU 5085099 Tactical Kit).
 });
 
 test.describe('Storefront listing CTAs — every MK collection and listing page', () => {
     test.setTimeout(60_000);
 
-    for (const listingCase of flattenMkListingCtaCases()) {
+    for (const listingCase of flattenMkListingCtaCases().filter((c) => !c.needsPreorderFullFixture)) {
         test(listingCase.name, async ({ page }) => {
             test.setTimeout(listingCase.requireFullIndex ? 120_000 : 60_000);
             await page.setViewportSize({ width: 1400, height: 900 });
@@ -1223,14 +1243,59 @@ test.describe('Storefront listing CTAs — every MK collection and listing page'
 });
 
 test.describe('Storefront PDP CTAs — representative product pages', () => {
-    for (const pdpCase of manifest.listingCtaPdpCases ?? []) {
+    for (const pdpCase of (manifest.listingCtaPdpCases ?? []).filter((c) => !c.needsPreorderFullFixture)) {
         test(pdpCase.name, async ({ page }) => {
             await assertPdpHasListingCta(
                 page,
                 `${STOREFRONT_BASE_URL}${pdpCase.path}`,
                 new RegExp(pdpCase.cta, 'i'),
+                {
+                    expectDisabled: pdpCase.expectDisabled,
+                    expectClickWorks: pdpCase.expectClickWorks,
+                },
             );
         });
+    }
+});
+
+test.describe('Storefront CTA matrix — PLP / PDP / search × five states', () => {
+    test.describe.configure({ mode: 'serial', timeout: 180_000 });
+    test.setTimeout(180_000);
+
+    const matrixCases = flattenMkListingCtaMatrixCases();
+    const needsFixture = matrixCases.some((c) => c.needsPreorderFullFixture);
+
+    test.beforeAll(() => {
+        if (needsFixture) {
+            armPreorderFullFixture();
+        }
+    });
+
+    test.afterAll(() => {
+        if (needsFixture) {
+            restorePreorderFullFixture();
+        }
+    });
+
+    let fixtureReady = !needsFixture;
+
+    for (const viewport of [
+        { name: 'mobile', width: 390, height: 844 },
+        { name: 'desktop', width: 1400, height: 900 },
+    ]) {
+        for (const matrixCase of matrixCases) {
+            test(`${viewport.name}: ${matrixCase.name}`, async ({ page }) => {
+                test.setTimeout(
+                    matrixCase.requireFullIndex || matrixCase.needsPreorderFullFixture ? 180_000 : 90_000,
+                );
+                await page.setViewportSize({ width: viewport.width, height: viewport.height });
+                if (matrixCase.needsPreorderFullFixture && !fixtureReady) {
+                    await waitForArmedPreorderFullOnPdp(page);
+                    fixtureReady = true;
+                }
+                await assertMatrixListingCta(page, matrixCase);
+            });
+        }
     }
 });
 

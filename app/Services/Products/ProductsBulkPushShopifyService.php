@@ -73,6 +73,8 @@ final class ProductsBulkPushShopifyService
 
         $batch = Bus::batch($jobs)
             ->name('push_selected_products_shopify')
+            // Database queue driver uses the batch queue for jobs.queue; job onQueue() alone is ignored.
+            ->onQueue(PushSelectedProductToShopifyJob::QUEUE)
             ->allowFailures()
             ->dispatch();
 

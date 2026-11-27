@@ -4,8 +4,15 @@ namespace App\Providers;
 
 use App\Contracts\Inventory\InventorySkuShopifySyncContract;
 use App\Contracts\ShipmentTracking\TrackingBrowser;
+use App\Contracts\Storefront\StorefrontSearchAliasCollectionValidatorInterface;
 use App\DAL\Customers\EloquentShopifyOrderIdentityRepository;
 use App\DAL\Customers\ShopifyOrderIdentityRepository;
+use App\DAL\EventRsvp\EloquentEventRsvpOpeningRepository;
+use App\DAL\EventRsvp\EloquentEventRsvpReservationRepository;
+use App\DAL\EventRsvp\EloquentEventRsvpWaitlistRepository;
+use App\DAL\EventRsvp\EventRsvpOpeningRepository;
+use App\DAL\EventRsvp\EventRsvpReservationRepository;
+use App\DAL\EventRsvp\EventRsvpWaitlistRepository;
 use App\DAL\Inventory\EloquentInventoryRepository;
 use App\DAL\Inventory\InventoryRepository;
 use App\DAL\InventoryChecks\EloquentInventoryCheckRepository;
@@ -20,6 +27,8 @@ use App\DAL\Maintenance\DatabaseBackupRepository;
 use App\DAL\Maintenance\EloquentDatabaseBackupRepository;
 use App\DAL\Maintenance\EloquentMaintenanceNoteRepository;
 use App\DAL\Maintenance\MaintenanceNoteRepository;
+use App\DAL\PlamodStockWatches\EloquentPlamodStockWatchRepository;
+use App\DAL\PlamodStockWatches\PlamodStockWatchRepository;
 use App\DAL\PriceResearch\EloquentPriceResearchQuoteReportRepository;
 use App\DAL\PriceResearch\EloquentPriceResearchRunLogRepository;
 use App\DAL\PriceResearch\EloquentPriceResearchRunRepository;
@@ -54,6 +63,8 @@ use App\DAL\StoreEvents\EloquentStoreEventOrderRepository;
 use App\DAL\StoreEvents\EloquentStoreEventRepository;
 use App\DAL\StoreEvents\StoreEventOrderRepository;
 use App\DAL\StoreEvents\StoreEventRepository;
+use App\DAL\StorefrontSearchAliases\EloquentStorefrontSearchAliasRepository;
+use App\DAL\StorefrontSearchAliases\StorefrontSearchAliasRepository;
 use App\DAL\StoreMarketing\EloquentStoreMarketingNoteRepository;
 use App\DAL\StoreMarketing\StoreMarketingNoteRepository;
 use App\DAL\StorePreorders\EloquentStorePreorderRepository;
@@ -90,6 +101,7 @@ use App\Services\Shopify\CloudflaredTunnel;
 use App\Services\Shopify\CloudflaredTunnelService;
 use App\Services\Shopify\CloudflareQuickTunnelVerifier;
 use App\Services\SpecialOrders\SpecialOrderCompetitorPriceLookupService;
+use App\Services\Storefront\SearchAliases\StorefrontSearchAliasShopifyCollectionValidator;
 use App\Services\StorePreorders\Listing\StorePreorderListingCrawlerRegistry;
 use App\Services\StorePreorders\Listing\StorePreorderPlamodListingCrawler;
 use App\Services\StorePreorders\Listing\StorePreorderShopifyListingCrawler;
@@ -129,6 +141,15 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(TcgEventRepository::class, EloquentTcgEventRepository::class);
         $this->app->bind(SpecialOrderRepository::class, EloquentSpecialOrderRepository::class);
         $this->app->bind(StorePreorderRepository::class, EloquentStorePreorderRepository::class);
+        $this->app->bind(PlamodStockWatchRepository::class, EloquentPlamodStockWatchRepository::class);
+        $this->app->bind(EventRsvpOpeningRepository::class, EloquentEventRsvpOpeningRepository::class);
+        $this->app->bind(EventRsvpReservationRepository::class, EloquentEventRsvpReservationRepository::class);
+        $this->app->bind(EventRsvpWaitlistRepository::class, EloquentEventRsvpWaitlistRepository::class);
+        $this->app->bind(StorefrontSearchAliasRepository::class, EloquentStorefrontSearchAliasRepository::class);
+        $this->app->bind(
+            StorefrontSearchAliasCollectionValidatorInterface::class,
+            StorefrontSearchAliasShopifyCollectionValidator::class,
+        );
         $this->app->singleton(StorePreorderListingCrawlerRegistry::class, function ($app): StorePreorderListingCrawlerRegistry {
             return new StorePreorderListingCrawlerRegistry([
                 $app->make(StorePreorderShopifyListingCrawler::class),
@@ -214,5 +235,16 @@ class AppServiceProvider extends ServiceProvider
     /**
      * Bootstrap any application services.
      */
-    public function boot(): void {}
+    public function boot(): void
+    {
+        $listener = $this->app->make(\App\Listeners\RecordScheduledTaskLastRunListener::class);
+        \Illuminate\Support\Facades\Event::listen(
+            \Illuminate\Console\Events\ScheduledTaskFinished::class,
+            [$listener, 'handleFinished'],
+        );
+        \Illuminate\Support\Facades\Event::listen(
+            \Illuminate\Console\Events\ScheduledTaskFailed::class,
+            [$listener, 'handleFailed'],
+        );
+    }
 }

@@ -74,6 +74,7 @@ final class ProductTypeDerivationService
             '/\bHGBC\b/i' => 'HGBC',
             '/\bHGAC\b/i' => 'HGAC',
             '/\bHGUC\b/i' => 'HGUC',
+            '/\bHGTB\b/i' => 'HGTB',
             '/\bHGAW\b/i' => 'HGAW',
             '/\bRE\s+1\s*\/\s*100\b/i' => 'RE',
             '/\bFULL\s+MECHANICS\b/i' => 'FM',
@@ -101,8 +102,13 @@ final class ProductTypeDerivationService
         }
 
         // Generic model-grade prefixes.
-        if (preg_match('/^(HGUC|HGBF|HGCE|HGAC|HGIBO|HG|MG|RG|RE|SDW?|SD|30MM|30MF|30MS)\b/i', $name, $m) === 1) {
+        if (preg_match('/^(HGUC|HGTB|HGBF|HGCE|HGAC|HGIBO|HG|MG|RG|RE|SDW?|SD|30MM|30MF|30MS)\b/i', $name, $m) === 1) {
             return mb_strtoupper((string) $m[1]);
+        }
+
+        // Bare 1/100 titles (no MG/RE/FM token) sort with Master Grade on Latest Arrivals.
+        if (preg_match('/^1\s*\/\s*100\b/i', $name) === 1) {
+            return 'MG';
         }
 
         return null;

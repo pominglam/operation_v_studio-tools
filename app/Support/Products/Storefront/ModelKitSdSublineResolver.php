@@ -71,7 +71,7 @@ CASE
         OR UPPER(COALESCE(description, '')) LIKE '%G GENERATION%'
         OR UPPER(COALESCE(description, '')) LIKE '%G-GENERATION%'
         OR UPPER(COALESCE(description, '')) LIKE '%GGENERATION%'
-        OR UPPER(COALESCE(description, '')) REGEXP '^GG[[:space:]]'
+        OR UPPER(COALESCE(description, '')) LIKE 'GG %'
         THEN 'G Generation'
     WHEN UPPER(TRIM(COALESCE(subline, ''))) IN ('SANGOKU SOKETSUDEN', 'SANGOKU', 'SANGOKUSOKETSUDEN')
         OR UPPER(COALESCE(description, '')) LIKE '%SANGOKU%'
@@ -79,7 +79,16 @@ CASE
     WHEN UPPER(TRIM(COALESCE(subline, ''))) IN ('BB SENSHI', 'BB_SENSHI', 'BB')
         OR UPPER(COALESCE(description, '')) LIKE '%BB SENSHI%'
         OR UPPER(COALESCE(description, '')) LIKE '%LEGENDBB%'
-        OR COALESCE(description, '') REGEXP '^BB[0-9]'
+        OR UPPER(COALESCE(description, '')) LIKE 'BB0%'
+        OR UPPER(COALESCE(description, '')) LIKE 'BB1%'
+        OR UPPER(COALESCE(description, '')) LIKE 'BB2%'
+        OR UPPER(COALESCE(description, '')) LIKE 'BB3%'
+        OR UPPER(COALESCE(description, '')) LIKE 'BB4%'
+        OR UPPER(COALESCE(description, '')) LIKE 'BB5%'
+        OR UPPER(COALESCE(description, '')) LIKE 'BB6%'
+        OR UPPER(COALESCE(description, '')) LIKE 'BB7%'
+        OR UPPER(COALESCE(description, '')) LIKE 'BB8%'
+        OR UPPER(COALESCE(description, '')) LIKE 'BB9%'
         THEN 'BB Senshi'
     ELSE COALESCE(NULLIF(TRIM(subline), ''), '')
 END

@@ -1,0 +1,42 @@
+---
+description: Before UI handoff — page must look normal; flag any unexpected or undiscussed new UI to the operator
+alwaysApply: true
+---
+
+# Visual normalcy check (before “done”)
+
+Complements **`browser-first-mandatory.mdc`**, **`layout-visual-gate-before-handoff.mdc`**, and **`verify-ui-before-done.mdc`**. Behavior, counts, and e2e green **do not** replace this step.
+
+## One extra step (mandatory on user-visible work)
+
+Immediately before **done**, **fixed**, **verified**, or **ready for review**, on the **real customer URL** (hard refresh after asset/theme changes):
+
+**Look at the whole affected page like a customer — not only the control you changed.**
+
+Ask:
+
+1. **Does this look normal?** Same overall layout, spacing, and regions as sibling pages (e.g. search vs collection, hub vs shelf).
+2. **Did anything new appear that we did not intend for this task?** Extra paragraphs, banners, notes, empty boxes, misaligned blocks, copy in the wrong column (e.g. engineering text in the facet sidebar).
+3. **Is anything misplaced?** Orphan text, debug-sounding messages, UI that reads like an error when nothing failed.
+
+If anything fails → **not done**. Remove or relocate it, or **stop and flag the operator** — do not ship and hope they notice.
+
+## Undiscussed new UI
+
+If the implementation added **any customer-visible element** (copy, notice, chip, panel, button, filter row) that the **user did not ask for** in this task:
+
+- **Do not treat the task as complete** without calling it out explicitly in the handoff.
+- Prefer **removing** band-aid UI unless the user approved that surface in the request.
+- Handoff must say: **“Flag — new UI you didn’t ask for:”** + where it appears + screenshot or one-line description.
+
+Silent “helpful” disclaimers, honesty notes, and debug explanations in production layout **count as new UI**.
+
+## What this is not
+
+- Not a substitute for intent/count verification or layout screenshots when **`layout-visual-gate-before-handoff.mdc`** applies.
+- Not permission to skip e2e when manifest requires it.
+- **Is** the simple sanity pass that catches “the data is right but the page looks wrong” (e.g. sidebar disclaimer breaking search filters).
+
+## Handoff line (when UI was touched)
+
+Include a brief **Visual normalcy:** pass, or **Flag —** with what appeared and where. If pass, one phrase is enough (e.g. “Search: left filters + grid look like standard Dawn; no extra copy”).

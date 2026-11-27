@@ -10,6 +10,7 @@ use App\Models\Shopify\ShopifyOrderLineItem;
 use App\Services\Shopify\Admin\Demand\ProductDemandRollupService;
 use App\Services\Shopify\Admin\Support\ShopifyGraphQlNodeParser;
 use App\Support\Shopify\Admin\Orders\ShopifyOrderGraphQlCustomerIdentity;
+use App\Support\Shopify\Admin\Orders\ShopifyOrderGraphQlLineMoney;
 use App\Support\Shopify\Admin\Orders\ShopifyOrderGraphQlPaymentGateways;
 use App\Support\Shopify\Admin\Orders\ShopifyOrderGraphQlSubtotal;
 use Carbon\CarbonInterface;
@@ -130,6 +131,7 @@ final class ShopifyOrderUpsertService
                 'product_id' => $productId,
                 'quantity' => max(0, $qty),
                 'sold_on' => $soldOn?->toDateString(),
+                'discounted_total_shop_amount' => ShopifyOrderGraphQlLineMoney::discountedTotalShopAmount($lineNode),
                 'payload_json' => $lineNode,
             ],
         );

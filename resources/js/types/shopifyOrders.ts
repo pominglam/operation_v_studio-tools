@@ -36,6 +36,8 @@ export type ShopifyOrder = {
     cancelled_at: string | null;
     line_item_count: number | null;
     has_store_preorder: boolean;
+    /** Earliest eligible mirrored order for this customer (GID / email / phone). */
+    is_customer_first_order: boolean;
     lines: ShopifyOrderLine[] | null;
 };
 

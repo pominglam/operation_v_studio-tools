@@ -189,7 +189,7 @@ final class LatestArrivalPushProductSortService
             return 'ARMORED CORE';
         }
 
-        if (preg_match('/^(30MM|30MF|30MS|30MP|HGUC|HGBF|HGCE|HGAC|HGAW|HGIBO|HG|MGEX|MGSD|MG|RG|RE|SDW?|SD|EG|ENTRY\s+GRADE|POKEMON|FIGURE-?RISE)\b/i', $description, $match) === 1) {
+        if (preg_match('/^(30MM|30MF|30MS|30MP|HGUC|HGTB|HGBF|HGCE|HGAC|HGAW|HGIBO|HG|MGEX|MGSD|MG|RG|RE|SDW?|SD|EG|ENTRY\s+GRADE|POKEMON|FIGURE-?RISE)\b/i', $description, $match) === 1) {
             $raw = mb_strtoupper(trim((string) $match[1]));
             if ($raw === 'ENTRY GRADE') {
                 return 'ENTRY GRADE';
@@ -237,16 +237,27 @@ final class LatestArrivalPushProductSortService
         $storedLabel = $stored !== '' ? $this->normalizeTypeLabel($stored) : '';
         $derived = $this->typeDerivation->deriveFromName((string) $product->description);
         $derivedLabel = $derived !== null ? $this->normalizeTypeLabel($derived) : '';
+        $grade = is_string($product->grade) ? trim($product->grade) : '';
+        $gradeLabel = $grade !== '' ? $this->normalizeTypeLabel($grade) : '';
 
         if ($derivedLabel !== '' && ($this->isGenericSortType($storedLabel) || $this->shouldPreferDerivedOverStored($derivedLabel))) {
             return $derivedLabel;
         }
 
+        if ($gradeLabel !== '' && ! $this->isGenericSortType($gradeLabel)) {
+            return $gradeLabel;
+        }
+
         if ($storedLabel !== '') {
+            // "SD G Generation" and similar still rank with SD.
+            if (str_starts_with($storedLabel, 'SD')) {
+                return 'SD';
+            }
+
             return $storedLabel;
         }
 
-        return $derivedLabel;
+        return $derivedLabel !== '' ? $derivedLabel : $gradeLabel;
     }
 
     private function isGenericSortType(string $normalizedType): bool

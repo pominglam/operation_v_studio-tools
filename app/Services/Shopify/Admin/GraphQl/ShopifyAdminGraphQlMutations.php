@@ -186,6 +186,34 @@ final class ShopifyAdminGraphQlMutations
         }
         GQL;
 
+    public const string COLLECTION_DELETE = <<<'GQL'
+        mutation collectionDelete($input: CollectionDeleteInput!) {
+            collectionDelete(input: $input) {
+                deletedCollectionId
+                userErrors {
+                    field
+                    message
+                }
+            }
+        }
+        GQL;
+
+    public const string URL_REDIRECT_CREATE = <<<'GQL'
+        mutation urlRedirectCreate($urlRedirect: UrlRedirectInput!) {
+            urlRedirectCreate(urlRedirect: $urlRedirect) {
+                urlRedirect {
+                    id
+                    path
+                    target
+                }
+                userErrors {
+                    field
+                    message
+                }
+            }
+        }
+        GQL;
+
     public const string MENU_UPDATE = <<<'GQL'
         mutation menuUpdate($id: ID!, $title: String!, $handle: String!, $items: [MenuItemUpdateInput!]!) {
             menuUpdate(id: $id, title: $title, handle: $handle, items: $items) {
@@ -243,6 +271,18 @@ final class ShopifyAdminGraphQlMutations
                     invoiceUrl
                     invoiceSentAt
                 }
+                userErrors {
+                    field
+                    message
+                }
+            }
+        }
+        GQL;
+
+    public const string DRAFT_ORDER_DELETE = <<<'GQL'
+        mutation draftOrderDelete($input: DraftOrderDeleteInput!) {
+            draftOrderDelete(input: $input) {
+                deletedId
                 userErrors {
                     field
                     message

@@ -29,6 +29,7 @@ const sortDir = ref<'asc' | 'desc'>('asc');
 const expandedGroups = ref<Set<string>>(new Set(DEFAULT_INVENTORY_TREE_EXPANDED));
 
 const currency = computed<string>(() => report.value?.currency ?? 'CAD');
+const maturityDays = computed<number>(() => report.value?.received_maturity_days ?? 28);
 const totals = computed(() => report.value?.totals ?? null);
 
 const tree = computed(() =>
@@ -108,10 +109,10 @@ function nodeRowClass(node: InventoryTaxonomyTreeNode): string {
 
 function nodeLabelPadClass(node: InventoryTaxonomyTreeNode): string {
     if (node.depth === 0) {
-        return 'px-4';
+        return 'px-2';
     }
 
-    return node.depth === 1 ? 'pr-4 pl-9' : 'pr-4 pl-14';
+    return node.depth === 1 ? 'pr-2 pl-7' : 'pr-2 pl-11';
 }
 
 const stickyHeaderGroupClass = 'sticky top-0 z-30 bg-slate-50 shadow-[0_1px_0_0_rgb(226_232_240)]';
@@ -174,7 +175,7 @@ onMounted(() => void load());
 
         <div
             v-if="!loading && !error && missingLandedTotal > 0"
-            class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+            class="rounded-md border border-amber-200 bg-amber-50 px-2 py-2 text-sm text-amber-900"
         >
             {{ missingLandedTotal }} on-hand SKU(s) are missing
             <code class="rounded bg-white px-1">latest_landed_unit_cost</code>, so landed totals
@@ -182,16 +183,16 @@ onMounted(() => void load());
         </div>
 
         <div class="rounded-lg border border-slate-200 bg-white">
-            <div v-if="loading" class="px-4 py-3 text-sm text-slate-600">Loading report…</div>
-            <div v-else-if="error" class="px-4 py-3 text-sm text-rose-700">{{ error }}</div>
+            <div v-if="loading" class="px-2 py-2 text-sm text-slate-600">Loading report…</div>
+            <div v-else-if="error" class="px-2 py-2 text-sm text-rose-700">{{ error }}</div>
 
             <div
                 v-else
-                class="max-h-[70vh] overflow-auto"
+                class="max-h-[70vh] overflow-y-auto overflow-x-auto"
                 data-testid="inventory-by-type-table-scroll"
             >
                 <table
-                    class="min-w-full divide-y divide-slate-200 text-sm"
+                    class="w-full border-collapse divide-y divide-slate-200 text-xs"
                     data-testid="inventory-by-type-table"
                 >
                     <thead class="bg-slate-50">
@@ -200,7 +201,7 @@ onMounted(() => void load());
                         >
                             <th
                                 rowspan="2"
-                                class="cursor-pointer px-4 py-3 align-bottom text-slate-600"
+                                class="cursor-pointer px-2 py-2 align-bottom text-slate-600"
                                 :class="[sortHeaderClass('type_label'), stickyHeaderGroupClass]"
                                 data-testid="inventory-by-type-table-header-anchor"
                                 @click="toggleSort('type_label')"
@@ -209,29 +210,29 @@ onMounted(() => void load());
                             </th>
                             <th
                                 rowspan="2"
-                                class="cursor-pointer border-l border-slate-200 px-4 py-3 text-right align-bottom tabular-nums text-slate-600"
+                                class="cursor-pointer border-l border-slate-200 px-2 py-2 text-right align-bottom tabular-nums text-slate-600"
                                 :class="[sortHeaderClass('catalog_skus'), stickyHeaderGroupClass]"
                                 @click="toggleSort('catalog_skus')"
                             >
                                 Catalog SKUs{{ sortIndicator('catalog_skus') }}
                             </th>
                             <th
-                                colspan="3"
-                                class="border-l border-slate-200 px-4 py-2 text-center text-slate-700"
+                                colspan="7"
+                                class="border-l border-slate-200 px-2 py-1.5 text-center text-slate-700"
                                 :class="stickyHeaderGroupClass"
                             >
                                 Received / sold
                             </th>
                             <th
                                 colspan="4"
-                                class="border-l border-slate-200 px-4 py-2 text-center text-slate-700"
+                                class="border-l border-slate-200 px-2 py-1.5 text-center text-slate-700"
                                 :class="stickyHeaderGroupClass"
                             >
                                 On hand
                             </th>
                             <th
                                 colspan="3"
-                                class="border-l border-slate-200 px-4 py-2 text-center text-slate-700"
+                                class="border-l border-slate-200 px-2 py-1.5 text-center text-slate-700"
                                 :class="stickyHeaderGroupClass"
                             >
                                 Not arrived
@@ -241,7 +242,7 @@ onMounted(() => void load());
                             class="text-left text-xs font-semibold uppercase tracking-wide text-slate-600"
                         >
                             <th
-                                class="cursor-pointer border-l border-slate-200 px-4 py-3 text-right tabular-nums"
+                                class="cursor-pointer border-l border-slate-200 px-2 py-2 text-right tabular-nums"
                                 :class="[
                                     sortHeaderClass('units_received'),
                                     stickyHeaderColumnClass,
@@ -256,7 +257,22 @@ onMounted(() => void load());
                                 </span>
                             </th>
                             <th
-                                class="cursor-pointer px-4 py-3 text-right tabular-nums"
+                                class="cursor-pointer px-2 py-2 text-right tabular-nums"
+                                :class="[
+                                    sortHeaderClass('received_cost_value'),
+                                    stickyHeaderColumnClass,
+                                ]"
+                                @click="toggleSort('received_cost_value')"
+                            >
+                                <span class="inline-flex items-center justify-end gap-1">
+                                    Rec. cost{{ sortIndicator('received_cost_value') }}
+                                    <ColumnHeaderHelp
+                                        :label="`Received units × latest_landed_unit_cost (${currency}). Rows with no landed cost are excluded.`"
+                                    />
+                                </span>
+                            </th>
+                            <th
+                                class="cursor-pointer px-2 py-2 text-right tabular-nums"
                                 :class="[sortHeaderClass('units_sold'), stickyHeaderColumnClass]"
                                 @click="toggleSort('units_sold')"
                             >
@@ -268,7 +284,37 @@ onMounted(() => void load());
                                 </span>
                             </th>
                             <th
-                                class="cursor-pointer px-4 py-3 text-right tabular-nums"
+                                class="cursor-pointer px-2 py-2 text-right tabular-nums"
+                                :class="[
+                                    sortHeaderClass('sold_cost_value'),
+                                    stickyHeaderColumnClass,
+                                ]"
+                                @click="toggleSort('sold_cost_value')"
+                            >
+                                <span class="inline-flex items-center justify-end gap-1">
+                                    Sold cost{{ sortIndicator('sold_cost_value') }}
+                                    <ColumnHeaderHelp
+                                        :label="`Sold units × latest_landed_unit_cost (${currency}). Rows with no landed cost are excluded.`"
+                                    />
+                                </span>
+                            </th>
+                            <th
+                                class="cursor-pointer px-2 py-2 text-right tabular-nums"
+                                :class="[
+                                    sortHeaderClass('sold_revenue_value'),
+                                    stickyHeaderColumnClass,
+                                ]"
+                                @click="toggleSort('sold_revenue_value')"
+                            >
+                                <span class="inline-flex items-center justify-end gap-1">
+                                    Sold rev{{ sortIndicator('sold_revenue_value') }}
+                                    <ColumnHeaderHelp
+                                        :label="`Shopify order line totals (${currency}, price charged on each order) plus applied inventory-scan overwrite removals (−difference × selling_price_snapshot). Cancelled/voided orders excluded.`"
+                                    />
+                                </span>
+                            </th>
+                            <th
+                                class="cursor-pointer px-2 py-2 text-right tabular-nums"
                                 :class="[sortHeaderClass('sold_pct'), stickyHeaderColumnClass]"
                                 @click="toggleSort('sold_pct')"
                             >
@@ -280,14 +326,31 @@ onMounted(() => void load());
                                 </span>
                             </th>
                             <th
-                                class="cursor-pointer border-l border-slate-200 px-4 py-3 text-right tabular-nums"
+                                class="cursor-pointer px-2 py-2 text-right tabular-nums"
+                                :class="[
+                                    sortHeaderClass('sold_pct_mature'),
+                                    stickyHeaderColumnClass,
+                                ]"
+                                @click="toggleSort('sold_pct_mature')"
+                            >
+                                <span class="inline-flex items-center justify-end gap-1">
+                                    Sold % excl. {{ maturityDays }}d{{
+                                        sortIndicator('sold_pct_mature')
+                                    }}
+                                    <ColumnHeaderHelp
+                                        :label="`Sell-through on receipts older than ${maturityDays} days. Recent receipts are excluded so brand-new stock does not drag the rate down. On-hand is attributed to newest receipts first.`"
+                                    />
+                                </span>
+                            </th>
+                            <th
+                                class="cursor-pointer border-l border-slate-200 px-2 py-2 text-right tabular-nums"
                                 :class="[sortHeaderClass('skus_on_hand'), stickyHeaderColumnClass]"
                                 @click="toggleSort('skus_on_hand')"
                             >
                                 SKUs{{ sortIndicator('skus_on_hand') }}
                             </th>
                             <th
-                                class="cursor-pointer px-4 py-3 text-right tabular-nums"
+                                class="cursor-pointer px-2 py-2 text-right tabular-nums"
                                 :class="[
                                     sortHeaderClass('quantity_on_hand'),
                                     stickyHeaderColumnClass,
@@ -297,7 +360,7 @@ onMounted(() => void load());
                                 Units{{ sortIndicator('quantity_on_hand') }}
                             </th>
                             <th
-                                class="cursor-pointer px-4 py-3 text-right tabular-nums"
+                                class="cursor-pointer px-2 py-2 text-right tabular-nums"
                                 :class="[
                                     sortHeaderClass('estimated_landed_value'),
                                     stickyHeaderColumnClass,
@@ -307,7 +370,7 @@ onMounted(() => void load());
                                 Value ({{ currency }}){{ sortIndicator('estimated_landed_value') }}
                             </th>
                             <th
-                                class="cursor-pointer px-4 py-3 text-right tabular-nums"
+                                class="cursor-pointer px-2 py-2 text-right tabular-nums"
                                 :class="[
                                     sortHeaderClass('skus_missing_landed_cost'),
                                     stickyHeaderColumnClass,
@@ -322,7 +385,7 @@ onMounted(() => void load());
                                 </span>
                             </th>
                             <th
-                                class="cursor-pointer border-l border-slate-200 px-4 py-3 text-right tabular-nums"
+                                class="cursor-pointer border-l border-slate-200 px-2 py-2 text-right tabular-nums"
                                 :class="[
                                     sortHeaderClass('not_arrived_skus'),
                                     stickyHeaderColumnClass,
@@ -337,7 +400,7 @@ onMounted(() => void load());
                                 </span>
                             </th>
                             <th
-                                class="cursor-pointer px-4 py-3 text-right tabular-nums"
+                                class="cursor-pointer px-2 py-2 text-right tabular-nums"
                                 :class="[sortHeaderClass('not_arrived'), stickyHeaderColumnClass]"
                                 @click="toggleSort('not_arrived')"
                             >
@@ -349,7 +412,7 @@ onMounted(() => void load());
                                 </span>
                             </th>
                             <th
-                                class="cursor-pointer px-4 py-3 text-right tabular-nums"
+                                class="cursor-pointer px-2 py-2 text-right tabular-nums"
                                 :class="[
                                     sortHeaderClass('estimated_not_landed_value'),
                                     stickyHeaderColumnClass,
@@ -402,7 +465,7 @@ onMounted(() => void load());
                                 </button>
                                 <span v-else>{{ node.label }}</span>
                             </td>
-                            <td class="border-l border-slate-100 px-4 py-3 text-right tabular-nums">
+                            <td class="border-l border-slate-100 px-2 py-2 text-right tabular-nums">
                                 <a
                                     v-if="canDrillDownCount(node.totals.catalog_skus)"
                                     :href="uniqueSkuCountHref('catalog_skus', node.drillDown)"
@@ -415,13 +478,22 @@ onMounted(() => void load());
                                 </a>
                                 <span v-else>{{ node.totals.catalog_skus }}</span>
                             </td>
-                            <td class="border-l border-slate-100 px-4 py-3 text-right tabular-nums">
+                            <td class="border-l border-slate-100 px-2 py-2 text-right tabular-nums">
                                 {{ node.totals.units_received }}
                             </td>
-                            <td class="px-4 py-3 text-right tabular-nums">
+                            <td class="px-2 py-2 text-right tabular-nums">
+                                {{ formatMoney(node.totals.received_cost_value) }}
+                            </td>
+                            <td class="px-2 py-2 text-right tabular-nums">
                                 {{ node.totals.units_sold }}
                             </td>
-                            <td class="px-4 py-3 text-right tabular-nums">
+                            <td class="px-2 py-2 text-right tabular-nums">
+                                {{ formatMoney(node.totals.sold_cost_value) }}
+                            </td>
+                            <td class="px-2 py-2 text-right tabular-nums">
+                                {{ formatMoney(node.totals.sold_revenue_value) }}
+                            </td>
+                            <td class="px-2 py-2 text-right tabular-nums">
                                 {{
                                     formatInventorySoldPercent(
                                         node.totals.units_received,
@@ -429,7 +501,15 @@ onMounted(() => void load());
                                     )
                                 }}
                             </td>
-                            <td class="border-l border-slate-100 px-4 py-3 text-right tabular-nums">
+                            <td class="px-2 py-2 text-right tabular-nums">
+                                {{
+                                    formatInventorySoldPercent(
+                                        node.totals.units_received_mature,
+                                        node.totals.units_sold_mature,
+                                    )
+                                }}
+                            </td>
+                            <td class="border-l border-slate-100 px-2 py-2 text-right tabular-nums">
                                 <a
                                     v-if="canDrillDownCount(node.totals.skus_on_hand)"
                                     :href="uniqueSkuCountHref('skus_on_hand', node.drillDown)"
@@ -442,13 +522,13 @@ onMounted(() => void load());
                                 </a>
                                 <span v-else>{{ node.totals.skus_on_hand }}</span>
                             </td>
-                            <td class="px-4 py-3 text-right tabular-nums">
+                            <td class="px-2 py-2 text-right tabular-nums">
                                 {{ node.totals.quantity_on_hand }}
                             </td>
-                            <td class="px-4 py-3 text-right tabular-nums">
+                            <td class="px-2 py-2 text-right tabular-nums">
                                 {{ formatMoney(node.totals.estimated_landed_value) }}
                             </td>
-                            <td class="px-4 py-3 text-right tabular-nums">
+                            <td class="px-2 py-2 text-right tabular-nums">
                                 <a
                                     v-if="canDrillDownCount(node.totals.skus_missing_landed_cost)"
                                     :href="
@@ -466,7 +546,7 @@ onMounted(() => void load());
                                 </a>
                                 <span v-else>{{ node.totals.skus_missing_landed_cost }}</span>
                             </td>
-                            <td class="border-l border-slate-100 px-4 py-3 text-right tabular-nums">
+                            <td class="border-l border-slate-100 px-2 py-2 text-right tabular-nums">
                                 <a
                                     v-if="canDrillDownCount(node.totals.not_arrived_skus)"
                                     :href="uniqueSkuCountHref('not_arrived_skus', node.drillDown)"
@@ -479,18 +559,18 @@ onMounted(() => void load());
                                 </a>
                                 <span v-else>{{ node.totals.not_arrived_skus }}</span>
                             </td>
-                            <td class="px-4 py-3 text-right tabular-nums">
+                            <td class="px-2 py-2 text-right tabular-nums">
                                 {{ node.totals.not_arrived }}
                             </td>
-                            <td class="px-4 py-3 text-right tabular-nums">
+                            <td class="px-2 py-2 text-right tabular-nums">
                                 {{ formatMoney(node.totals.estimated_not_landed_value) }}
                             </td>
                         </tr>
                     </tbody>
                     <tfoot v-if="totals" class="bg-slate-50">
                         <tr class="font-semibold text-slate-900">
-                            <td class="px-4 py-3 text-slate-700">Total</td>
-                            <td class="border-l border-slate-200 px-4 py-3 text-right tabular-nums">
+                            <td class="px-2 py-2 text-slate-700">Total</td>
+                            <td class="border-l border-slate-200 px-2 py-2 text-right tabular-nums">
                                 <a
                                     v-if="canDrillDownCount(totals.catalog_skus)"
                                     :href="uniqueSkuCountHref('catalog_skus', null)"
@@ -502,13 +582,22 @@ onMounted(() => void load());
                                 </a>
                                 <span v-else>{{ totals.catalog_skus }}</span>
                             </td>
-                            <td class="border-l border-slate-200 px-4 py-3 text-right tabular-nums">
+                            <td class="border-l border-slate-200 px-2 py-2 text-right tabular-nums">
                                 {{ totals.units_received }}
                             </td>
-                            <td class="px-4 py-3 text-right tabular-nums">
+                            <td class="px-2 py-2 text-right tabular-nums">
+                                {{ formatMoney(totals.received_cost_value) }}
+                            </td>
+                            <td class="px-2 py-2 text-right tabular-nums">
                                 {{ totals.units_sold }}
                             </td>
-                            <td class="px-4 py-3 text-right tabular-nums">
+                            <td class="px-2 py-2 text-right tabular-nums">
+                                {{ formatMoney(totals.sold_cost_value) }}
+                            </td>
+                            <td class="px-2 py-2 text-right tabular-nums">
+                                {{ formatMoney(totals.sold_revenue_value) }}
+                            </td>
+                            <td class="px-2 py-2 text-right tabular-nums">
                                 {{
                                     formatInventorySoldPercent(
                                         totals.units_received,
@@ -516,7 +605,15 @@ onMounted(() => void load());
                                     )
                                 }}
                             </td>
-                            <td class="border-l border-slate-200 px-4 py-3 text-right tabular-nums">
+                            <td class="px-2 py-2 text-right tabular-nums">
+                                {{
+                                    formatInventorySoldPercent(
+                                        totals.units_received_mature,
+                                        totals.units_sold_mature,
+                                    )
+                                }}
+                            </td>
+                            <td class="border-l border-slate-200 px-2 py-2 text-right tabular-nums">
                                 <a
                                     v-if="canDrillDownCount(totals.skus_on_hand)"
                                     :href="uniqueSkuCountHref('skus_on_hand', null)"
@@ -528,13 +625,13 @@ onMounted(() => void load());
                                 </a>
                                 <span v-else>{{ totals.skus_on_hand }}</span>
                             </td>
-                            <td class="px-4 py-3 text-right tabular-nums">
+                            <td class="px-2 py-2 text-right tabular-nums">
                                 {{ totals.quantity_on_hand }}
                             </td>
-                            <td class="px-4 py-3 text-right tabular-nums">
+                            <td class="px-2 py-2 text-right tabular-nums">
                                 {{ formatMoney(totals.estimated_landed_value) }}
                             </td>
-                            <td class="px-4 py-3 text-right tabular-nums">
+                            <td class="px-2 py-2 text-right tabular-nums">
                                 <a
                                     v-if="canDrillDownCount(totals.skus_missing_landed_cost)"
                                     :href="uniqueSkuCountHref('skus_missing_landed_cost', null)"
@@ -546,7 +643,7 @@ onMounted(() => void load());
                                 </a>
                                 <span v-else>{{ totals.skus_missing_landed_cost }}</span>
                             </td>
-                            <td class="border-l border-slate-200 px-4 py-3 text-right tabular-nums">
+                            <td class="border-l border-slate-200 px-2 py-2 text-right tabular-nums">
                                 <a
                                     v-if="canDrillDownCount(totals.not_arrived_skus)"
                                     :href="uniqueSkuCountHref('not_arrived_skus', null)"
@@ -558,10 +655,10 @@ onMounted(() => void load());
                                 </a>
                                 <span v-else>{{ totals.not_arrived_skus }}</span>
                             </td>
-                            <td class="px-4 py-3 text-right tabular-nums">
+                            <td class="px-2 py-2 text-right tabular-nums">
                                 {{ totals.not_arrived }}
                             </td>
-                            <td class="px-4 py-3 text-right tabular-nums">
+                            <td class="px-2 py-2 text-right tabular-nums">
                                 {{ formatMoney(totals.estimated_not_landed_value) }}
                             </td>
                         </tr>

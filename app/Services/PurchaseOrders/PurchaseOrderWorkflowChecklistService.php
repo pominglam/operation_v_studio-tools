@@ -14,6 +14,8 @@ final class PurchaseOrderWorkflowChecklistService
 
     public const string META_CRAWL_DESC_IMAGE_PRICE_SKIPPED = 'crawl_desc_image_price_skipped';
 
+    public const string META_CHECK_RECEIVED_QUANTITY_SKIPPED = 'check_received_quantity_skipped';
+
     public function __construct(
         private readonly PurchaseOrderRepository $purchaseOrders,
         private readonly PurchaseOrderWorkflowChecklistNormalizer $normalizer,
@@ -45,6 +47,10 @@ final class PurchaseOrderWorkflowChecklistService
                 $next[self::META_CRAWL_DESC_IMAGE_PRICE_SKIPPED] = (bool) $changes[self::META_CRAWL_DESC_IMAGE_PRICE_SKIPPED];
             }
 
+            if (array_key_exists(self::META_CHECK_RECEIVED_QUANTITY_SKIPPED, $changes)) {
+                $next[self::META_CHECK_RECEIVED_QUANTITY_SKIPPED] = (bool) $changes[self::META_CHECK_RECEIVED_QUANTITY_SKIPPED];
+            }
+
             if (
                 array_key_exists('select_and_arrange_product_images', $changes)
                 && ! (bool) $changes['select_and_arrange_product_images']
@@ -57,6 +63,13 @@ final class PurchaseOrderWorkflowChecklistService
                 && ! (bool) $changes['crawl_desc_image_price']
             ) {
                 $next[self::META_CRAWL_DESC_IMAGE_PRICE_SKIPPED] = false;
+            }
+
+            if (
+                array_key_exists('check_received_quantity', $changes)
+                && ! (bool) $changes['check_received_quantity']
+            ) {
+                $next[self::META_CHECK_RECEIVED_QUANTITY_SKIPPED] = false;
             }
 
             $po->workflow_checklist_json = $next;

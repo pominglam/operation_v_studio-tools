@@ -8,6 +8,7 @@ use App\DTOs\Storefront\ModelKitStorefrontIndexDocument;
 use App\DTOs\Storefront\ModelKitStorefrontIndexRow;
 use App\Models\Product;
 use App\Models\StorePreorder;
+use App\Services\StorePreorders\StorePreorderStorefrontEligibility;
 use App\Support\Products\ProductHoldQty;
 use App\Support\Products\Storefront\ModelKitStorefrontTagResolver;
 use App\Support\Products\Storefront\StorefrontTag;
@@ -21,6 +22,8 @@ final class ModelKitStorefrontIndexBuilderService
         private readonly ModelKitStorefrontTagResolver $tags,
         private readonly ModelKitStorefrontIndexTagMapper $mapper,
         private readonly ModelKitStorefrontIndexImageResolver $images,
+        private readonly ModelKitStorefrontIndexImageUrlCompactor $imageCompactor,
+        private readonly StorePreorderStorefrontEligibility $storePreorderEligibility,
     ) {}
 
     public function build(): ModelKitStorefrontIndexDocument
@@ -45,9 +48,14 @@ final class ModelKitStorefrontIndexBuilderService
 
         usort($rows, $this->compareRows(...));
 
+        $compact = $this->imageCompactor->compactMap(
+            array_map(static fn (ModelKitStorefrontIndexRow $row): string => $row->image, $rows),
+        );
+
         return new ModelKitStorefrontIndexDocument(
             generatedAt: Carbon::now('America/Toronto')->toIso8601String(),
             products: $rows,
+            imageCdnBase: $compact['base'],
         );
     }
 
@@ -97,6 +105,10 @@ final class ModelKitStorefrontIndexBuilderService
             ->get(['product_id', 'status', 'window_ends_on'])
             ->each(function (StorePreorder $offer) use ($today, &$flags): void {
                 $id = (int) $offer->product_id;
+                // Closed + PO-received kits graduate to retail; do not keep Preorder closed in the index.
+                if (! $this->storePreorderEligibility->shouldExposeOffer($offer, $id)) {
+                    return;
+                }
                 $ended = $offer->window_ends_on !== null && $offer->window_ends_on->toDateString() < $today;
                 $existing = $flags[$id] ?? ['closed' => false, 'offer' => false];
                 $flags[$id] = [

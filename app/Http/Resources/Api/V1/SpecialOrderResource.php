@@ -52,6 +52,8 @@ final class SpecialOrderResource extends JsonResource
             'shipping_cost_currency' => $this->shipping_cost_currency,
             'shipping_cost_input_mode' => SpecialOrderShippingCost::normalizeMode($this->shipping_cost_input_mode),
             'shipping_weight_kg' => $this->shipping_weight_kg,
+            'shipping_cost_cad' => $this->shipping_cost_cad,
+            'shipping_cost_per_kg_cny' => $this->shipping_cost_per_kg_cny,
             'shipping_cost_currency_label' => is_string($this->shipping_cost_currency)
                 ? SpecialOrderCurrency::label($this->shipping_cost_currency)
                 : null,
@@ -80,6 +82,8 @@ final class SpecialOrderResource extends JsonResource
                 $this->actual_shipping_cost_input_mode,
             ),
             'actual_shipping_weight_kg' => $this->actual_shipping_weight_kg,
+            'actual_shipping_cost_cad' => $this->actual_shipping_cost_cad,
+            'actual_shipping_cost_per_kg_cny' => $this->actual_shipping_cost_per_kg_cny,
             'actual_shipping_cost_currency_label' => is_string($this->actual_shipping_cost_currency)
                 ? SpecialOrderCurrency::label($this->actual_shipping_cost_currency)
                 : null,
@@ -181,6 +185,7 @@ final class SpecialOrderResource extends JsonResource
                 ? SpecialOrderPayMerchandiserResolver::payMerchandiserCad($this->resource, $caps)
                 : null,
             'merchandiser_ordered_at' => $this->merchandiser_ordered_at?->toIso8601String(),
+            'merchandiser_paid_at' => $this->merchandiser_paid_at?->toIso8601String(),
             'estimated_arrival_at' => $this->estimated_arrival_at?->toDateString(),
             'product_received_at' => $this->product_received_at?->toIso8601String(),
             'rejected_at' => $this->rejected_at?->toIso8601String(),

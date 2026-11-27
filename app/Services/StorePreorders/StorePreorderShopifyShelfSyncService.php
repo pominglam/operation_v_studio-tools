@@ -154,9 +154,14 @@ final class StorePreorderShopifyShelfSyncService
             }
         }
 
+        $eligibility = app(StorePreorderStorefrontEligibility::class);
+
         foreach ($this->offers->listAll() as $offer) {
             $sku = trim((string) ($offer->product?->sku ?: $offer->plamod_sku));
             if ($sku === '' || isset($taggedSkus[strtolower($sku)])) {
+                continue;
+            }
+            if (! $eligibility->shouldExposeOffer($offer, (int) ($offer->product_id ?? 0))) {
                 continue;
             }
 
@@ -178,12 +183,31 @@ final class StorePreorderShopifyShelfSyncService
 
         foreach ($this->offers->listAll() as $offer) {
             $sku = trim((string) ($offer->product?->sku ?: $offer->plamod_sku));
-            if ($sku === '' || ! isset($taggedSkus[strtolower($sku)])) {
+            if ($sku === '') {
+                continue;
+            }
+            $gid = $this->productGidForSku($sku);
+            if ($gid === null) {
                 continue;
             }
 
-            $gid = $this->productGidForSku($sku);
-            if ($gid === null) {
+            $expose = $eligibility->shouldExposeOffer($offer, (int) ($offer->product_id ?? 0));
+            if (! $expose) {
+                if (! isset($taggedSkus[strtolower($sku)])) {
+                    continue;
+                }
+                try {
+                    $this->writer->untag($gid, $sku);
+                    unset($taggedSkus[strtolower($sku)]);
+                } catch (ShopifyGraphQlException $e) {
+                    $failed++;
+                    $failures[] = $sku.': '.$e->getMessage();
+                }
+
+                continue;
+            }
+
+            if (! isset($taggedSkus[strtolower($sku)])) {
                 continue;
             }
 
@@ -240,7 +264,17 @@ final class StorePreorderShopifyShelfSyncService
             return 'skipped';
         }
         if ($sku !== '' && $this->offers->findByPlamodSku($sku) !== null) {
-            return 'kept';
+            $offer = $this->offers->findByPlamodSku($sku);
+            $productId = (int) ($offer?->product_id ?? 0);
+            if ($offer !== null
+                && app(StorePreorderStorefrontEligibility::class)->shouldExposeOffer($offer, $productId)) {
+                return 'kept';
+            }
+            if ($offer !== null) {
+                $this->writer->untag($productGid, $sku);
+
+                return 'untagged';
+            }
         }
         if ($sku !== '' && $this->erpProductExists($sku)) {
             $this->writer->untag($productGid, $sku);

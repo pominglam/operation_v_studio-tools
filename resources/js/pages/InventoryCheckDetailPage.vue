@@ -7,7 +7,9 @@ import { formatMoney2OrEmpty } from '../lib/money';
 import BulkExportDialog, {
     type ProductsBulkExportType,
 } from '../components/products/BulkExportDialog.vue';
-import InventoryCheckApplyDialog from '../components/inventory/InventoryCheckApplyDialog.vue';
+import InventoryCheckApplyDialog, {
+    type ReconcileCandidate,
+} from '../components/inventory/InventoryCheckApplyDialog.vue';
 import InventoryCheckResolveProductDialog, {
     type InventoryCheckResolveItem,
 } from '../components/inventory/InventoryCheckResolveProductDialog.vue';
@@ -44,6 +46,7 @@ type InventoryCheck = {
     applied_at?: string | null;
     counts: {
         items: number;
+        units: number;
         matched: number;
         unmatched: number;
         ambiguous: number;
@@ -71,7 +74,12 @@ let progressTimer: number | null = null;
 let progressPoll: number | null = null;
 const applyQuantity = ref(true);
 const applyName = ref(false);
-const applyQuantityMode = ref<'overwrite' | 'increment'>('overwrite');
+const applyQuantityMode = ref<'overwrite' | 'increment' | 'reconcile'>('overwrite');
+const reconcileLoading = ref(false);
+const reconcileError = ref<string | null>(null);
+const reconcileScopes = ref<string[]>([]);
+const reconcileCandidates = ref<ReconcileCandidate[]>([]);
+const zeroProductIds = ref<string[]>([]);
 const savingLine = ref<Record<number, true>>({});
 const quantityDrafts = ref<Record<number, string>>({});
 const nameDrafts = ref<Record<number, string>>({});
@@ -305,10 +313,42 @@ async function pollProgress(token: string): Promise<void> {
     }
 }
 
-function openApplyDialog(): void {
+async function loadReconcilePreview(): Promise<void> {
+    reconcileLoading.value = true;
+    reconcileError.value = null;
+    reconcileScopes.value = [];
+    reconcileCandidates.value = [];
+    zeroProductIds.value = [];
+    try {
+        const res = await api.get<{
+            data: {
+                scopes?: string[];
+                types?: string[];
+                candidates: ReconcileCandidate[];
+            };
+        }>(`/api/v1/inventory-check/${id.value}/reconcile-preview`);
+        reconcileScopes.value = res.data.data.scopes ?? res.data.data.types ?? [];
+        reconcileCandidates.value = res.data.data.candidates ?? [];
+        zeroProductIds.value = reconcileCandidates.value.map((row) => row.id);
+    } catch {
+        reconcileError.value = 'Failed to load products to zero for reconcile.';
+    } finally {
+        reconcileLoading.value = false;
+    }
+}
+
+async function openApplyDialog(): Promise<void> {
     if (!check.value || applying.value || loading.value) return;
     if (!applyQuantity.value && !applyName.value) return;
     applyDialogOpen.value = true;
+    if (applyQuantityMode.value === 'reconcile' && applyQuantity.value) {
+        await loadReconcilePreview();
+    } else {
+        reconcileError.value = null;
+        reconcileScopes.value = [];
+        reconcileCandidates.value = [];
+        zeroProductIds.value = [];
+    }
 }
 
 function closeApplyDialog(): void {
@@ -319,6 +359,7 @@ function closeApplyDialog(): void {
 function formatApplyBanner(data: {
     applied: number;
     skipped: number;
+    zeroed?: number;
     shopify?: {
         push?: { pushed?: number; failed?: number; missing_mirror?: number } | null;
     };
@@ -327,12 +368,15 @@ function formatApplyBanner(data: {
     if (data.skipped > 0) {
         parts.push(`${data.skipped} skipped.`);
     }
+    if ((data.zeroed ?? 0) > 0) {
+        parts.push(`Zeroed ${data.zeroed} unscanned product(s).`);
+    }
     const push = data.shopify?.push;
     if (push && typeof push.pushed === 'number') {
         parts.push(`Pushed ${push.pushed} SKU(s) to Shopify.`);
         if ((push.failed ?? 0) > 0 || (push.missing_mirror ?? 0) > 0) {
             parts.push(
-                `${(push.failed ?? 0) + (push.missing_mirror ?? 0)} Shopify push issue(s) — check logs.`,
+                `${(push.failed ?? 0) + (push.missing_mirror ?? 0)} Shopify push issue(s). Check logs.`,
             );
         }
     }
@@ -343,6 +387,7 @@ function formatApplyBanner(data: {
 async function confirmApplySession(): Promise<void> {
     if (!check.value) return;
     if (applying.value) return;
+    if (applyQuantityMode.value === 'reconcile' && reconcileLoading.value) return;
 
     applying.value = true;
     error.value = null;
@@ -353,22 +398,27 @@ async function confirmApplySession(): Promise<void> {
         startProgress(token);
     }
     try {
-        const res = await api.post<{
-            data: {
-                applied: number;
-                skipped: number;
-                shopify?: {
-                    push?: { pushed?: number; failed?: number; missing_mirror?: number } | null;
-                };
-            };
-        }>(`/api/v1/inventory-check/${id.value}/apply`, {
+        const payload: Record<string, unknown> = {
             apply_quantity: applyQuantity.value,
             apply_name: applyName.value,
             apply_quantity_mode: applyQuantityMode.value,
             pull_shopify: pullShopify.value,
             push_shopify: pushShopify.value,
             progress_token: shopifySync ? token : null,
-        });
+        };
+        if (applyQuantityMode.value === 'reconcile' && applyQuantity.value) {
+            payload.zero_product_ids = zeroProductIds.value;
+        }
+        const res = await api.post<{
+            data: {
+                applied: number;
+                skipped: number;
+                zeroed?: number;
+                shopify?: {
+                    push?: { pushed?: number; failed?: number; missing_mirror?: number } | null;
+                };
+            };
+        }>(`/api/v1/inventory-check/${id.value}/apply`, payload);
         applyBanner.value = formatApplyBanner(res.data.data);
         applyDialogOpen.value = false;
         await load();
@@ -379,6 +429,18 @@ async function confirmApplySession(): Promise<void> {
         applying.value = false;
     }
 }
+
+watch(applyQuantityMode, (mode) => {
+    if (!applyDialogOpen.value || applying.value) return;
+    if (mode === 'reconcile' && applyQuantity.value) {
+        void loadReconcilePreview();
+        return;
+    }
+    reconcileError.value = null;
+    reconcileScopes.value = [];
+    reconcileCandidates.value = [];
+    zeroProductIds.value = [];
+});
 
 onBeforeUnmount(() => {
     stopProgress();
@@ -683,6 +745,7 @@ onMounted(() => {
                     >
                         <option value="overwrite">Overwrite</option>
                         <option value="increment">Increment</option>
+                        <option value="reconcile">Reconcile</option>
                     </select>
                 </label>
                 <button
@@ -730,8 +793,20 @@ onMounted(() => {
             :busy="applying"
             :pull-shopify="pullShopify"
             :push-shopify="pushShopify"
+            :reconcile-mode="applyQuantityMode === 'reconcile' && applyQuantity"
+            :reconcile-loading="reconcileLoading"
+            :reconcile-error="reconcileError"
+            :reconcile-scopes="reconcileScopes"
+            :reconcile-candidates="reconcileCandidates"
+            :zero-product-ids="zeroProductIds"
+            :confirm-label="
+                applyQuantityMode === 'reconcile' && applyQuantity
+                    ? 'Apply & zero selected'
+                    : 'Apply quantities'
+            "
             @update:pull-shopify="pullShopify = $event"
             @update:push-shopify="pushShopify = $event"
+            @update:zero-product-ids="zeroProductIds = $event"
             @confirm="confirmApplySession"
             @cancel="closeApplyDialog"
         />
@@ -760,9 +835,12 @@ onMounted(() => {
                     </div>
                 </div>
                 <div
-                    class="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-sm text-slate-800 sm:grid-cols-5"
+                    class="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-sm text-slate-800 sm:grid-cols-3 lg:grid-cols-6"
                 >
                     <div><span class="font-medium">Rows:</span> {{ check.counts.items }}</div>
+                    <div>
+                        <span class="font-medium">Units:</span> {{ check.counts.units ?? 0 }}
+                    </div>
                     <div><span class="font-medium">Matched:</span> {{ check.counts.matched }}</div>
                     <div><span class="font-medium">Applied:</span> {{ check.counts.applied }}</div>
                     <div>

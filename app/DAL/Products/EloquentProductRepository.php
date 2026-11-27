@@ -699,7 +699,7 @@ final class EloquentProductRepository implements ProductRepository
             DB::raw("{$soldLast4WeeksExpr} as sold_4w"),
             DB::raw("{$shopifyOrdersCountExpr} as shopify_orders_count"),
             DB::raw("{$totalOrderedReceivedQtyExpr} as total_ordered_qty"),
-            DB::raw("({$totalOrderedReceivedQtyExpr} - coalesce(products.available_qty, 0)) as total_sold_qty"),
+            DB::raw("(case when ({$totalOrderedReceivedQtyExpr} - coalesce(products.available_qty, 0)) < 0 then 0 else ({$totalOrderedReceivedQtyExpr} - coalesce(products.available_qty, 0)) end) as total_sold_qty"),
             DB::raw($this->latestPoReceivedDateSubquery().' as latest_po_received_date'),
             DB::raw($this->listThumbnailAssetIdSubquery().' as list_thumbnail_asset_id'),
             DB::raw($this->storePreorderStatusSubquery().' as store_preorder_status'),
@@ -829,19 +829,31 @@ final class EloquentProductRepository implements ProductRepository
             'open' => $q->whereExists($this->openStorePreorderExists()),
             'received_once' => $this->applyReceivedOnPoAtLeastOnceFilter($q),
             'all' => null,
-            default => $q->whereNotExists($this->openStorePreorderExists()),
+            // Default exclude: hide open offers, and closed store-preorder shells
+            // that were never received on a PO (preorder-only catalog rows).
+            default => $q
+                ->whereNotExists($this->openStorePreorderExists())
+                ->where(function ($outer): void {
+                    $outer->whereNotExists($this->anyStorePreorderExists())
+                        ->orWhereExists($this->receivedOnPoAtLeastOnceExists());
+                }),
         };
     }
 
     private function applyReceivedOnPoAtLeastOnceFilter($q): void
     {
-        $q->whereExists(static function ($sub): void {
+        $q->whereExists($this->receivedOnPoAtLeastOnceExists());
+    }
+
+    private function receivedOnPoAtLeastOnceExists(): \Closure
+    {
+        return static function ($sub): void {
             $sub->select(DB::raw('1'))
                 ->from('purchase_order_items as poi')
                 ->join('purchase_orders as po', 'po.id', '=', 'poi.purchase_order_id')
                 ->whereColumn('poi.product_id', 'products.id')
                 ->whereNotNull('po.received_date');
-        });
+        };
     }
 
     private function openStorePreorderExists(): \Closure
@@ -851,6 +863,15 @@ final class EloquentProductRepository implements ProductRepository
                 ->from('store_preorders')
                 ->whereColumn('store_preorders.product_id', 'products.id')
                 ->where('store_preorders.status', '=', 'open');
+        };
+    }
+
+    private function anyStorePreorderExists(): \Closure
+    {
+        return static function ($sub): void {
+            $sub->select(DB::raw('1'))
+                ->from('store_preorders')
+                ->whereColumn('store_preorders.product_id', 'products.id');
         };
     }
 
@@ -1678,10 +1699,5 @@ final class EloquentProductRepository implements ProductRepository
         return Product::query()
             ->whereIn('uuid', $uuids)
             ->update($updates);
-    }
-
-    public function flushAll(): void
-    {
-        Product::query()->truncate();
     }
 }

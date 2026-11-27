@@ -44,10 +44,15 @@ final class PlamodPreorderLiveWindow
     public function constrainToLivePickList(Builder $query): void
     {
         $today = $this->todayYmd();
-        $query->whereNotNull('price_preorder')
-            ->where(function (Builder $q) use ($today): void {
-                $q->whereNull('po_due_date')->orWhereDate('po_due_date', '>=', $today);
-            });
+        $query->where(function (Builder $outer) use ($today): void {
+            $outer->whereNotNull('retailer_ordered_at')
+                ->orWhere(function (Builder $live) use ($today): void {
+                    $live->whereNotNull('price_preorder')
+                        ->where(function (Builder $q) use ($today): void {
+                            $q->whereNull('po_due_date')->orWhereDate('po_due_date', '>=', $today);
+                        });
+                });
+        });
     }
 
     /** @param Builder<PlamodPreorder> $query */

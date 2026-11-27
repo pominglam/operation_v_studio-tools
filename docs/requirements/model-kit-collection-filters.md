@@ -14,7 +14,6 @@ Regenerate manifests after catalog changes:
 | Filter order | Custom OVS groups (profile-specific) → **Price** (when present) → **Availability** (Shopify native, always last) |
 | Pagination | 250 products/page on filtered shelves; hidden while any OVS param is active |
 | URL params | Comma-separated multiselect: `ovs_mk_grade`, `ovs_mk_series`, `ovs_mk_franchise`, `ovs_mk_line`, `ovs_mk_price` |
-| Gundam series | UC + AU + **SD Gundam** (`sd-all` → SDW, Sangoku). Mega-menu Sangoku lands on `ovs_mk_grade=sd&ovs_mk_series=gundam_world_sangoku_soketsuden` and must stay checked. |
 | Product attrs | `data-ovs-mk-grade`, `data-ovs-mk-sublines`, `data-ovs-mk-series`, `data-ovs-mk-lines`, `data-ovs-price-cents` on grid items |
 | Theme path | `OVS_SHOPIFY_THEME_PATH` in `.env`, or sibling `../ovs-shopify-theme` |
 
@@ -29,7 +28,7 @@ Regenerate manifests after catalog changes:
 | `au-other-hub` | Grade → AU series → Price |
 | `grade-simple` | Grade → Gundam series → Price |
 | `subline-shelf` | Grade → Gundam series → Price |
-| `series-leaf` | Grade → Price |
+| `series-leaf` | Grade → Gundam series → 30 minutes label → Other series → Other model kits → Price |
 | `franchise-leaf` | Grade → Price |
 | `franchise-rollup` | Other series → Grade → Price |
 | `30mm-hub` | 30 minutes label → Price |
@@ -71,35 +70,35 @@ Regenerate manifests after catalog changes:
 | `gundam-alternate-universes` | Gundam Alternate Universes | `au-hub` | Grade (`ovs_mk_grade`), Gundam series (AU) (`ovs_mk_series`), Price (`ovs_mk_price`) |
 | `gundam-other-uc-series` | Other UC series | `uc-other-hub` | Grade (`ovs_mk_grade`), UC series (`ovs_mk_series`), Price (`ovs_mk_price`) |
 | `gundam-other-au-series` | Other AU series | `au-other-hub` | Grade (`ovs_mk_grade`), AU series (`ovs_mk_series`), Price (`ovs_mk_price`) |
-| `gundam-mobile-suit-gundam` | Mobile Suit Gundam | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-zeta` | Zeta Gundam | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-zz` | Gundam ZZ | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-chars-counterattack` | Char's Counterattack | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-0080` | Gundam 0080: War in the Pocket | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-f91` | Gundam F91 | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-0083` | Gundam 0083: Stardust Memory | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-08th-ms-team` | The 08th MS Team | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-the-origin` | Gundam: The Origin | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-thunderbolt` | Gundam Thunderbolt | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-narrative` | Gundam Narrative | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-sentinel` | Gundam Sentinel | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-unicorn` | Gundam Unicorn | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-seed` | Gundam SEED | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-wing` | Gundam Wing | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-00` | Gundam 00 | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `g-gundam` | G Gundam | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-build-fighters` | Gundam Build Fighters | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-build-divers` | Gundam Build Divers | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-age` | Gundam Age | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-hathaway` | Gundam Hathaway's Flash | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-iron-blooded-orphans` | Gundam Iron-Blooded Orphans | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-witch-from-mercury` | Gundam The Witch from Mercury | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-reconguista-in-g` | Gundam Reconguista in G | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-x` | After War Gundam X | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-requiem-for-vengeance` | Gundam: Requiem for Vengeance | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-sd-franchise` | SD Gundam | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-sd-world-heroes` | SD Gundam World Heroes | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
-| `gundam-sangoku-soketsuden` | Gundam World Sangoku Soketsuden | `series-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
+| `gundam-mobile-suit-gundam` | Mobile Suit Gundam | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-zeta` | Zeta Gundam | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-zz` | Gundam ZZ | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-chars-counterattack` | Char's Counterattack | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-0080` | Gundam 0080: War in the Pocket | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-f91` | Gundam F91 | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-0083` | Gundam 0083: Stardust Memory | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-08th-ms-team` | The 08th MS Team | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-the-origin` | Gundam: The Origin | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-thunderbolt` | Gundam Thunderbolt | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-narrative` | Gundam Narrative | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-sentinel` | Gundam Sentinel | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-unicorn` | Gundam Unicorn | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-seed` | Gundam SEED | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-wing` | Gundam Wing | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-00` | Gundam 00 | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `g-gundam` | G Gundam | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-build-fighters` | Gundam Build Fighters | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-build-divers` | Gundam Build Divers | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-age` | Gundam Age | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-hathaway` | Gundam Hathaway's Flash | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-iron-blooded-orphans` | Gundam Iron-Blooded Orphans | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-witch-from-mercury` | Gundam The Witch from Mercury | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-reconguista-in-g` | Gundam Reconguista in G | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-x` | After War Gundam X | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-requiem-for-vengeance` | Gundam: Requiem for Vengeance | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-sd-franchise` | SD Gundam | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-sd-world-heroes` | SD Gundam World Heroes | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
+| `gundam-sangoku-soketsuden` | Gundam World Sangoku Soketsuden | `series-leaf` | Grade (`ovs_mk_grade`), Gundam series (`ovs_mk_series`), 30 minutes label (`ovs_mk_line`), Other series (`ovs_mk_franchise`), Other model kits (`ovs_mk_franchise`), Price (`ovs_mk_price`) |
 | `patlabor` | Patlabor | `franchise-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
 | `macross-delta` | Macross Delta | `franchise-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |
 | `armored-trooper-votoms` | Armored Trooper Votoms | `franchise-leaf` | Grade (`ovs_mk_grade`), Price (`ovs_mk_price`) |

@@ -22,7 +22,7 @@ final class ShopifyCustomerSuggestController extends Controller
 
         try {
             $items = $this->suggestions->suggest((string) $validated['q'], $limit);
-        } catch (\RuntimeException $exception) {
+        } catch (\Throwable $exception) {
             return response()->json(['message' => $exception->getMessage()], 503);
         }
 

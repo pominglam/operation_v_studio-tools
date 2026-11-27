@@ -129,6 +129,7 @@ export function useProductInfoPhotos(
             'newtype',
             'gundamhangar',
             'gundamplanet',
+            'fuwa_fuwa',
             'plamod',
             'manual_upload',
             'bandai',

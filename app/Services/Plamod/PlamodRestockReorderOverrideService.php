@@ -21,6 +21,11 @@ final class PlamodRestockReorderOverrideService
         return $map;
     }
 
+    public function count(): int
+    {
+        return (int) PlamodRestockReorderOverride::query()->count();
+    }
+
     /**
      * @return array{sku: string, reorder_qty: int|null, is_overridden: bool}
      */
@@ -55,5 +60,17 @@ final class PlamodRestockReorderOverrideService
             'reorder_qty' => (int) $override->reorder_qty,
             'is_overridden' => true,
         ];
+    }
+
+    /**
+     * Clear every persisted order-qty override (Suggested becomes the active qty again).
+     *
+     * @return array{cleared: int}
+     */
+    public function clearAll(): array
+    {
+        $cleared = PlamodRestockReorderOverride::query()->delete();
+
+        return ['cleared' => (int) $cleared];
     }
 }

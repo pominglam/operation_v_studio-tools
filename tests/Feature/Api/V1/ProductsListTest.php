@@ -856,3 +856,80 @@ it('filters products to those received on a purchase order at least once', funct
         ->assertJsonPath('data.0.sku', 'PO-RECEIVED-FILTER-1')
         ->assertJsonMissing(['sku' => 'PO-RECEIVED-FILTER-2']);
 });
+
+it('exclude store_preorder hides closed never-received shells but keeps normal and received rows', function (): void {
+    $normal = \App\Models\Product::query()->create([
+        'sku' => 'SP-EXCLUDE-NORMAL',
+        'description' => 'Normal catalog product no store preorder',
+        'vendor' => 'Plamod',
+    ]);
+    $closedShell = \App\Models\Product::query()->create([
+        'sku' => 'SP-EXCLUDE-CLOSED-SHELL',
+        'description' => 'Closed store preorder never received',
+        'vendor' => 'Plamod',
+    ]);
+    $openOffer = \App\Models\Product::query()->create([
+        'sku' => 'SP-EXCLUDE-OPEN',
+        'description' => 'Open store preorder',
+        'vendor' => 'Plamod',
+    ]);
+    $closedThenReceived = \App\Models\Product::query()->create([
+        'sku' => 'SP-EXCLUDE-CLOSED-RECV',
+        'description' => 'Closed store preorder later received on PO',
+        'vendor' => 'Plamod',
+    ]);
+
+    \App\Models\StorePreorder::query()->create([
+        'product_id' => $closedShell->id,
+        'plamod_sku' => $closedShell->sku,
+        'status' => 'closed',
+        'deposit_percent' => '20.00',
+        'opened_at' => '2026-10-01 10:00:00',
+        'closed_at' => '2026-11-04 00:15:00',
+    ]);
+    \App\Models\StorePreorder::query()->create([
+        'product_id' => $openOffer->id,
+        'plamod_sku' => $openOffer->sku,
+        'status' => 'open',
+        'deposit_percent' => '20.00',
+        'opened_at' => '2026-11-01 10:00:00',
+    ]);
+    \App\Models\StorePreorder::query()->create([
+        'product_id' => $closedThenReceived->id,
+        'plamod_sku' => $closedThenReceived->sku,
+        'status' => 'closed',
+        'deposit_percent' => '20.00',
+        'opened_at' => '2026-10-01 10:00:00',
+        'closed_at' => '2026-11-01 00:15:00',
+    ]);
+
+    $po = PurchaseOrder::query()->create([
+        'vendor' => 'Plamod',
+        'ordered_date' => '2026-11-02',
+        'received_date' => '2026-11-03',
+        'product_total' => '10.00',
+    ]);
+    PurchaseOrderItem::query()->create([
+        'purchase_order_id' => $po->id,
+        'product_id' => $closedThenReceived->id,
+        'sku' => $closedThenReceived->sku,
+        'vendor' => 'Plamod',
+        'qty_ordered' => 1,
+        'unit_cost' => '10.00',
+    ]);
+
+    $exclude = $this->getJson('/api/v1/products?per_page=100&store_preorder=exclude&search=SP-EXCLUDE');
+    $exclude->assertOk();
+    $excludeSkus = collect($exclude->json('data'))->pluck('sku')->all();
+    expect($excludeSkus)->toContain('SP-EXCLUDE-NORMAL');
+    expect($excludeSkus)->toContain('SP-EXCLUDE-CLOSED-RECV');
+    expect($excludeSkus)->not->toContain('SP-EXCLUDE-CLOSED-SHELL');
+    expect($excludeSkus)->not->toContain('SP-EXCLUDE-OPEN');
+
+    $all = $this->getJson('/api/v1/products?per_page=100&store_preorder=all&search=SP-EXCLUDE');
+    $all->assertOk();
+    $allSkus = collect($all->json('data'))->pluck('sku')->all();
+    expect($allSkus)->toContain('SP-EXCLUDE-NORMAL');
+    expect($allSkus)->toContain('SP-EXCLUDE-CLOSED-SHELL');
+    expect($allSkus)->toContain('SP-EXCLUDE-OPEN');
+});

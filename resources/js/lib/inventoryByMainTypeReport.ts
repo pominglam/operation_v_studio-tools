@@ -7,6 +7,8 @@ export type InventoryByMainTypeReportRow = {
     workshop_shelf?: string;
     grade?: string;
     subline?: string;
+    series?: string;
+    accessory_kind?: string;
     catalog_skus: number;
     skus_on_hand: number;
     quantity_on_hand: number;
@@ -17,10 +19,17 @@ export type InventoryByMainTypeReportRow = {
     skus_missing_landed_cost: number;
     units_received: number;
     units_sold: number;
+    units_received_mature: number;
+    units_sold_mature: number;
+    received_cost_value: string;
+    sold_cost_value: string;
+    sold_revenue_value: string;
     drill_down_departments?: string[];
     drill_down_product_lines?: string[];
     drill_down_workshop_shelves?: string[];
     drill_down_grades?: string[];
+    drill_down_sublines?: string[];
+    drill_down_series?: string[];
     drill_down_types?: string[];
 };
 
@@ -35,12 +44,18 @@ export type InventoryByMainTypeReportTotals = {
     skus_missing_landed_cost: number;
     units_received: number;
     units_sold: number;
+    units_received_mature: number;
+    units_sold_mature: number;
+    received_cost_value: string;
+    sold_cost_value: string;
+    sold_revenue_value: string;
 };
 
 export type InventoryByMainTypeReport = {
     data_source: string;
     scope: string;
     currency: string;
+    received_maturity_days: number;
     not_arrived_includes_draft_pos: boolean;
     rows: InventoryByMainTypeReportRow[];
     totals: InventoryByMainTypeReportTotals;
@@ -65,7 +80,11 @@ export type InventoryByMainTypeSortKey =
     | 'not_arrived'
     | 'units_received'
     | 'units_sold'
-    | 'sold_pct';
+    | 'sold_pct'
+    | 'sold_pct_mature'
+    | 'received_cost_value'
+    | 'sold_cost_value'
+    | 'sold_revenue_value';
 
 const TAXONOMY_DEPARTMENT_GROUPS = [
     { key: 'model-kits', label: 'Model kits', departments: ['model kits'] },
@@ -90,7 +109,54 @@ export function parseInventoryByMainTypeReportResponse(
         throw new Error('Inventory by type report response was missing rows or totals.');
     }
 
-    return report;
+    return {
+        ...report,
+        received_maturity_days: report.received_maturity_days ?? 28,
+        rows: report.rows.map(normalizeInventoryRow),
+        totals: normalizeInventoryTotals(report.totals),
+    };
+}
+
+function normalizeInventoryRow(row: InventoryByMainTypeReportRow): InventoryByMainTypeReportRow {
+    return {
+        ...row,
+        ...normalizeInventoryTotals(row),
+    };
+}
+
+function normalizeInventoryTotals(
+    totals: Partial<InventoryByMainTypeReportTotals> &
+        Pick<
+            InventoryByMainTypeReportTotals,
+            | 'catalog_skus'
+            | 'skus_on_hand'
+            | 'quantity_on_hand'
+            | 'not_arrived_skus'
+            | 'not_arrived'
+            | 'estimated_landed_value'
+            | 'estimated_not_landed_value'
+            | 'skus_missing_landed_cost'
+            | 'units_received'
+            | 'units_sold'
+        >,
+): InventoryByMainTypeReportTotals {
+    return {
+        catalog_skus: totals.catalog_skus,
+        skus_on_hand: totals.skus_on_hand,
+        quantity_on_hand: totals.quantity_on_hand,
+        not_arrived_skus: totals.not_arrived_skus,
+        not_arrived: totals.not_arrived,
+        estimated_landed_value: totals.estimated_landed_value,
+        estimated_not_landed_value: totals.estimated_not_landed_value,
+        skus_missing_landed_cost: totals.skus_missing_landed_cost,
+        units_received: totals.units_received,
+        units_sold: totals.units_sold,
+        units_received_mature: totals.units_received_mature ?? 0,
+        units_sold_mature: totals.units_sold_mature ?? 0,
+        received_cost_value: totals.received_cost_value ?? '0.00',
+        sold_cost_value: totals.sold_cost_value ?? '0.00',
+        sold_revenue_value: totals.sold_revenue_value ?? '0.00',
+    };
 }
 
 export function inventorySoldPercent(received: number, sold: number): number | null {
@@ -137,17 +203,15 @@ export function compareInventoryByMainTypeRows(
             sensitivity: 'base',
         });
     } else if (sortBy === 'sold_pct') {
-        const leftPercent = inventorySoldPercent(left.units_received, left.units_sold);
-        const rightPercent = inventorySoldPercent(right.units_received, right.units_sold);
-        if (leftPercent === null || rightPercent === null) {
-            if (leftPercent === null && rightPercent === null) {
-                return 0;
-            }
-
-            return leftPercent === null ? 1 : -1;
-        }
-
-        result = leftPercent - rightPercent;
+        result = compareNullablePercents(
+            inventorySoldPercent(left.units_received, left.units_sold),
+            inventorySoldPercent(right.units_received, right.units_sold),
+        );
+    } else if (sortBy === 'sold_pct_mature') {
+        result = compareNullablePercents(
+            inventorySoldPercent(left.units_received_mature, left.units_sold_mature),
+            inventorySoldPercent(right.units_received_mature, right.units_sold_mature),
+        );
     } else {
         const leftValue = left[sortBy];
         const rightValue = right[sortBy];
@@ -158,6 +222,18 @@ export function compareInventoryByMainTypeRows(
     }
 
     return sortDir === 'asc' ? result : -result;
+}
+
+function compareNullablePercents(leftPercent: number | null, rightPercent: number | null): number {
+    if (leftPercent === null || rightPercent === null) {
+        if (leftPercent === null && rightPercent === null) {
+            return 0;
+        }
+
+        return leftPercent === null ? 1 : -1;
+    }
+
+    return leftPercent - rightPercent;
 }
 
 export function groupInventoryRowsByStorefrontNavbar(
@@ -290,6 +366,17 @@ export function sumInventoryRows(
                 totals.skus_missing_landed_cost + row.skus_missing_landed_cost,
             units_received: totals.units_received + row.units_received,
             units_sold: totals.units_sold + row.units_sold,
+            units_received_mature: totals.units_received_mature + row.units_received_mature,
+            units_sold_mature: totals.units_sold_mature + row.units_sold_mature,
+            received_cost_value: addDecimalStrings(
+                totals.received_cost_value,
+                row.received_cost_value,
+            ),
+            sold_cost_value: addDecimalStrings(totals.sold_cost_value, row.sold_cost_value),
+            sold_revenue_value: addDecimalStrings(
+                totals.sold_revenue_value,
+                row.sold_revenue_value,
+            ),
         }),
         {
             catalog_skus: 0,
@@ -302,6 +389,11 @@ export function sumInventoryRows(
             skus_missing_landed_cost: 0,
             units_received: 0,
             units_sold: 0,
+            units_received_mature: 0,
+            units_sold_mature: 0,
+            received_cost_value: '0.00',
+            sold_cost_value: '0.00',
+            sold_revenue_value: '0.00',
         },
     );
 }

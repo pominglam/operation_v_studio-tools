@@ -6,6 +6,7 @@ import {
     PRODUCTS_FILTER_EMPTY_TYPE,
     PRODUCTS_FILTER_EMPTY_GRADE,
     PRODUCTS_FILTER_EMPTY_SUBLINE,
+    PRODUCTS_FILTER_EMPTY_SERIES,
     PRODUCTS_FILTER_EMPTY_WORKSHOP_SHELF,
 } from './productsUrlFilters';
 
@@ -26,6 +27,7 @@ export type InventoryReportProductsDrillDownTarget = {
     workshopShelves?: string[];
     grades?: string[];
     sublines?: string[];
+    seriesValues?: string[];
     types?: string[];
 };
 
@@ -65,6 +67,9 @@ export function buildInventoryByMainTypeProductsUrl(
         }
         for (const subline of target.sublines ?? []) {
             params.append('sublines[]', emptyOrValue(subline, PRODUCTS_FILTER_EMPTY_SUBLINE));
+        }
+        for (const series of target.seriesValues ?? []) {
+            params.append('series_values[]', emptyOrValue(series, PRODUCTS_FILTER_EMPTY_SERIES));
         }
         for (const type of target.types ?? []) {
             params.append('types[]', emptyOrValue(type, PRODUCTS_FILTER_EMPTY_TYPE));
@@ -108,11 +113,13 @@ export function drillDownTargetFromReportRow(row: {
     workshop_shelf?: string;
     grade?: string;
     subline?: string;
+    series?: string;
     drill_down_departments?: string[];
     drill_down_product_lines?: string[];
     drill_down_workshop_shelves?: string[];
     drill_down_grades?: string[];
     drill_down_sublines?: string[];
+    drill_down_series?: string[];
     drill_down_types?: string[];
 }): InventoryReportProductsDrillDownTarget {
     const department = row.department || row.main_type;
@@ -121,7 +128,7 @@ export function drillDownTargetFromReportRow(row: {
     const workshopShelves = row.drill_down_workshop_shelves ?? [row.workshop_shelf ?? ''];
     const grades = row.drill_down_grades ?? [row.grade ?? ''];
     const sublines = row.drill_down_sublines ?? [row.subline ?? ''];
-    const types = row.drill_down_types ?? [row.type];
+    const seriesValues = row.drill_down_series ?? [row.series ?? ''];
 
     if (uniqueNonEmpty(productLines).length > 0) {
         return {
@@ -130,6 +137,7 @@ export function drillDownTargetFromReportRow(row: {
             workshopShelves: [],
             grades: [],
             sublines: [],
+            seriesValues: [],
             types: [],
         };
     }
@@ -140,6 +148,7 @@ export function drillDownTargetFromReportRow(row: {
             workshopShelves,
             grades: [],
             sublines: [],
+            seriesValues: [],
             types: [],
         };
     }
@@ -150,9 +159,18 @@ export function drillDownTargetFromReportRow(row: {
             workshopShelves: [],
             grades,
             sublines: uniqueNonEmpty(sublines).length > 0 ? sublines : [],
+            seriesValues: uniqueNonEmpty(seriesValues).length > 0 ? seriesValues : [],
             types: [],
         };
     }
 
-    return { departments, productLines: [], workshopShelves: [], grades: [], sublines: [], types };
+    return {
+        departments,
+        productLines: [],
+        workshopShelves: [],
+        grades: [],
+        sublines: [],
+        seriesValues: [],
+        types: [],
+    };
 }

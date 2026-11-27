@@ -1,0 +1,30 @@
+---
+description: ERP SPA data tables must expose sort on every data column
+globs:
+  - "**/resources/js/**/*.vue"
+  - "**/resources/js/**/*.ts"
+alwaysApply: true
+---
+
+# SPA table columns — sortable by default
+
+Every **tabular data grid** in the pricing-tool Vue SPA (list pages, report tables, tab panels with `<table>`) must let operators **sort by any data column**.
+
+## Required
+
+- **Clickable column headers** (button or equivalent) for each column that shows row data — not only the first column or server-default order.
+- **Toggle direction** on repeat click: asc ↔ desc.
+- **Visible indicator** on the active column (↑ / ↓ or project-standard caret).
+- **Actions-only** columns (e.g. Edit / Delete links with no sortable field) are exempt — do not add fake sort on pure action cells.
+- Prefer **`useClientTableSort`** + **`SortableColumnHeader`** for client-side lists; use server `sort` query params when the API already paginates/sorts large datasets.
+
+## When adding or changing a table
+
+- [ ] Every data `<th>` wires to `toggleSort` (or server sort).
+- [ ] Default sort is documented in code (sensible for the screen — often date desc or name asc).
+- [ ] Mobile card layouts may omit headers but **desktop table** must sort.
+
+## Related
+
+- `frontend.mdc` — Data grids
+- `verify-ui-before-done.mdc` — click controls in browser before handoff

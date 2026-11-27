@@ -34,8 +34,10 @@ final class PurchaseOrderItemUpdateService
         ?int $qtyReceived,
         bool $hasQtyDamaged,
         int $qtyDamaged,
+        bool $hasShipmentMethod = false,
+        ?string $shipmentMethod = null,
     ): PurchaseOrderItem {
-        return DB::transaction(function () use ($purchaseOrderItemId, $hasUnitCost, $unitCost, $hasQtyOrdered, $qtyOrdered, $hasQtyShipped, $qtyShipped, $hasQtyReceived, $qtyReceived, $hasQtyDamaged, $qtyDamaged): PurchaseOrderItem {
+        return DB::transaction(function () use ($purchaseOrderItemId, $hasUnitCost, $unitCost, $hasQtyOrdered, $qtyOrdered, $hasQtyShipped, $qtyShipped, $hasQtyReceived, $qtyReceived, $hasQtyDamaged, $qtyDamaged, $hasShipmentMethod, $shipmentMethod): PurchaseOrderItem {
             $item = $this->purchaseOrders->findItemByIdOrFail($purchaseOrderItemId);
             $item->loadMissing('purchaseOrder');
 
@@ -114,6 +116,11 @@ final class PurchaseOrderItemUpdateService
 
             if ($hasQtyOrdered) {
                 $item->qty_ordered = $qtyOrdered;
+            }
+
+            if ($hasShipmentMethod) {
+                $item->shipment_method = app(PurchaseOrderShipmentMethodService::class)
+                    ->normalize($shipmentMethod);
             }
 
             if ($hasUnitCost) {

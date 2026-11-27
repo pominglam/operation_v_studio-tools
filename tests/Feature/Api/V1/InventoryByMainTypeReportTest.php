@@ -5,15 +5,19 @@ declare(strict_types=1);
 use App\Models\Product;
 use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderItem;
+use App\Models\StorePreorder;
 use Illuminate\Support\Str;
 
-it('returns inventory stats grouped by product type for on-hand stock', function (): void {
+it('returns inventory stats grouped by canonical taxonomy for on-hand stock', function (): void {
     Product::query()->create([
         'uuid' => (string) Str::uuid(),
         'sku' => 'KIT-A',
         'description' => 'Kit A',
-        'main_type' => 'model kit',
-        'type' => 'HG',
+        'main_type' => 'model kits',
+        'department' => 'model kits',
+        'grade' => 'HG',
+        'series' => 'Gundam SEED',
+        'product_line' => 'Gunpla',
         'available_qty' => 3,
         'latest_landed_unit_cost' => '10.00',
     ]);
@@ -21,8 +25,11 @@ it('returns inventory stats grouped by product type for on-hand stock', function
         'uuid' => (string) Str::uuid(),
         'sku' => 'KIT-B',
         'description' => 'Kit B',
-        'main_type' => 'model kit',
-        'type' => 'HG',
+        'main_type' => 'model kits',
+        'department' => 'model kits',
+        'grade' => 'HG',
+        'series' => 'Gundam SEED',
+        'product_line' => 'Gunpla',
         'available_qty' => 2,
         'latest_landed_unit_cost' => '5.50',
     ]);
@@ -31,7 +38,8 @@ it('returns inventory stats grouped by product type for on-hand stock', function
         'sku' => 'TOOL-A',
         'description' => 'Tool A',
         'main_type' => 'tools',
-        'type' => 'pliers',
+        'department' => 'tools',
+        'workshop_shelf' => 'Nippers & knives',
         'available_qty' => 4,
         'latest_landed_unit_cost' => '2.00',
     ]);
@@ -39,8 +47,10 @@ it('returns inventory stats grouped by product type for on-hand stock', function
         'uuid' => (string) Str::uuid(),
         'sku' => 'NO-STOCK',
         'description' => 'Catalog only',
-        'main_type' => 'model kit',
-        'type' => 'MG',
+        'main_type' => 'model kits',
+        'department' => 'model kits',
+        'grade' => 'MG',
+        'product_line' => 'Gunpla',
         'available_qty' => 0,
         'latest_landed_unit_cost' => '99.00',
     ]);
@@ -49,7 +59,8 @@ it('returns inventory stats grouped by product type for on-hand stock', function
         'sku' => 'MISSING-COST',
         'description' => 'Missing landed cost',
         'main_type' => 'supplies',
-        'type' => 'tape',
+        'department' => 'supplies',
+        'workshop_shelf' => 'Tapes',
         'available_qty' => 1,
         'latest_landed_unit_cost' => null,
     ]);
@@ -65,26 +76,32 @@ it('returns inventory stats grouped by product type for on-hand stock', function
         ->assertJsonPath('data.totals.quantity_on_hand', 10)
         ->assertJsonPath('data.totals.skus_missing_landed_cost', 1);
 
-    $rows = collect($res->json('data.rows'))->keyBy('type');
+    $rows = collect($res->json('data.rows'));
+    $hg = $rows->firstWhere('grade', 'HG');
+    $tool = $rows->firstWhere('workshop_shelf', 'Nippers & knives');
+    $tape = $rows->firstWhere('workshop_shelf', 'Tapes');
 
-    expect($rows['HG']['main_type'])->toBe('model kit')
-        ->and($rows['HG']['catalog_skus'])->toBe(2)
-        ->and($rows['HG']['skus_on_hand'])->toBe(2)
-        ->and($rows['HG']['quantity_on_hand'])->toBe(5)
-        ->and($rows['HG']['estimated_landed_value'])->toBe('41.00')
-        ->and($rows['pliers']['quantity_on_hand'])->toBe(4)
-        ->and($rows['pliers']['estimated_landed_value'])->toBe('8.00')
-        ->and($rows['tape']['skus_missing_landed_cost'])->toBe(1)
-        ->and($rows['tape']['estimated_landed_value'])->toBe('0.00');
+    expect($hg['department'])->toBe('model kits')
+        ->and($hg['series'])->toBe('Gundam SEED')
+        ->and($hg['catalog_skus'])->toBe(2)
+        ->and($hg['skus_on_hand'])->toBe(2)
+        ->and($hg['quantity_on_hand'])->toBe(5)
+        ->and($hg['estimated_landed_value'])->toBe('41.00')
+        ->and($tool['quantity_on_hand'])->toBe(4)
+        ->and($tool['estimated_landed_value'])->toBe('8.00')
+        ->and($tape['skus_missing_landed_cost'])->toBe(1)
+        ->and($tape['estimated_landed_value'])->toBe('0.00');
 });
 
-it('sums lifetime received and sold units by product type', function (): void {
+it('sums lifetime received and sold units by canonical grade', function (): void {
     $product = Product::query()->create([
         'uuid' => (string) Str::uuid(),
         'sku' => 'RECV-SOLD-1',
         'description' => 'Received and sold kit',
-        'main_type' => 'model kit',
-        'type' => 'HG',
+        'main_type' => 'model kits',
+        'department' => 'model kits',
+        'grade' => 'HG',
+        'product_line' => 'Gunpla',
         'available_qty' => 3,
     ]);
 
@@ -110,18 +127,18 @@ it('sums lifetime received and sold units by product type', function (): void {
         ->assertJsonPath('data.totals.units_received', 10)
         ->assertJsonPath('data.totals.units_sold', 7);
 
-    $row = collect($res->json('data.rows'))->firstWhere('type', 'HG');
+    $row = collect($res->json('data.rows'))->firstWhere('grade', 'HG');
     expect($row['units_received'] ?? null)->toBe(10)
         ->and($row['units_sold'] ?? null)->toBe(7);
 });
 
-it('groups blank product types under unset label', function (): void {
+it('groups blank taxonomy under unset label', function (): void {
     Product::query()->create([
         'uuid' => (string) Str::uuid(),
         'sku' => 'BLANK-TYPE',
         'description' => 'Blank type',
-        'main_type' => 'model kit',
-        'type' => '',
+        'main_type' => 'model kits',
+        'department' => '',
         'available_qty' => 2,
         'latest_landed_unit_cost' => '1.00',
     ]);
@@ -130,19 +147,20 @@ it('groups blank product types under unset label', function (): void {
 
     $res->assertOk();
 
-    $row = collect($res->json('data.rows'))->firstWhere('type', '');
+    $row = collect($res->json('data.rows'))->firstWhere('type_label', '(unset)');
     expect($row)->not->toBeNull()
-        ->and($row['type_label'])->toBe('(unset)')
         ->and($row['quantity_on_hand'])->toBe(2);
 });
 
-it('sums not arrived qty from open purchase orders by product type', function (): void {
+it('sums not arrived qty from open purchase orders by canonical grade', function (): void {
     $product = Product::query()->create([
         'uuid' => (string) Str::uuid(),
         'sku' => 'NA-KIT-1',
         'description' => 'Inbound kit',
-        'main_type' => 'model kit',
-        'type' => 'HG',
+        'main_type' => 'model kits',
+        'department' => 'model kits',
+        'grade' => 'HG',
+        'product_line' => 'Gunpla',
         'available_qty' => 1,
         'latest_landed_unit_cost' => '10.00',
     ]);
@@ -168,7 +186,7 @@ it('sums not arrived qty from open purchase orders by product type', function ()
         ->assertJsonPath('data.not_arrived_includes_draft_pos', true)
         ->assertJsonPath('data.totals.not_arrived', 12);
 
-    $row = collect($res->json('data.rows'))->firstWhere('type', 'HG');
+    $row = collect($res->json('data.rows'))->firstWhere('grade', 'HG');
     expect($row['not_arrived_skus'] ?? null)->toBe(1)
         ->and($row['not_arrived'] ?? null)->toBe(12)
         ->and($row['estimated_not_landed_value'] ?? null)->toBe('120.00');
@@ -179,22 +197,25 @@ it('counts unique not arrived skus separately from not arrived unit qty', functi
         'uuid' => (string) Str::uuid(),
         'sku' => 'NA-SKU-A',
         'description' => 'Inbound A',
-        'main_type' => 'model kit',
-        'type' => 'HG',
+        'main_type' => 'model kits',
+        'department' => 'model kits',
+        'grade' => 'HG',
     ]);
     $withInboundB = Product::query()->create([
         'uuid' => (string) Str::uuid(),
         'sku' => 'NA-SKU-B',
         'description' => 'Inbound B',
-        'main_type' => 'model kit',
-        'type' => 'MG',
+        'main_type' => 'model kits',
+        'department' => 'model kits',
+        'grade' => 'MG',
     ]);
     Product::query()->create([
         'uuid' => (string) Str::uuid(),
         'sku' => 'NA-SKU-C',
         'description' => 'No inbound',
-        'main_type' => 'model kit',
-        'type' => 'RG',
+        'main_type' => 'model kits',
+        'department' => 'model kits',
+        'grade' => 'RG',
     ]);
 
     $openPo = PurchaseOrder::query()->create([
@@ -231,15 +252,17 @@ it('matches the products grid not arrived total for the default draft PO setting
         'uuid' => (string) Str::uuid(),
         'sku' => 'NA-PARITY-KIT',
         'description' => 'Parity kit',
-        'main_type' => 'model kit',
-        'type' => 'HG',
+        'main_type' => 'model kits',
+        'department' => 'model kits',
+        'grade' => 'HG',
     ]);
     $tool = Product::query()->create([
         'uuid' => (string) Str::uuid(),
         'sku' => 'NA-PARITY-TOOL',
         'description' => 'Parity tool',
         'main_type' => 'tools',
-        'type' => 'pliers',
+        'department' => 'tools',
+        'workshop_shelf' => 'Nippers & knives',
     ]);
 
     $draftPo = PurchaseOrder::query()->create([
@@ -285,8 +308,10 @@ it('excludes archived products from all report counts', function (): void {
         'uuid' => (string) Str::uuid(),
         'sku' => 'ACTIVE-KIT',
         'description' => 'Active kit',
-        'main_type' => 'model kit',
-        'type' => 'HG',
+        'main_type' => 'model kits',
+        'department' => 'model kits',
+        'grade' => 'HG',
+        'product_line' => 'Gunpla',
         'available_qty' => 2,
         'latest_landed_unit_cost' => '10.00',
     ]);
@@ -294,8 +319,10 @@ it('excludes archived products from all report counts', function (): void {
         'uuid' => (string) Str::uuid(),
         'sku' => 'ARCHIVED-KIT',
         'description' => 'Archived kit',
-        'main_type' => 'model kit',
-        'type' => 'HG',
+        'main_type' => 'model kits',
+        'department' => 'model kits',
+        'grade' => 'HG',
+        'product_line' => 'Gunpla',
         'available_qty' => 99,
         'latest_landed_unit_cost' => '10.00',
         'archived_at' => now(),
@@ -308,7 +335,50 @@ it('excludes archived products from all report counts', function (): void {
         ->assertJsonPath('data.totals.skus_on_hand', 1)
         ->assertJsonPath('data.totals.quantity_on_hand', 2);
 
-    $row = collect($res->json('data.rows'))->firstWhere('type', 'HG');
+    $row = collect($res->json('data.rows'))->firstWhere('grade', 'HG');
     expect($row['catalog_skus'] ?? null)->toBe(1)
         ->and($row['quantity_on_hand'] ?? null)->toBe(2);
+});
+
+it('excludes open store-preorder SKUs from missing landed and on-hand counts', function (): void {
+    $catalog = Product::query()->create([
+        'uuid' => (string) Str::uuid(),
+        'sku' => 'MK-MISSING-CATALOG',
+        'description' => 'On-hand missing landed, not a store preorder',
+        'main_type' => 'model kits',
+        'department' => 'model kits',
+        'grade' => 'HG',
+        'product_line' => 'Gunpla',
+        'available_qty' => 2,
+        'latest_landed_unit_cost' => null,
+    ]);
+    $preorder = Product::query()->create([
+        'uuid' => (string) Str::uuid(),
+        'sku' => 'MK-MISSING-PREORDER',
+        'description' => 'Open store preorder missing landed',
+        'main_type' => 'model kits',
+        'department' => 'model kits',
+        'grade' => 'HG',
+        'product_line' => 'Gunpla',
+        'available_qty' => 5,
+        'latest_landed_unit_cost' => null,
+    ]);
+
+    StorePreorder::query()->create([
+        'product_id' => $preorder->id,
+        'plamod_sku' => $preorder->sku,
+        'status' => 'open',
+        'deposit_percent' => '20.00',
+        'opened_at' => '2026-11-01 10:00:00',
+    ]);
+
+    $res = $this->getJson('/api/v1/reports/inventory-by-main-type');
+
+    $res->assertOk()
+        ->assertJsonPath('data.totals.catalog_skus', 1)
+        ->assertJsonPath('data.totals.skus_on_hand', 1)
+        ->assertJsonPath('data.totals.quantity_on_hand', 2)
+        ->assertJsonPath('data.totals.skus_missing_landed_cost', 1);
+
+    expect($catalog->sku)->not->toBe($preorder->sku);
 });

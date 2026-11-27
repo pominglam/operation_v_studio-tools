@@ -56,6 +56,7 @@ final class StorePreorderListingPreviewService
             suggestedSellingPriceCad: $catalog['sell'],
             estimatedLandedCad: $catalog['landed'],
             shippingPercent: $catalog['shipping_percent'],
+            poCostCad: $driver === 'plamod' ? $price : null,
         );
     }
 
@@ -84,9 +85,35 @@ final class StorePreorderListingPreviewService
      */
     private function stageImages(array $urls): array
     {
+        $urls = array_values(array_slice(array_values(array_unique($urls)), 0, 8));
+        if ($urls === []) {
+            return [];
+        }
+
+        $headers = [
+            'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
+            'Accept' => 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        ];
+
+        try {
+            /** @var array<string, \Illuminate\Http\Client\Response|\Throwable> $responses */
+            $responses = Http::connectTimeout(3)
+                ->timeout(8)
+                ->pool(function (\Illuminate\Http\Client\Pool $pool) use ($urls, $headers): void {
+                    foreach ($urls as $index => $url) {
+                        $pool->as((string) $index)
+                            ->withHeaders($headers)
+                            ->get($url);
+                    }
+                });
+        } catch (\Throwable) {
+            return [];
+        }
+
         $staged = [];
-        foreach (array_slice($urls, 0, 12) as $url) {
-            $image = $this->download($url);
+        foreach ($urls as $index => $url) {
+            $response = $responses[(string) $index] ?? null;
+            $image = $this->imageFromResponse($url, $response);
             if ($image === null) {
                 continue;
             }
@@ -99,19 +126,9 @@ final class StorePreorderListingPreviewService
     /**
      * @return array{bytes: string, mime: string, filename: string}|null
      */
-    private function download(string $url): ?array
+    private function imageFromResponse(string $url, mixed $response): ?array
     {
-        try {
-            $response = Http::timeout(20)
-                ->withHeaders([
-                    'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
-                    'Accept' => 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
-                ])
-                ->get($url);
-        } catch (\Throwable) {
-            return null;
-        }
-        if (! $response->successful()) {
+        if (! $response instanceof \Illuminate\Http\Client\Response || ! $response->successful()) {
             return null;
         }
         $bytes = $response->body();

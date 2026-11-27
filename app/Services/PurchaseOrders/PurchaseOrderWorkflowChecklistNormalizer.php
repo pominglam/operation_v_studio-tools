@@ -12,6 +12,7 @@ final class PurchaseOrderWorkflowChecklistNormalizer
     private const array META_KEYS = [
         'select_and_arrange_product_images_deferred',
         'crawl_desc_image_price_skipped',
+        'check_received_quantity_skipped',
     ];
 
     /**
@@ -63,6 +64,7 @@ final class PurchaseOrderWorkflowChecklistNormalizer
             'ensure_all_products_have_barcode' => false,
             'export_to_shopify_get_handles' => false,
             'import_handle_only' => false,
+            'check_received_quantity' => false,
             'update_product_available_with_shopify_current_inventory_quantity' => false,
             'import_product_available_quantity' => false,
             'mark_published_on_shopify' => false,

@@ -30,6 +30,8 @@ use Illuminate\Support\Str;
  * @property string|null $shipping_cost_currency
  * @property string|null $shipping_cost_input_mode
  * @property string|null $shipping_weight_kg
+ * @property string|null $shipping_cost_cad
+ * @property string|null $shipping_cost_per_kg_cny
  * @property string|null $landed_cost_cad
  * @property string|null $product_fx_rate_to_cad
  * @property string|null $shipping_fx_rate_to_cad
@@ -43,6 +45,8 @@ use Illuminate\Support\Str;
  * @property string|null $actual_shipping_cost_currency
  * @property string|null $actual_shipping_cost_input_mode
  * @property string|null $actual_shipping_weight_kg
+ * @property string|null $actual_shipping_cost_cad
+ * @property string|null $actual_shipping_cost_per_kg_cny
  * @property string|null $actual_landed_cost_cad
  * @property string|null $actual_product_fx_rate_to_cad
  * @property string|null $actual_shipping_fx_rate_to_cad
@@ -77,6 +81,7 @@ use Illuminate\Support\Str;
  * @property string|null $shopify_balance_invoice_url
  * @property \Illuminate\Support\Carbon|null $shopify_balance_invoice_sent_at
  * @property \Illuminate\Support\Carbon|null $merchandiser_ordered_at
+ * @property \Illuminate\Support\Carbon|null $merchandiser_paid_at
  * @property \Illuminate\Support\Carbon|null $estimated_arrival_at
  * @property \Illuminate\Support\Carbon|null $product_received_at
  * @property \Illuminate\Support\Carbon|null $rejected_at
@@ -115,6 +120,8 @@ final class SpecialOrder extends Model
         'shipping_cost_currency',
         'shipping_cost_input_mode',
         'shipping_weight_kg',
+        'shipping_cost_cad',
+        'shipping_cost_per_kg_cny',
         'landed_cost_cad',
         'product_fx_rate_to_cad',
         'shipping_fx_rate_to_cad',
@@ -128,6 +135,8 @@ final class SpecialOrder extends Model
         'actual_shipping_cost_currency',
         'actual_shipping_cost_input_mode',
         'actual_shipping_weight_kg',
+        'actual_shipping_cost_cad',
+        'actual_shipping_cost_per_kg_cny',
         'actual_landed_cost_cad',
         'actual_product_fx_rate_to_cad',
         'actual_shipping_fx_rate_to_cad',
@@ -162,6 +171,7 @@ final class SpecialOrder extends Model
         'shopify_balance_invoice_url',
         'shopify_balance_invoice_sent_at',
         'merchandiser_ordered_at',
+        'merchandiser_paid_at',
         'estimated_arrival_at',
         'product_received_at',
         'rejected_at',
@@ -179,6 +189,8 @@ final class SpecialOrder extends Model
         'product_cost_amount' => 'decimal:2',
         'shipping_cost_amount' => 'decimal:2',
         'shipping_weight_kg' => 'decimal:3',
+        'shipping_cost_cad' => 'decimal:2',
+        'shipping_cost_per_kg_cny' => 'decimal:4',
         'landed_cost_cad' => 'decimal:2',
         'product_fx_rate_to_cad' => 'decimal:6',
         'shipping_fx_rate_to_cad' => 'decimal:6',
@@ -189,6 +201,8 @@ final class SpecialOrder extends Model
         'actual_product_cost_amount' => 'decimal:2',
         'actual_shipping_cost_amount' => 'decimal:2',
         'actual_shipping_weight_kg' => 'decimal:3',
+        'actual_shipping_cost_cad' => 'decimal:2',
+        'actual_shipping_cost_per_kg_cny' => 'decimal:4',
         'actual_landed_cost_cad' => 'decimal:2',
         'actual_product_fx_rate_to_cad' => 'decimal:6',
         'actual_shipping_fx_rate_to_cad' => 'decimal:6',
@@ -213,6 +227,7 @@ final class SpecialOrder extends Model
         'shopify_deposit_invoice_sent_at' => 'datetime',
         'shopify_balance_invoice_sent_at' => 'datetime',
         'merchandiser_ordered_at' => 'datetime',
+        'merchandiser_paid_at' => 'datetime',
         'estimated_arrival_at' => 'date',
         'product_received_at' => 'datetime',
         'rejected_at' => 'datetime',

@@ -13,6 +13,7 @@ docker compose up -d --build
 This starts:
 - **PHP app** at `http://localhost:8020`
 - **MySQL** exposed on `127.0.0.1:3308`
+- **Queue workers**: `queue` (default / price_research / plamod_sync), `shopify_queue`, `special_orders_queue` (competitor price crawls), `pdp_sync_queue` (recrawl & PDP asset batches — long-running, isolated so pushes are not blocked), `plamod_cart_queue`, `tracking_queue`
 
 ## Install PHP deps (in container)
 

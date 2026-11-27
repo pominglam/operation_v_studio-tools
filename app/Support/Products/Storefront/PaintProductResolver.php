@@ -55,7 +55,19 @@ final class PaintProductResolver
             return ['spray-can'];
         }
 
-        if ($this->resolveProduct($product) !== 'paint') {
+        $productKind = $this->resolveProduct($product);
+        if ($productKind === 'bundle') {
+            if (
+                str_contains($description, 'pre-thinned')
+                || str_contains($description, 'pre thinned')
+            ) {
+                return ['pre-thinned-airbrush', 'airbrush'];
+            }
+
+            return [];
+        }
+
+        if ($productKind !== 'paint') {
             return [];
         }
 
@@ -104,7 +116,10 @@ final class PaintProductResolver
             return 'fluorescent';
         }
 
-        if (str_contains($description, 'clear') || str_contains($description, 'transparent')) {
+        if (preg_match('/^XSC-/', $sku) === 1
+            || str_contains($description, 'clear')
+            || str_contains($description, 'transparent')
+        ) {
             return 'clear';
         }
 
@@ -169,7 +184,7 @@ final class PaintProductResolver
 
     private function isTopCoat(string $sku, string $description): bool
     {
-        if (in_array($sku, ['XG-901', 'XG-902', 'XG-903', 'MC-21', 'B513', 'B522', 'B523'], true)) {
+        if (in_array($sku, ['XG-901', 'XG-902', 'XG-903', 'MC-21', 'B513', 'B522', 'B523', 'B530'], true)) {
             return true;
         }
 
@@ -180,7 +195,8 @@ final class PaintProductResolver
         return str_contains($description, 'topcoat')
             || str_contains($description, 'top coat')
             || str_contains($description, 'top-coat')
-            || str_contains($description, 'super clear');
+            || str_contains($description, 'super clear')
+            || str_contains($description, 'super smooth clear');
     }
 
     private function isMrHobbySpraySku(string $sku): bool
@@ -190,7 +206,7 @@ final class PaintProductResolver
 
     private function isMrHobbyClearSpraySku(string $sku): bool
     {
-        return in_array($sku, ['B513', 'B522', 'B523'], true);
+        return in_array($sku, ['B513', 'B522', 'B523', 'B530'], true);
     }
 
     private function isSprayCan(string $sku, string $description): bool

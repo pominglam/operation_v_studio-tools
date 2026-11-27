@@ -567,4 +567,34 @@ final class EloquentJobBatchItemRepository implements JobBatchItemRepository
 
         return $s !== '' ? $s : null;
     }
+
+    public function findItem(string $batchId, string $productUuid): ?array
+    {
+        $batchId = trim($batchId);
+        $productUuid = trim($productUuid);
+        if ($batchId === '' || $productUuid === '') {
+            return null;
+        }
+
+        $row = DB::table('job_batch_items as j')
+            ->leftJoin('products as p', 'p.uuid', '=', 'j.product_uuid')
+            ->select([
+                'j.product_uuid',
+                'j.sku',
+                'j.vendor',
+                'j.status',
+                'j.attempts',
+                'j.sync_uuid',
+                'j.last_error',
+                'j.debug_log',
+                'j.started_at',
+                'j.finished_at',
+                'p.description as product_name',
+            ])
+            ->where('j.batch_id', '=', $batchId)
+            ->where('j.product_uuid', '=', $productUuid)
+            ->first();
+
+        return $row === null ? null : self::rowToArray($row);
+    }
 }

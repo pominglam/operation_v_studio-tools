@@ -23,6 +23,8 @@ final class PurchaseOrderWorkflowChecklistUpdateRequest extends FormRequest
             'ensure_all_products_have_barcode' => ['sometimes', 'boolean'],
             'export_to_shopify_get_handles' => ['sometimes', 'boolean'],
             'import_handle_only' => ['sometimes', 'boolean'],
+            'check_received_quantity' => ['sometimes', 'boolean'],
+            'check_received_quantity_skipped' => ['sometimes', 'boolean'],
             'update_product_available_with_shopify_current_inventory_quantity' => ['sometimes', 'boolean'],
             'import_product_available_quantity' => ['sometimes', 'boolean'],
             'mark_published_on_shopify' => ['sometimes', 'boolean'],

@@ -9,8 +9,10 @@ use App\DAL\PurchaseOrders\PurchaseOrderRepository;
 use App\Models\InventoryLot;
 use App\Models\PurchaseOrder;
 use App\Services\Products\ProductLatestCostCacheService;
+use App\Services\StorePreorders\StorePreorderGraduateReceivedProductsService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 final class PurchaseOrderUpdateService
 {
@@ -19,6 +21,8 @@ final class PurchaseOrderUpdateService
         private readonly InventoryRepository $inventory,
         private readonly ProductLatestCostCacheService $latestCosts,
         private readonly PurchaseOrderShipmentMethodService $shipmentMethods,
+        private readonly PurchaseOrderProductScopeService $productScope,
+        private readonly StorePreorderGraduateReceivedProductsService $graduateStorePreorders,
     ) {}
 
     /**
@@ -45,7 +49,9 @@ final class PurchaseOrderUpdateService
      */
     public function update(string $uuid, array $changes): PurchaseOrder
     {
-        return DB::transaction(function () use ($uuid, $changes): PurchaseOrder {
+        $newlyReceived = false;
+
+        $po = DB::transaction(function () use ($uuid, $changes, &$newlyReceived): PurchaseOrder {
             $po = $this->purchaseOrders->findByUuidOrFail($uuid);
 
             $beforeShipping = $po->shipping_total !== null ? trim((string) $po->shipping_total) : null;
@@ -140,8 +146,35 @@ final class PurchaseOrderUpdateService
             $po->loadMissing('items');
             $this->latestCosts->recomputeForSkus($po->items->pluck('sku')->all());
 
+            if ($beforeReceivedDate === null && $afterReceivedDate !== null) {
+                $newlyReceived = true;
+            }
+
             return $po;
         });
+
+        if ($newlyReceived) {
+            $this->graduateStorePreordersAfterReceive($uuid);
+        }
+
+        return $po;
+    }
+
+    private function graduateStorePreordersAfterReceive(string $purchaseOrderUuid): void
+    {
+        $result = $this->graduateStorePreorders->graduateByProductIds(
+            $this->productScope->productIdsForPo($purchaseOrderUuid),
+        );
+
+        if (($result['untagged'] ?? 0) > 0 || ($result['failed'] ?? 0) > 0) {
+            Log::channel('shopify')->info('store_preorder.graduate_on_po_received_date', [
+                'purchase_order_uuid' => $purchaseOrderUuid,
+                'untagged' => (int) ($result['untagged'] ?? 0),
+                'skipped' => (int) ($result['skipped'] ?? 0),
+                'failed' => (int) ($result['failed'] ?? 0),
+                'failures' => $result['failures'] ?? [],
+            ]);
+        }
     }
 
     /** @return array<int, string>|null */

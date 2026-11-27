@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Plamod;
 
 use App\DAL\RuntimeSettings\RuntimeSettingRepository;
+use App\Support\Plamod\PlamodPreorderProtectedCategories;
 
 final class PlamodPreorderSettingsService
 {
@@ -41,7 +42,15 @@ final class PlamodPreorderSettingsService
             }
         }
 
-        return ['excluded_categories' => array_values(array_unique($categories))];
+        $categories = array_values(array_unique($categories));
+        $filtered = PlamodPreorderProtectedCategories::filterExcluded($categories);
+        if ($filtered !== $categories) {
+            $this->settings->putString(self::RUNTIME_KEY, json_encode($filtered, JSON_THROW_ON_ERROR));
+
+            return ['excluded_categories' => $filtered];
+        }
+
+        return ['excluded_categories' => $categories];
     }
 
     /**
@@ -62,6 +71,7 @@ final class PlamodPreorderSettingsService
         }
 
         $normalized = array_values(array_unique($normalized));
+        $normalized = PlamodPreorderProtectedCategories::filterExcluded($normalized);
         $this->settings->putString(self::RUNTIME_KEY, json_encode($normalized, JSON_THROW_ON_ERROR));
 
         return ['excluded_categories' => $normalized];

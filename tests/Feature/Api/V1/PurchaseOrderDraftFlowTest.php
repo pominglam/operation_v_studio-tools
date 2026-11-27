@@ -238,9 +238,9 @@ it('exports draft PO lines as csv with HKD product cost for Stedi', function ():
     $res->assertOk();
     $csv = (string) $res->streamedContent();
     expect($csv)->toContain(
-        'SKU,"Product Name",Qty,"Product cost unit (CAD)","Product cost line (CAD)","Product cost unit (HKD)","Product cost line (HKD)"',
+        'SKU,"Product Name",Qty,Shipment,"Product cost unit (CAD)","Product cost line (CAD)","Product cost unit (HKD)","Product cost line (HKD)"',
     );
-    expect($csv)->toContain('DR-CSV-1,"Draft CSV Product",8,15.30,122.40,88.50,708.00');
+    expect($csv)->toContain('DR-CSV-1,"Draft CSV Product",8,,15.30,122.40,88.50,708.00');
     expect($csv)->not->toContain('DR-CSV-ZERO');
     expect($csv)->not->toContain('Barcode');
 });
@@ -278,7 +278,7 @@ it('derives CAD product cost from prior PO fx when current PO has no fx', functi
     $res = $this->get("/api/v1/purchase-orders/{$po->uuid}/draft-lines-export");
     $res->assertOk();
     $csv = (string) $res->streamedContent();
-    expect($csv)->toContain('DR-CSV-FX,"FX fallback product",3,2.00,6.00,10.00,30.00');
+    expect($csv)->toContain('DR-CSV-FX,"FX fallback product",3,,2.00,6.00,10.00,30.00');
 });
 
 it('exports draft PO lines with CAD product cost for other vendors', function (): void {
@@ -305,7 +305,7 @@ it('exports draft PO lines with CAD product cost for other vendors', function ()
     $res->assertOk();
     $csv = (string) $res->streamedContent();
     expect($csv)->toContain('"Product cost unit (CAD)","Product cost line (CAD)"');
-    expect($csv)->toContain('DR-CSV-PL,"Plamod line",4,12.50,50.00');
+    expect($csv)->toContain('DR-CSV-PL,"Plamod line",4,,12.50,50.00');
 });
 
 it('returns status and draft metrics on purchase order detail items', function (): void {

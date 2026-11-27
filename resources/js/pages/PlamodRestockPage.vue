@@ -49,9 +49,11 @@ import {
     PLAMOD_RESTOCK_SYNC_QUEUE_TIMEOUT_MS,
     plamodRestockRequestErrorMessage,
     plamodRestockCartVerificationLabel,
+    FUTURE_ARRIVAL_TOOLTIP,
     RECENT_RELEASE_TOOLTIP,
     REORDER_OVERRIDE_TOOLTIP,
     releaseDateLabel,
+    applyStableSkuOrder,
     sortPlamodRestockExistingRows,
     sortPlamodRestockNewRows,
     SUGGESTED_REORDER_TOOLTIP,
@@ -71,6 +73,7 @@ import {
     type PlamodRestockOrderVerifyStatus,
 } from '../lib/plamodRestock';
 import PaginationControls from '../components/ui/PaginationControls.vue';
+import ConfirmDialog from '../components/ui/ConfirmDialog.vue';
 import OpenStorePreorderDialog, {
     type StorePreorderOpenItem,
 } from '../components/storePreorders/OpenStorePreorderDialog.vue';
@@ -114,6 +117,8 @@ const includeDraft = ref<{ sku: string; orderQty: string; maintainQty: string } 
 const includeSaving = ref(false);
 const reorderDrafts = ref<Record<string, string>>({});
 const reorderSavingSku = ref<string | null>(null);
+const confirmResetAllOrderQtyOverrides = ref(false);
+const resettingAllOrderQtyOverrides = ref(false);
 const maintainDrafts = ref<Record<string, string>>({});
 const maintainSavingUuid = ref<string | null>(null);
 const syncFailed = ref(false);
@@ -124,6 +129,8 @@ const existingSearch = ref('');
 const existingType = ref('');
 const existingSortBy = ref<PlamodRestockExistingSortKey>('product_name');
 const existingSortDir = ref<'asc' | 'desc'>('asc');
+const existingStableSkuOrder = ref<string[]>([]);
+const filteredExistingRows = ref<PlamodRestockExistingRow[]>([]);
 const filterUndecidedOnly = ref(false);
 const filterLaterOnly = ref(false);
 const filterDismissedOnly = ref(false);
@@ -257,16 +264,28 @@ async function fetchMergedProposal(
     section: PlamodRestockProposalSection,
 ): Promise<PlamodRestockProposal> {
     if (section === 'existing' && proposal.value) {
-        return mergePlamodRestockProposalSections(
-            await fetchProposalSection('existing'),
-            proposal.value,
-        );
+        const existingPart = await fetchProposalSection('existing');
+        const merged = mergePlamodRestockProposalSections(existingPart, proposal.value);
+        return {
+            ...merged,
+            meta: {
+                ...merged.meta,
+                // Prefer freshly fetched section — Math.max with stale new-section meta
+                // would keep a cleared override count after reset-all.
+                reorder_override_count: existingPart.meta.reorder_override_count,
+            },
+        };
     }
     if (section === 'new' && proposal.value) {
-        return mergePlamodRestockProposalSections(
-            proposal.value,
-            await fetchProposalSection('new'),
-        );
+        const newPart = await fetchProposalSection('new');
+        const merged = mergePlamodRestockProposalSections(proposal.value, newPart);
+        return {
+            ...merged,
+            meta: {
+                ...merged.meta,
+                reorder_override_count: newPart.meta.reorder_override_count,
+            },
+        };
     }
 
     const [existingPart, newPart] = await Promise.all([
@@ -536,7 +555,10 @@ async function queuePlamodCartRun(skus: string[], confirmMessage: string): Promi
         await pollCartRunStatus();
     } catch (e: unknown) {
         cartRunning.value = false;
-        error.value = e instanceof Error ? e.message : 'Failed to queue PLAMOD cart automation.';
+        error.value = plamodRestockRequestErrorMessage(
+            e,
+            'Failed to queue PLAMOD cart automation.',
+        );
     }
 }
 
@@ -554,7 +576,7 @@ async function addProposalToPlamodCart(): Promise<void> {
     const skus = selectedCartSkuList.value;
     if (skus.length === 0) {
         error.value =
-            'Select one or more rows using the Cart checkboxes before adding to PLAMOD cart.';
+            'No cart-eligible rows selected. Use Cart on existing lines with suggested/order qty > 0 (PDP-orderable in-stock), or included new lines with order qty > 0.';
         return;
     }
 
@@ -814,6 +836,45 @@ async function resetReorderOverride(sku: string): Promise<void> {
     }
 }
 
+const existingOrderQtyOverrideCount = computed(() => {
+    const fromMeta = proposal.value?.meta.reorder_override_count ?? 0;
+    const fromRows = (proposal.value?.existing ?? []).filter(
+        (row) => row.is_reorder_overridden,
+    ).length;
+    // Prefer the larger signal so a just-saved override enables the button even if
+    // a partial proposal merge briefly keeps a stale meta count.
+    return Math.max(fromMeta, fromRows);
+});
+
+function openResetAllOrderQtyOverrides(): void {
+    if (existingOrderQtyOverrideCount.value <= 0) {
+        draftMessage.value = 'No order qty overrides to reset.';
+        return;
+    }
+    confirmResetAllOrderQtyOverrides.value = true;
+}
+
+async function resetAllOrderQtyOverrides(): Promise<void> {
+    if (existingOrderQtyOverrideCount.value <= 0) {
+        confirmResetAllOrderQtyOverrides.value = false;
+        return;
+    }
+
+    resettingAllOrderQtyOverrides.value = true;
+    error.value = null;
+    try {
+        await api.delete('/api/v1/plamod/restock/reorder-overrides');
+        confirmResetAllOrderQtyOverrides.value = false;
+        draftMessage.value = 'Order qty overrides reset to Suggested.';
+        await loadProposal({ silent: true, section: 'existing' });
+    } catch (e: unknown) {
+        error.value =
+            e instanceof Error ? e.message : 'Failed to reset all order qty overrides.';
+    } finally {
+        resettingAllOrderQtyOverrides.value = false;
+    }
+}
+
 async function saveMaintainQty(productUuid: string): Promise<void> {
     const raw = maintainDrafts.value[productUuid];
     const parsed = Number.parseInt(raw ?? '', 10);
@@ -855,11 +916,42 @@ function closePoLinesDrawer(): void {
 function toggleExistingSort(key: PlamodRestockExistingSortKey): void {
     if (existingSortBy.value === key) {
         existingSortDir.value = existingSortDir.value === 'asc' ? 'desc' : 'asc';
+    } else {
+        existingSortBy.value = key;
+        existingSortDir.value = 'asc';
+    }
+
+    refreshExistingTableRows(true);
+}
+
+function existingFilteredOnly(): PlamodRestockExistingRow[] {
+    const rows = proposal.value?.existing ?? [];
+    const globallyFiltered = filterPlamodRestockExistingRows(rows, {
+        search: tableSearch.value,
+        type: existingType.value,
+    });
+
+    return filterPlamodRestockExistingRows(globallyFiltered, {
+        search: existingSearch.value,
+        type: '',
+    });
+}
+
+function refreshExistingTableRows(resort: boolean): void {
+    const filtered = existingFilteredOnly();
+    if (resort || existingStableSkuOrder.value.length === 0) {
+        const sorted = sortPlamodRestockExistingRows(
+            filtered,
+            existingSortBy.value,
+            existingSortDir.value,
+        );
+        existingStableSkuOrder.value = sorted.map((row) => row.sku);
+        filteredExistingRows.value = sorted;
+
         return;
     }
 
-    existingSortBy.value = key;
-    existingSortDir.value = 'asc';
+    filteredExistingRows.value = applyStableSkuOrder(filtered, existingStableSkuOrder.value);
 }
 
 function existingSortIndicator(key: PlamodRestockExistingSortKey): string {
@@ -968,7 +1060,14 @@ async function createDraftPo(): Promise<void> {
 const snapshotLabel = computed(() => {
     const syncedAt = proposal.value?.snapshot.synced_at;
     if (!syncedAt) return 'No PLAMOD in-stock snapshot yet';
-    return `Snapshot: ${formatLocalDateTime(syncedAt)} · ${proposal.value?.snapshot.item_count ?? 0} SKUs · Auto-refresh 5:00 AM daily`;
+    const orderable = proposal.value?.snapshot.item_count ?? 0;
+    const listed = proposal.value?.snapshot.listing_item_count ?? orderable;
+    const pdpPending = proposal.value?.snapshot.pdp_unchecked_count ?? 0;
+    const skuLine =
+        pdpPending > 0
+            ? `${orderable} PDP-orderable of ${listed} listed (${pdpPending} PDP check pending)`
+            : `${orderable} PDP-orderable SKUs`;
+    return `Snapshot: ${formatLocalDateTime(syncedAt)} · ${skuLine} · Auto-refresh 5:00 AM daily`;
 });
 
 const restockTotals = computed(() => proposal.value?.totals ?? null);
@@ -999,20 +1098,6 @@ const restockCostGroups = computed(() => {
             totals: restockTotals.value.new_products ?? emptyBreakdown,
         },
     ];
-});
-
-const filteredExistingRows = computed(() => {
-    const rows = proposal.value?.existing ?? [];
-    const globallyFiltered = filterPlamodRestockExistingRows(rows, {
-        search: tableSearch.value,
-        type: existingType.value,
-    });
-    const filtered = filterPlamodRestockExistingRows(globallyFiltered, {
-        search: existingSearch.value,
-        type: '',
-    });
-
-    return sortPlamodRestockExistingRows(filtered, existingSortBy.value, existingSortDir.value);
 });
 
 const visibleExistingSuggestedSummary = computed(() =>
@@ -1297,7 +1382,18 @@ const cartEligibleNewRows = computed(() =>
 const selectedCartSkuList = computed(() => {
     const skus = new Set<string>();
     for (const [sku, selected] of Object.entries(selectedCartSkus.value)) {
-        if (selected) {
+        if (!selected) {
+            continue;
+        }
+
+        const existing = proposal.value?.existing.find((row) => row.sku === sku);
+        if (existing && isExistingCartEligible(existing)) {
+            skus.add(sku);
+            continue;
+        }
+
+        const newer = proposal.value?.new_products.find((row) => row.sku === sku);
+        if (newer && isNewCartEligible(newer)) {
             skus.add(sku);
         }
     }
@@ -1477,6 +1573,14 @@ watch(newLastPage, (lastPage) => {
 });
 
 watch(
+    [proposal, tableSearch, existingSearch, existingType],
+    () => {
+        refreshExistingTableRows(false);
+    },
+    { deep: true },
+);
+
+watch(
     [
         activeTab,
         tableSearch,
@@ -1501,6 +1605,7 @@ watch(
 
 onMounted(async () => {
     applyPageState();
+    refreshExistingTableRows(true);
     await pollSyncStatus();
     if (syncing.value) {
         startSyncPoll();
@@ -2425,9 +2530,33 @@ async function bulkLaterSelected(): Promise<void> {
                             :data-testid="`restock-cart-report-row-${line.sku}`"
                         >
                             <td class="px-4 py-2 font-medium tabular-nums text-slate-900">
-                                {{ line.sku }}
+                                <a
+                                    v-if="buildPlamodPdpUrl(line.sku)"
+                                    :href="buildPlamodPdpUrl(line.sku) ?? undefined"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="text-sky-700 hover:text-sky-900 hover:underline"
+                                    :data-testid="`restock-cart-report-sku-${line.sku}`"
+                                    :title="`Open ${line.sku} on PLAMOD`"
+                                >
+                                    {{ line.sku }}
+                                </a>
+                                <span v-else>{{ line.sku }}</span>
                             </td>
-                            <td class="px-4 py-2 text-slate-700">{{ line.product_name || '—' }}</td>
+                            <td class="px-4 py-2">
+                                <a
+                                    v-if="line.product_name && buildPlamodPdpUrl(line.sku)"
+                                    :href="buildPlamodPdpUrl(line.sku) ?? undefined"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="font-medium text-sky-700 hover:text-sky-900 hover:underline"
+                                    :data-testid="`restock-cart-report-product-${line.sku}`"
+                                    :title="`Open ${line.sku} on PLAMOD`"
+                                >
+                                    {{ line.product_name }}
+                                </a>
+                                <span v-else class="text-slate-700">{{ line.product_name || '—' }}</span>
+                            </td>
                             <td class="px-4 py-2 text-right tabular-nums">
                                 {{ line.requested_qty }}
                             </td>
@@ -2666,6 +2795,28 @@ async function bulkLaterSelected(): Promise<void> {
                                 </option>
                             </select>
                         </label>
+                        <button
+                            type="button"
+                            class="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                            :disabled="
+                                resettingAllOrderQtyOverrides || reorderSavingSku !== null
+                            "
+                            data-testid="restock-reset-all-order-qty-overrides"
+                            :title="
+                                existingOrderQtyOverrideCount === 0
+                                    ? 'No order qty overrides to reset'
+                                    : `Reset ${existingOrderQtyOverrideCount} order qty override(s) back to Suggested`
+                            "
+                            @click="openResetAllOrderQtyOverrides"
+                        >
+                            Reset order qty overrides
+                            <span
+                                v-if="existingOrderQtyOverrideCount > 0"
+                                class="tabular-nums text-slate-500"
+                            >
+                                ({{ existingOrderQtyOverrideCount }})
+                            </span>
+                        </button>
                     </div>
                 </div>
                 <div
@@ -2764,6 +2915,22 @@ async function bulkLaterSelected(): Promise<void> {
                                         existingSortIndicator('release_date')
                                     }}</span>
                                 </button>
+                            </th>
+                            <th class="px-3 py-2">
+                                <span class="inline-flex items-center gap-0.5">
+                                    <button
+                                        type="button"
+                                        class="inline-flex items-center gap-1 hover:text-slate-900"
+                                        @click="toggleExistingSort('is_future_arrival')"
+                                        data-testid="restock-existing-sort-future-arrival"
+                                    >
+                                        Future arrival
+                                        <span class="text-[10px]">{{
+                                            existingSortIndicator('is_future_arrival')
+                                        }}</span>
+                                    </button>
+                                    <ColumnHeaderHelp :label="FUTURE_ARRIVAL_TOOLTIP" />
+                                </span>
                             </th>
                             <th class="px-3 py-2 text-right">
                                 <span class="inline-flex items-center justify-end gap-0.5">
@@ -2963,6 +3130,17 @@ async function bulkLaterSelected(): Promise<void> {
                                 >
                                     Recent
                                 </span>
+                            </td>
+                            <td class="px-3 py-2 whitespace-nowrap">
+                                <span
+                                    v-if="row.is_future_arrival"
+                                    class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-800"
+                                    :title="FUTURE_ARRIVAL_TOOLTIP"
+                                    data-testid="restock-future-arrival-flag"
+                                >
+                                    Future
+                                </span>
+                                <span v-else class="text-slate-400">—</span>
                             </td>
                             <td class="px-3 py-2 text-right tabular-nums">
                                 {{ row.available_qty }}
@@ -3441,6 +3619,22 @@ async function bulkLaterSelected(): Promise<void> {
                                     <button
                                         type="button"
                                         class="inline-flex items-center gap-1 hover:text-slate-900"
+                                        @click="toggleNewSort('is_future_arrival')"
+                                        data-testid="restock-new-sort-future-arrival"
+                                    >
+                                        Future arrival
+                                        <span class="text-[10px]">{{
+                                            newSortIndicator('is_future_arrival')
+                                        }}</span>
+                                    </button>
+                                    <ColumnHeaderHelp :label="FUTURE_ARRIVAL_TOOLTIP" />
+                                </span>
+                            </th>
+                            <th class="px-3 py-2">
+                                <span class="inline-flex items-center gap-0.5">
+                                    <button
+                                        type="button"
+                                        class="inline-flex items-center gap-1 hover:text-slate-900"
                                         @click="toggleNewSort('status')"
                                     >
                                         Status
@@ -3577,6 +3771,17 @@ async function bulkLaterSelected(): Promise<void> {
                                 >
                                     Recent
                                 </span>
+                            </td>
+                            <td class="px-3 py-2 whitespace-nowrap">
+                                <span
+                                    v-if="row.is_future_arrival"
+                                    class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-800"
+                                    :title="FUTURE_ARRIVAL_TOOLTIP"
+                                    data-testid="restock-new-future-arrival-flag"
+                                >
+                                    Future
+                                </span>
+                                <span v-else class="text-slate-400">—</span>
                             </td>
                             <td class="px-3 py-2 capitalize">{{ row.status }}</td>
                             <td class="px-3 py-2 text-right">
@@ -3827,6 +4032,21 @@ async function bulkLaterSelected(): Promise<void> {
             @update:closing="setOnDemandClosing"
             @confirm="confirmOnDemandStorePreorders"
             @cancel="onDemandDialogOpen = false"
+        />
+
+        <ConfirmDialog
+            :open="confirmResetAllOrderQtyOverrides"
+            title="Reset all order qty overrides?"
+            :message="
+                existingOrderQtyOverrideCount === 1
+                    ? 'Clear 1 order qty override and restore Suggested for that SKU?'
+                    : `Clear ${existingOrderQtyOverrideCount} order qty overrides and restore Suggested for each SKU?`
+            "
+            confirm-text="Reset all"
+            variant="danger"
+            :busy="resettingAllOrderQtyOverrides"
+            @cancel="confirmResetAllOrderQtyOverrides = false"
+            @confirm="resetAllOrderQtyOverrides"
         />
     </div>
 </template>

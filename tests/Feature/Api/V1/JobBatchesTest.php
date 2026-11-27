@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use App\Jobs\PushSelectedProductToShopifyJob;
+use App\Jobs\PurchaseOrderWorkflowPushInventoryBulkJob;
 use App\Models\Product;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
@@ -100,10 +100,9 @@ it('retries only the failed products from a push inventory batch', function (): 
         ->assertJsonPath('data.resumed', true)
         ->assertJsonPath('data.queued', 1);
 
-    Bus::assertBatched(function ($batch) use ($failedUuid): bool {
+    Bus::assertBatched(function ($batch): bool {
         return $batch->name === 'po_workflow_push_inventory'
             && count($batch->jobs) === 1
-            && $batch->jobs[0] instanceof PushSelectedProductToShopifyJob
-            && $batch->jobs[0]->productUuid === $failedUuid;
+            && $batch->jobs[0] instanceof PurchaseOrderWorkflowPushInventoryBulkJob;
     });
 });

@@ -273,6 +273,55 @@ it('includes productOptions when creating a new product', function (): void {
     expect($productSet['handle'])->toBe('new-kit-for-create');
 });
 
+it('creates stocked catalog products as inventory-tracked even when quantities are skipped', function (): void {
+    config(['shopify.oauth_scopes' => 'read_products,write_products,write_inventory']);
+
+    ShopifyLocation::query()->create([
+        'gid' => 'gid://shopify/Location/9601',
+        'name' => 'Warehouse',
+        'is_active' => true,
+        'fulfills_online_orders' => true,
+    ]);
+
+    $product = Product::query()->create([
+        'uuid' => '00000000-0000-0000-0000-000000140092',
+        'sku' => 'UPSERT-CREATE-NO-QTY',
+        'description' => 'Content-only create must still track',
+        'available_qty' => 4,
+    ]);
+    ProductSellingPrice::query()->create([
+        'product_id' => $product->id,
+        'product_uuid' => $product->uuid,
+        'selling_price' => '8.99',
+        'currency' => 'CAD',
+    ]);
+
+    $fake = upsertTestRecordingClient('gid://shopify/Product/9602', 'content-only-create-track', 'UPSERT-CREATE-NO-QTY');
+    app()->instance(ShopifyAdminGraphQlClientInterface::class, $fake);
+
+    $service = app()->make(ShopifyProductUpsertFromErpService::class);
+    $usedHandles = [];
+    $result = $service->upsertFromProduct(
+        $product,
+        null,
+        'gid://shopify/Location/9601',
+        $usedHandles,
+        new ShopifyProductPushOptionsDTO(
+            info: true,
+            images: false,
+            quantities: false,
+            price: true,
+            publishStatus: true,
+            salesChannels: false,
+        ),
+    );
+
+    expect($result['action'])->toBe('created');
+    $productSet = $fake->variableCalls[0]['productSet'] ?? [];
+    expect($productSet['variants'][0]['inventoryItem']['tracked'] ?? null)->toBeTrue();
+    expect($productSet['variants'][0])->not->toHaveKey('inventoryQuantities');
+});
+
 it('links an existing Shopify product by SKU when ERP handle is set but mirror is missing', function (): void {
     config(['shopify.oauth_scopes' => 'read_products,write_products,write_inventory']);
 

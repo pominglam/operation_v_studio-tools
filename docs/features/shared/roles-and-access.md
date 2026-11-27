@@ -41,4 +41,4 @@ Everything else remains blocked for the employee role unless loopback bypass app
 
 ## Related UI rules
 
-- **Confirm before destructive UI actions** aligns with **`confirm-delete-actions`** rule (inventory check delete, maintenance flush/restore, etc.). See individual screen docs.
+- **Confirm before destructive UI actions** aligns with **`confirm-delete-actions`** rule (inventory check delete, maintenance restore, etc.). See individual screen docs.

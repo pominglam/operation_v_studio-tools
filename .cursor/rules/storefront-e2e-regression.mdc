@@ -12,6 +12,8 @@ When editing **`ovs-shopify-theme/**`** (filters, nav, collection grids, theme J
 3. Extend `pricing-tool/tests/e2e/storefront-*-collection-filters.spec.ts` via manifest — assert **counts + visible row purity**, not only that a checkbox toggles
 4. Run the matching `npm run test:e2e:storefront-*-filters` before handoff
 
+**Search engine** (not collection filters): **`storefront-search-intent-regression.mdc`** — manifest `storefront-search-intent.manifest.json`, `npm run test:e2e:storefront-search-intent`, operator **`regressionReview`** flags.
+
 Multiselect / union filters **require** a `combinationCases` entry with `expectVisibleTextAny` or `expectCountTextMin`.
 
 **Bug fixes** on filters/grids **require** a `prefilterStabilityCases` (or equivalent) entry per **`bug-fix-regression-tests.mdc`**.

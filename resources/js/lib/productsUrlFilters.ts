@@ -8,6 +8,9 @@ export const PRODUCTS_FILTER_EMPTY_PRODUCT_LINE = '__empty__';
 export const PRODUCTS_FILTER_EMPTY_WORKSHOP_SHELF = '__empty__';
 export const PRODUCTS_FILTER_EMPTY_GRADE = '__empty__';
 export const PRODUCTS_FILTER_EMPTY_SUBLINE = '__empty__';
+export const PRODUCTS_FILTER_EMPTY_SERIES = '__empty__';
+
+export type ProductsUrlStorePreorderFilter = 'exclude' | 'received_once' | 'open' | 'all';
 
 export type ProductsUrlFilterState = {
     mainTypes: string[];
@@ -17,7 +20,9 @@ export type ProductsUrlFilterState = {
     workshopShelves?: string[];
     grades?: string[];
     sublines?: string[];
+    seriesValues?: string[];
     archived: 'active' | 'all' | 'archived';
+    storePreorder: ProductsUrlStorePreorderFilter;
     availableMin: string;
     availableMax: string;
     notArrived: string;
@@ -95,6 +100,13 @@ export function parseRouteQuerySublines(query: LocationQuery): string[] {
     ];
 }
 
+export function parseRouteQuerySeriesValues(query: LocationQuery): string[] {
+    return [
+        ...parseRouteQueryStringArray(query, 'series_values'),
+        ...parseRouteQueryStringArray(query, 'series_values[]'),
+    ];
+}
+
 export function parseRouteQuerySearchTerms(query: LocationQuery): string[] {
     const seen = new Set<string>();
     const out: string[] = [];
@@ -167,6 +179,15 @@ function parseArchivedFilter(query: LocationQuery): 'active' | 'all' | 'archived
     return 'active';
 }
 
+function parseStorePreorderFilter(query: LocationQuery): ProductsUrlStorePreorderFilter {
+    const raw = parseRouteQueryString(query, 'store_preorder');
+    if (raw === 'all' || raw === 'open' || raw === 'received_once' || raw === 'exclude') {
+        return raw;
+    }
+
+    return 'exclude';
+}
+
 export function parseProductsUrlFilterState(query: LocationQuery): ProductsUrlFilterState | null {
     if (!isProductsFiltersFromUrl(query)) {
         return null;
@@ -177,6 +198,7 @@ export function parseProductsUrlFilterState(query: LocationQuery): ProductsUrlFi
     const workshopShelves = parseRouteQueryWorkshopShelves(query);
     const grades = parseRouteQueryGrades(query);
     const sublines = parseRouteQuerySublines(query);
+    const seriesValues = parseRouteQuerySeriesValues(query);
 
     return {
         mainTypes: parseRouteQueryMainTypes(query),
@@ -186,7 +208,9 @@ export function parseProductsUrlFilterState(query: LocationQuery): ProductsUrlFi
         ...(workshopShelves.length > 0 ? { workshopShelves } : {}),
         ...(grades.length > 0 ? { grades } : {}),
         ...(sublines.length > 0 ? { sublines } : {}),
+        ...(seriesValues.length > 0 ? { seriesValues } : {}),
         archived: parseArchivedFilter(query),
+        storePreorder: parseStorePreorderFilter(query),
         availableMin: parseRouteQueryString(query, 'available_min'),
         availableMax: parseRouteQueryString(query, 'available_max'),
         notArrived: parseRouteQueryString(query, 'not_arrived'),
@@ -205,6 +229,7 @@ export function defaultProductsUrlFilterState(): ProductsUrlFilterState {
         mainTypes: [],
         types: [],
         archived: 'active',
+        storePreorder: 'exclude',
         availableMin: '',
         availableMax: '',
         notArrived: '',

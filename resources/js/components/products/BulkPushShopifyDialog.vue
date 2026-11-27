@@ -17,6 +17,8 @@ const props = defineProps<{
     selectedCount: number;
     selectedIds: string[];
     busy: boolean;
+    /** Applied when the dialog opens (e.g. PO workflow mark published → publish + channels). */
+    initialPushOptions?: Partial<ShopifyProductPushOptions> | null;
 }>();
 
 const emit = defineEmits<{
@@ -90,7 +92,10 @@ watch(
             previewError.value = null;
             return;
         }
-        pushOptions.value = defaultPushOptions();
+        pushOptions.value = {
+            ...defaultPushOptions(),
+            ...(props.initialPushOptions ?? {}),
+        };
         void loadPreviewBase();
     },
 );

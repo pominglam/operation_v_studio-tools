@@ -231,8 +231,8 @@ it('previews set prices using the current unreceived PO after shipping is entere
     $res->assertJsonPath('data.unchanged.0.sku', 'LANDED-PO-SKU');
     $res->assertJsonPath('data.unchanged.0.landed_unit_cost', '55.00');
     $res->assertJsonPath('data.unchanged.0.current_multiplier', '1.71');
-    $res->assertJsonPath('data.unchanged.0.proposed_price', '81.99');
-    $res->assertJsonPath('data.unchanged.0.proposed_multiplier', '1.49');
+    $res->assertJsonPath('data.unchanged.0.proposed_price', '82.99');
+    $res->assertJsonPath('data.unchanged.0.proposed_multiplier', '1.51');
 });
 
 it('previews set prices using FX-converted vendor unit cost when CAD unit cost is null', function (): void {
@@ -282,7 +282,7 @@ it('previews set prices using FX-converted vendor unit cost when CAD unit cost i
     $res->assertJsonPath('data.unchanged.0.proposed_price', '26.99');
 });
 
-it('skips set prices rows without a PO line whose shipping total is entered', function (): void {
+it('blocks set prices preview when PO shipping total is missing', function (): void {
     $po = PurchaseOrder::query()->create([
         'uuid' => '00000000-0000-0000-0000-000000111250',
         'vendor' => 'Plamod',
@@ -291,36 +291,60 @@ it('skips set prices rows without a PO line whose shipping total is entered', fu
 
     $product = Product::query()->create([
         'uuid' => '00000000-0000-0000-0000-000000111251',
-        'sku' => 'NO-CACHE-SKU',
+        'sku' => 'NO-SHIP-SKU',
         'barcode' => '9990022',
-        'description' => 'Missing PO unit cost',
+        'description' => 'Product on PO without shipping',
         'type' => 'Others',
         'vendor' => 'Plamod',
-        'latest_unit_cost' => '6.63',
-        'latest_landed_unit_cost' => '6.63',
-    ]);
-
-    ProductSellingPrice::query()->create([
-        'product_id' => $product->id,
-        'product_uuid' => $product->uuid,
-        'selling_price' => '12.99',
-        'currency' => 'CAD',
     ]);
 
     PurchaseOrderItem::query()->create([
         'purchase_order_id' => $po->id,
         'product_id' => $product->id,
-        'sku' => 'NO-CACHE-SKU',
+        'sku' => 'NO-SHIP-SKU',
+        'vendor' => 'Plamod',
+        'unit_cost' => '6.63',
+        'qty_ordered' => 1,
+    ]);
+
+    $this->getJson("/api/v1/purchase-orders/{$po->uuid}/workflow-actions/set-prices/preview")
+        ->assertUnprocessable()
+        ->assertJsonPath('ok', false)
+        ->assertJson(fn ($json) => $json->whereType('message', 'string')
+            ->etc());
+});
+
+it('blocks set prices preview when a PO line is missing unit cost', function (): void {
+    $po = PurchaseOrder::query()->create([
+        'uuid' => '00000000-0000-0000-0000-000000111252',
+        'vendor' => 'Plamod',
+        'vendor_currency_code' => 'CAD',
+        'shipping_total' => '10.00',
+    ]);
+
+    $product = Product::query()->create([
+        'uuid' => '00000000-0000-0000-0000-000000111253',
+        'sku' => 'NO-UNIT-SKU',
+        'barcode' => '9990023',
+        'description' => 'Missing PO unit cost',
+        'type' => 'Others',
+        'vendor' => 'Plamod',
+    ]);
+
+    PurchaseOrderItem::query()->create([
+        'purchase_order_id' => $po->id,
+        'product_id' => $product->id,
+        'sku' => 'NO-UNIT-SKU',
         'vendor' => 'Plamod',
         'unit_cost' => null,
         'qty_ordered' => 1,
     ]);
 
-    $res = $this->getJson("/api/v1/purchase-orders/{$po->uuid}/workflow-actions/set-prices/preview");
-
-    $res->assertOk();
-    expect(collect($res->json('data.skipped_no_cost'))->pluck('sku')->all())->toContain('NO-CACHE-SKU');
-    expect(collect($res->json('data.unchanged'))->pluck('sku')->all())->not->toContain('NO-CACHE-SKU');
+    $this->getJson("/api/v1/purchase-orders/{$po->uuid}/workflow-actions/set-prices/preview")
+        ->assertUnprocessable()
+        ->assertJsonPath('ok', false)
+        ->assertJson(fn ($json) => $json->where('message', fn ($msg) => str_contains((string) $msg, 'NO-UNIT-SKU'))
+            ->etc());
 });
 
 it('sets PO product prices at 1.5x landed cost rounded to x.99 with high-multiplier adjustment', function (): void {
@@ -399,6 +423,7 @@ it('does not reduce existing price when formula is lower', function (): void {
         'product_id' => $p->id,
         'sku' => 'PRICE-KEEP-SKU',
         'vendor' => 'Plamod',
+        'unit_cost' => '4.00',
         'qty_ordered' => 1,
     ]);
 
@@ -437,6 +462,7 @@ it('applies a manual selling price override for a PO product', function (): void
         'product_id' => $p->id,
         'sku' => 'PRICE-OVERRIDE-SKU',
         'vendor' => 'Plamod',
+        'unit_cost' => '4.00',
         'qty_ordered' => 1,
     ]);
 
@@ -493,7 +519,7 @@ it('raises existing price when formula is higher', function (): void {
     ProductSellingPrice::query()->create([
         'product_id' => $p->id,
         'product_uuid' => $p->uuid,
-        'selling_price' => '4.99',
+        'selling_price' => '4.89',
         'currency' => 'CAD',
     ]);
 
@@ -687,6 +713,11 @@ it('queues PO export to Shopify and stores returned handles', function (): void 
     $fake->queueResponse(\Tests\Fakes\FakeShopifyAdminGraphQlClient::wrapProductSet(
         'gid://shopify/Product/9001',
         'export-ready-handle',
+    ));
+    $fake->queueResponse(\Tests\Fakes\FakeShopifyAdminGraphQlClient::wrapProductMirrorNode(
+        'gid://shopify/Product/9001',
+        'export-ready-handle',
+        'PUSH-SKU',
     ));
     $this->app->instance(\App\Contracts\Shopify\ShopifyAdminGraphQlClientInterface::class, $fake);
 

@@ -1,3 +1,5 @@
+import { extractApiError } from './api';
+
 export type PlamodRestockCostBreakdown = {
     product: string;
     shipping: string;
@@ -21,6 +23,7 @@ export type PlamodRestockExistingRow = {
     release_date: string | null;
     release_date_label: string | null;
     is_recent_release: boolean;
+    is_future_arrival: boolean;
     available_qty: number;
     maintain_qty: number;
     not_arrived_qty: number;
@@ -47,6 +50,7 @@ export type PlamodRestockNewRow = {
     release_date: string | null;
     release_date_label: string | null;
     is_recent_release: boolean;
+    is_future_arrival: boolean;
     status: 'undecided' | 'dismissed' | 'included' | 'later';
     order_qty: number | null;
     planned_maintain_qty: number | null;
@@ -105,6 +109,8 @@ export type PlamodRestockProposal = {
         included_new_count: number;
         later_new_count: number;
         new_missing_price_count: number;
+        /** Persisted order-qty overrides (incl. SKUs not on the current in-stock proposal). */
+        reorder_override_count: number;
     };
 };
 
@@ -175,6 +181,9 @@ export function releaseDateLabel(row: {
 export const RECENT_RELEASE_TOOLTIP =
     'Released within the last 6 months — newer market releases are higher priority for stocking.';
 
+export const FUTURE_ARRIVAL_TOOLTIP =
+    'SKU is currently listed on PLAMOD Future Arrivals (latest arrivals check). Sort to group flagged rows.';
+
 export const REORDER_FORMULA_TOOLTIP =
     'Suggested reorder = max(0, Maintain − Available − Not arrived). Override the Order qty column to adjust what goes on the draft PO.';
 
@@ -220,6 +229,7 @@ export type PlamodRestockNewSortKey =
     | 'series'
     | 'category'
     | 'release_date'
+    | 'is_future_arrival'
     | 'status'
     | 'order_qty'
     | 'planned_maintain_qty'
@@ -359,6 +369,9 @@ export function sortPlamodRestockNewRows(
             case 'status':
                 cmp = String(a[sortBy] ?? '').localeCompare(String(b[sortBy] ?? ''));
                 break;
+            case 'is_future_arrival':
+                cmp = Number(a.is_future_arrival) - Number(b.is_future_arrival);
+                break;
             case 'order_qty':
             case 'planned_maintain_qty':
                 cmp = (a[sortBy] ?? -1) - (b[sortBy] ?? -1);
@@ -478,6 +491,7 @@ export type PlamodRestockExistingSortKey =
     | 'product_name'
     | 'type'
     | 'release_date'
+    | 'is_future_arrival'
     | 'available_qty'
     | 'maintain_qty'
     | 'not_arrived_qty'
@@ -580,6 +594,9 @@ export function sortPlamodRestockExistingRows(
             case 'release_date':
                 cmp = String(a[sortBy] ?? '').localeCompare(String(b[sortBy] ?? ''));
                 break;
+            case 'is_future_arrival':
+                cmp = Number(a.is_future_arrival) - Number(b.is_future_arrival);
+                break;
             case 'available_qty':
             case 'maintain_qty':
             case 'not_arrived_qty':
@@ -617,6 +634,32 @@ export function sortPlamodRestockExistingRows(
 
         return cmp * factor;
     });
+}
+
+/** Keep row positions after inline edits; append SKUs not yet in the stable order. */
+export function applyStableSkuOrder<T extends { sku: string }>(
+    rows: T[],
+    stableSkuOrder: readonly string[],
+): T[] {
+    const bySku = new Map(rows.map((row) => [row.sku, row]));
+    const ordered: T[] = [];
+    const seen = new Set<string>();
+
+    for (const sku of stableSkuOrder) {
+        const row = bySku.get(sku);
+        if (row) {
+            ordered.push(row);
+            seen.add(sku);
+        }
+    }
+
+    for (const row of rows) {
+        if (!seen.has(row.sku)) {
+            ordered.push(row);
+        }
+    }
+
+    return ordered;
 }
 
 export function formatCostDeltaBadge(percent: number | null): string {
@@ -724,6 +767,11 @@ export const PLAMOD_RESTOCK_SYNC_QUEUE_TIMEOUT_MS = 15_000;
 export function plamodRestockRequestErrorMessage(error: unknown, fallback: string): string {
     if (error instanceof Error && error.message.toLowerCase().includes('timeout')) {
         return 'The request timed out. PLAMOD refresh keeps running in the background and usually takes several minutes — wait for the progress button to finish, then reload if the snapshot is still missing.';
+    }
+
+    const extracted = extractApiError(error).trim();
+    if (extracted !== '' && !/^Request failed with status code \d+$/.test(extracted)) {
+        return extracted;
     }
 
     if (error instanceof Error && error.message.trim() !== '') {
@@ -921,6 +969,7 @@ function sumMoney(first: string, second: string): string {
 export function recountPlamodRestockNewMeta(
     newProducts: PlamodRestockNewRow[],
     existingCount: number,
+    reorderOverrideCount = 0,
 ): PlamodRestockProposal['meta'] {
     let dismissed_count = 0;
     let undecided_new_count = 0;
@@ -951,6 +1000,7 @@ export function recountPlamodRestockNewMeta(
         included_new_count,
         later_new_count,
         new_missing_price_count,
+        reorder_override_count: reorderOverrideCount,
     };
 }
 
@@ -993,7 +1043,11 @@ export function applyPlamodRestockNewDecisions(
             new_products,
             proposal.shipping_percent,
         ),
-        meta: recountPlamodRestockNewMeta(new_products, proposal.existing.length),
+        meta: recountPlamodRestockNewMeta(
+            new_products,
+            proposal.existing.length,
+            proposal.meta.reorder_override_count,
+        ),
     };
 }
 
@@ -1012,7 +1066,15 @@ export function mergePlamodRestockProposalSections(
             newPart.new_products,
             newPart.shipping_percent,
         ),
-        meta: recountPlamodRestockNewMeta(newPart.new_products, existingPart.existing.length),
+        meta: recountPlamodRestockNewMeta(
+            newPart.new_products,
+            existingPart.existing.length,
+            // Both section responses include the live DB count; either is fine when both
+            // are fresh. Partial reloads overwrite this in fetchMergedProposal.
+            newPart.meta.reorder_override_count ??
+                existingPart.meta.reorder_override_count ??
+                0,
+        ),
     };
 }
 

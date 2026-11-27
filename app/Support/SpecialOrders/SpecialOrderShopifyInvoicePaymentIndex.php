@@ -7,7 +7,7 @@ namespace App\Support\SpecialOrders;
 use App\Models\Shopify\ShopifyOrder;
 use Illuminate\Support\Collection;
 
-/** Paid Shopify orders tagged special-deposit / special-balance, grouped by customer GID. */
+/** Paid Shopify draft invoices (deposit / balance), grouped by customer GID. */
 final class SpecialOrderShopifyInvoicePaymentIndex
 {
     /** @param array<string, list<ShopifyOrder>> $byCustomerGid */
@@ -33,15 +33,19 @@ final class SpecialOrderShopifyInvoicePaymentIndex
             ->whereNull('cancelled_at')
             ->whereIn('display_financial_status', ['PAID', 'PARTIALLY_REFUNDED'])
             ->where(function ($query): void {
-                $query->whereRaw(
-                    "LOWER(CAST(JSON_EXTRACT(COALESCE(payload_json, JSON_OBJECT()), '$.tags') AS CHAR)) LIKE ?",
-                    ['%special-deposit%'],
-                )->orWhereRaw(
-                    "LOWER(CAST(JSON_EXTRACT(COALESCE(payload_json, JSON_OBJECT()), '$.tags') AS CHAR)) LIKE ?",
-                    ['%special-balance%'],
-                );
+                $query->where('source_name', 'shopify_draft_order')
+                    ->orWhereRaw(
+                        "LOWER(CAST(JSON_EXTRACT(COALESCE(payload_json, JSON_OBJECT()), '$.tags') AS CHAR)) LIKE ?",
+                        ['%special-deposit%'],
+                    )->orWhereRaw(
+                        "LOWER(CAST(JSON_EXTRACT(COALESCE(payload_json, JSON_OBJECT()), '$.tags') AS CHAR)) LIKE ?",
+                        ['%special-balance%'],
+                    );
             })
-            ->get();
+            ->get()
+            ->filter(static fn (ShopifyOrder $order): bool => self::isDepositInvoiceOrder($order)
+                || self::isBalanceInvoiceOrder($order))
+            ->values();
 
         /** @var array<string, list<ShopifyOrder>> $grouped */
         $grouped = [];
@@ -91,6 +95,33 @@ final class SpecialOrderShopifyInvoicePaymentIndex
         }
 
         return is_string($first['title'] ?? null) ? trim($first['title']) : '';
+    }
+
+    public static function isDepositInvoiceOrder(ShopifyOrder $order): bool
+    {
+        if (self::hasTag($order, 'special-deposit')) {
+            return true;
+        }
+
+        return SpecialOrderShopifyInvoiceLineTitle::isDepositLineTitle(self::lineTitle($order));
+    }
+
+    public static function isBalanceInvoiceOrder(ShopifyOrder $order): bool
+    {
+        if (self::hasTag($order, 'special-balance')) {
+            return true;
+        }
+
+        if (strtolower(trim((string) $order->source_name)) !== 'shopify_draft_order') {
+            return false;
+        }
+
+        $lineTitle = self::lineTitle($order);
+        if ($lineTitle === '' || SpecialOrderShopifyInvoiceLineTitle::isDepositLineTitle($lineTitle)) {
+            return false;
+        }
+
+        return true;
     }
 
     public static function hasTag(ShopifyOrder $order, string $needle): bool

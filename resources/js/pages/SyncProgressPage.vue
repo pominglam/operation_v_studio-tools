@@ -78,6 +78,21 @@ const cancelMessage = ref<string | null>(null);
 const resumeBusy = ref(false);
 const resumeMessage = ref<string | null>(null);
 const resumeError = ref<string | null>(null);
+const itemRetryUuid = ref<string | null>(null);
+const itemRetryMessage = ref<string | null>(null);
+const itemRetryError = ref<string | null>(null);
+
+const BATCH_RETRY_FAILED_NAMES = [
+    'po_workflow_push_inventory',
+    'push_selected_products_shopify',
+    'po_workflow_export_shopify_content',
+    'store_preorder_shopify_push',
+] as const;
+
+const BATCH_ITEM_RETRY_NAMES = [
+    ...BATCH_RETRY_FAILED_NAMES,
+    'recrawl_selected_products',
+] as const;
 
 let pollTimer: number | null = null;
 
@@ -231,11 +246,67 @@ const canResume = computed(() => {
 const canRetryFailed = computed(() => {
     if (!selectedId.value || !status.value) return false;
     if (status.value.cancelled || status.value.cancelled_at) return false;
-    if (status.value.name !== 'po_workflow_push_inventory') return false;
+    if (!(BATCH_RETRY_FAILED_NAMES as readonly string[]).includes(status.value.name)) {
+        return false;
+    }
     if ((items.value?.counts?.running ?? 0) > 0) return false;
     if ((items.value?.counts?.queued ?? 0) > 0) return false;
-    return (items.value?.counts?.failed ?? 0) > 0 || (status.value.failed_jobs ?? 0) > 0;
+    return (items.value?.counts.failed ?? 0) > 0 || (status.value.failed_jobs ?? 0) > 0;
 });
+
+const batchItemRetryReady = computed(() => {
+    if (!selectedId.value || !status.value) return false;
+    if (status.value.cancelled || status.value.cancelled_at) return false;
+    if ((items.value?.counts.running ?? 0) > 0) return false;
+    if ((items.value?.counts.queued ?? 0) > 0) return false;
+
+    return true;
+});
+
+function canRetryItem(it: JobBatchItem): boolean {
+    if (!batchItemRetryReady.value || !status.value) return false;
+    if (it.status !== 'failed') return false;
+
+    return (BATCH_ITEM_RETRY_NAMES as readonly string[]).includes(status.value.name);
+}
+
+async function retryItem(it: JobBatchItem): Promise<void> {
+    if (!selectedId.value || !canRetryItem(it)) return;
+    itemRetryUuid.value = it.product_uuid;
+    itemRetryMessage.value = null;
+    itemRetryError.value = null;
+    try {
+        const res = await api.post<{
+            ok: boolean;
+            data: {
+                resumed: boolean;
+                new_batch_id: string | null;
+                queued: number;
+                reason: string | null;
+            };
+        }>(`/api/v1/job-batches/${selectedId.value}/items/${it.product_uuid}/retry`);
+
+        const out = res.data.data;
+        if (!out.resumed || !out.new_batch_id) {
+            itemRetryError.value = out.reason
+                ? `Could not retry (${out.reason}).`
+                : 'Could not retry this item.';
+            return;
+        }
+
+        const sku = it.sku ?? it.product_uuid;
+        itemRetryMessage.value = `Retrying ${sku} in batch ${out.new_batch_id.slice(0, 8)}…`;
+        await loadList();
+        selectBatch(out.new_batch_id);
+    } catch (e: unknown) {
+        const err = e as { response?: { data?: { error?: string } } };
+        const msg =
+            typeof err?.response?.data?.error === 'string' ? err.response.data.error : null;
+        itemRetryError.value = msg ? `Failed to retry: ${msg}` : 'Failed to retry this item.';
+    } finally {
+        itemRetryUuid.value = null;
+    }
+}
 
 async function resumeBatch(): Promise<void> {
     if (!selectedId.value) return;
@@ -566,6 +637,18 @@ onUnmounted(() => stopPolling());
                     {{ resumeError }}
                 </div>
                 <div
+                    v-if="itemRetryMessage"
+                    class="mb-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
+                >
+                    {{ itemRetryMessage }}
+                </div>
+                <div
+                    v-if="itemRetryError"
+                    class="mb-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+                >
+                    {{ itemRetryError }}
+                </div>
+                <div
                     v-if="autoExportError"
                     class="mb-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
                 >
@@ -847,24 +930,40 @@ onUnmounted(() => stopPolling());
                                                 </button>
                                             </div>
                                         </div>
-                                        <div
-                                            class="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold"
-                                            :class="
-                                                it.status === 'succeeded'
-                                                    ? 'bg-emerald-100 text-emerald-800'
-                                                    : it.status === 'failed'
-                                                      ? 'bg-rose-100 text-rose-800'
-                                                      : it.status === 'skipped'
-                                                        ? 'bg-amber-100 text-amber-800'
-                                                        : 'bg-slate-100 text-slate-700'
-                                            "
-                                        >
-                                            {{
-                                                it.status === 'skipped' &&
-                                                it.last_error === 'no_sources_found'
-                                                    ? 'not found'
-                                                    : it.status
-                                            }}
+                                        <div class="flex shrink-0 flex-col items-end gap-1">
+                                            <div
+                                                class="rounded-full px-2 py-0.5 text-xs font-semibold"
+                                                :class="
+                                                    it.status === 'succeeded'
+                                                        ? 'bg-emerald-100 text-emerald-800'
+                                                        : it.status === 'failed'
+                                                          ? 'bg-rose-100 text-rose-800'
+                                                          : it.status === 'skipped'
+                                                            ? 'bg-amber-100 text-amber-800'
+                                                            : 'bg-slate-100 text-slate-700'
+                                                "
+                                            >
+                                                {{
+                                                    it.status === 'skipped' &&
+                                                    it.last_error === 'no_sources_found'
+                                                        ? 'not found'
+                                                        : it.status
+                                                }}
+                                            </div>
+                                            <button
+                                                v-if="canRetryItem(it)"
+                                                type="button"
+                                                class="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-xs font-semibold text-slate-900 transition hover:bg-slate-50 disabled:opacity-50"
+                                                :disabled="itemRetryUuid === it.product_uuid"
+                                                :data-testid="`sync-progress-retry-item-${it.product_uuid}`"
+                                                @click="retryItem(it)"
+                                            >
+                                                {{
+                                                    itemRetryUuid === it.product_uuid
+                                                        ? 'Retrying…'
+                                                        : 'Retry'
+                                                }}
+                                            </button>
                                         </div>
                                     </li>
                                 </ul>

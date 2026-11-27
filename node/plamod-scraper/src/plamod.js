@@ -698,6 +698,70 @@ async function pageDisplaysRetailerSku(page, sku) {
     .catch(() => false);
 }
 
+/**
+ * Batch watch checks reuse one tab; Plamod PDPs can update SKU before the visible title.
+ * Wait until URL/body SKU matches and the labeled product name (or h1) is stable.
+ */
+async function waitForRetailerPdpProductIdentityReady(page, sku, options = {}) {
+  const expected = normalizePlamodSku(sku);
+  if (expected === '') {
+    return;
+  }
+
+  const timeoutMs = Math.max(2000, Number.parseInt(String(options.timeoutMs ?? 18_000), 10) || 18_000);
+  const stableMs = Math.max(200, Number.parseInt(String(options.stableMs ?? 450), 10) || 450);
+  const deadline = Date.now() + timeoutMs;
+  let lastSignature = '';
+  let stableSince = 0;
+
+  while (Date.now() < deadline) {
+    /** @type {{ skuOk: boolean, name: string, sig: string }} */
+    const snap = await page
+      .evaluate((target) => {
+        const norm = (value) => String(value || '').replace(/\s+/g, ' ').trim();
+        const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const text = norm(document.body?.innerText || '');
+        const skuOk = new RegExp(`SKU\\s*:?\\s*${escaped}(?:\\D|$)`, 'i').test(text);
+        /** @type {Record<string, string>} */
+        const fields = {};
+        document.querySelectorAll('.text-gray-500').forEach((labelNode) => {
+          const key = norm(labelNode.textContent).replace(/:$/, '');
+          const valueNode = labelNode.nextElementSibling;
+          if (!key || !valueNode) {
+            return;
+          }
+          fields[key] = norm(valueNode.textContent);
+        });
+        const fromField = norm(fields['Product Name'] || fields['Product name'] || '');
+        const h1 = norm(document.querySelector('h1')?.textContent || '');
+        const name = fromField.length >= 4 ? fromField : h1;
+        return {
+          skuOk,
+          name,
+          sig: `${fromField}||${h1}`,
+        };
+      }, expected)
+      .catch(() => ({ skuOk: false, name: '', sig: '' }));
+
+    const urlOk = isOnRetailerPdpForSku(page.url(), expected);
+    if ((snap.skuOk || urlOk) && snap.name.length >= 4) {
+      if (snap.sig === lastSignature) {
+        if (Date.now() - stableSince >= stableMs) {
+          return;
+        }
+      } else {
+        lastSignature = snap.sig;
+        stableSince = Date.now();
+      }
+    } else {
+      lastSignature = '';
+      stableSince = 0;
+    }
+
+    await page.waitForTimeout(180);
+  }
+}
+
 async function openRetailerPdpFromSearch(page, baseUrl, sku) {
   const searchUrl = `${baseUrl}/retailer/search?tab=instock&q=${encodeURIComponent(sku)}`;
   await gotoWithTimeout(page, searchUrl, 20_000);
@@ -2626,6 +2690,8 @@ function manufacturerRowsToCsv(header, rowsBySku) {
         row.po_due_date || '',
         row.eta_date || '',
         row.image_url,
+        row.pdp_orderable ?? '',
+        row.pdp_available_qty ?? '',
       ]
         .map(esc)
         .join(','),
@@ -2656,6 +2722,8 @@ function simpleCsvRowsToRecordMap(parsed, csvHeader) {
       po_due_date: String(cols[idx('PO Due Date')] ?? ''),
       eta_date: String(cols[idx('ETA Date')] ?? ''),
       image_url: String(cols[idx('Image URL')] ?? ''),
+      pdp_orderable: String(cols[idx('PDP Orderable')] ?? ''),
+      pdp_available_qty: String(cols[idx('PDP Available Qty')] ?? ''),
     });
   }
 
@@ -2705,6 +2773,25 @@ function parsePreorderOrderedQuantity(text) {
   const match = String(text || '').match(new RegExp(PREORDER_ORDERED_PATTERN_SOURCE, 'i'));
 
   return match?.[1] ? String(Number.parseInt(match[1], 10)) : '0';
+}
+
+function parseAvailableStockQuantityFromPdpText(text) {
+  const normalized = String(text || '').replace(/\s+/g, ' ').trim();
+  if (normalized === '') {
+    return '';
+  }
+
+  const availableMatch = normalized.match(/(\d+)\s+available\b/i);
+  if (availableMatch?.[1]) {
+    return String(Number.parseInt(availableMatch[1], 10));
+  }
+
+  const labeled = normalized.match(/Available Stock\s*(\d+)/i);
+  if (labeled?.[1]) {
+    return String(Number.parseInt(labeled[1], 10));
+  }
+
+  return '';
 }
 
 function manufacturerRowProductNameIsSku(row) {
@@ -2869,7 +2956,8 @@ function extractImageUrlsFromHtml(html) {
 async function scrapePreorderPdpFields(page, baseUrl, context, sku) {
   await ensureOnRetailerPdp(page, baseUrl, sku, context);
   await page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => undefined);
-  await page.waitForTimeout(1200);
+  await waitForRetailerPdpProductIdentityReady(page, sku);
+  await page.waitForTimeout(800);
 
   const patch = await page.evaluate((orderedPatternSource) => {
     const norm = (value) => String(value || '').replace(/\s+/g, ' ').trim();
@@ -3113,11 +3201,28 @@ async function scrapePreorderPdpFields(page, baseUrl, context, sku) {
       return /plamod/i.test(src) && usableTitle(img.getAttribute('alt') || '');
     });
     const productName =
-      headingHits[0] ||
       usableTitle(fields['Product Name']) ||
+      usableTitle(fields['Product name']) ||
+      headingHits[0] ||
       usableTitle(document.querySelector('meta[property="og:title"]')?.getAttribute('content') || '') ||
       usableTitle(document.title || '') ||
       usableTitle(productImg?.getAttribute('alt') || '');
+
+    let quantityStock = '';
+    const availableMatch = text.match(/(\d+)\s+available\b/i);
+    if (availableMatch?.[1]) {
+      quantityStock = String(Number.parseInt(availableMatch[1], 10));
+    }
+
+    let stockStatusText = '';
+    const leafNodes = Array.from(document.querySelectorAll('span, div, p, button')).filter(
+      (el) => el.children.length === 0,
+    );
+    if (leafNodes.some((el) => /^out of stock$/i.test(norm(el.textContent)))) {
+      stockStatusText = 'out_of_stock';
+    } else if (leafNodes.some((el) => /^in stock$/i.test(norm(el.textContent)))) {
+      stockStatusText = 'in_stock';
+    }
 
     return {
       page_sku: fields.SKU || fields.Sku || '',
@@ -3128,6 +3233,8 @@ async function scrapePreorderPdpFields(page, baseUrl, context, sku) {
       manufacturer: norm(document.querySelector('a[href*="/retailer/manufacturers/"]')?.textContent || ''),
       category: norm(document.querySelector('a[href*="/retailer/search?categories="]')?.textContent || ''),
       price_stock: stockPrice,
+      quantity_stock: quantityStock,
+      stock_status_text: stockStatusText,
       price_preorder: pricePreorder,
       quantity_preorder: quantityPreorder,
       po_due_date: poDueDate,
@@ -3815,6 +3922,127 @@ async function downloadHubExportFile(page, kind, destPath) {
   return fs.existsSync(destPath);
 }
 
+/**
+ * Retailer hub Ordered tab with sidebar filters cleared (matches Plamod "Ordered" tab export).
+ *
+ * @param {import('playwright').Page} page
+ * @param {import('playwright').BrowserContext} context
+ * @param {string} csvPath
+ * @param {string[]} mergedHeader
+ * @param {string[]} defaultHubHeader
+ * @param {Map<string, string[]>} mergedRows
+ * @param {Record<string, Array<Record<string, string>>>} mergedOffers
+ * @returns {Promise<{ skus: Set<string>, rowCount: number, header: string[] }>}
+ */
+async function harvestHubOrderedTabUnfiltered(
+  page,
+  context,
+  baseUrl,
+  probeSku,
+  debugSku,
+  csvPath,
+  mergedHeader,
+  defaultHubHeader,
+  mergedRows,
+  mergedOffers,
+) {
+  /** @type {Set<string>} */
+  const skus = new Set();
+  let header = mergedHeader.length > 0 ? mergedHeader : defaultHubHeader;
+
+  const onHub = await ensureOnHubPreordersPage(page, context, baseUrl, probeSku, debugSku);
+  if (!onHub) {
+    // eslint-disable-next-line no-console
+    console.log('[plamod] ordered tab harvest aborted (hub login failed)');
+    return { skus, rowCount: 0, header };
+  }
+
+  await gotoWithTimeout(page, `${baseUrl}/retailer/preorders?tab=ordered`, 45_000);
+  await page.waitForLoadState('networkidle', { timeout: 45_000 }).catch(() => undefined);
+  await page.waitForTimeout(1200);
+  if (await looksLikeSignInPage(page)) {
+    await ensureOnHubPreordersPage(page, context, baseUrl, probeSku, debugSku);
+    await gotoWithTimeout(page, `${baseUrl}/retailer/preorders?tab=ordered`, 45_000);
+    await page.waitForLoadState('networkidle', { timeout: 45_000 }).catch(() => undefined);
+    await page.waitForTimeout(1200);
+  }
+  await clickFirst(page, [
+    'button:has-text("Clear filters")',
+    'button:has-text("Clear Filters")',
+    'button:has-text("Reset")',
+  ]);
+
+  let clicked = await clickHubPreordersTab(page, 'Ordered');
+  if (!clicked) {
+    clicked = await clickFirst(page, [
+      'button:has-text("Ordered")',
+      '[role="tab"]:has-text("Ordered")',
+    ]);
+    if (clicked) {
+      await page.waitForLoadState('networkidle', { timeout: 45_000 }).catch(() => undefined);
+      await page.waitForTimeout(1200);
+    }
+  }
+  if (!clicked) {
+    // eslint-disable-next-line no-console
+    console.log('[plamod] ordered tab not found url=' + page.url());
+    return { skus, rowCount: 0, header };
+  }
+
+  await scrollLoadPreorderGrid(page);
+  const csvPartial = `${csvPath}.ordered-tab.partial.csv`;
+  const jsonPartial = `${csvPath}.ordered-tab.partial.json`;
+  /** @type {{ header: string[], rows: Map<string, string[]> }} */
+  let parsed = { header: [], rows: new Map() };
+
+  try {
+    if (await downloadHubExportFile(page, 'CSV', csvPartial)) {
+      parsed = parseSimpleCsvFile(csvPartial);
+      if (parsed.header.length > 0) {
+        header = parsed.header;
+      }
+      fs.unlinkSync(csvPartial);
+    }
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.log(`[plamod] ordered tab csv failed msg=${String(e?.message || 'unknown')}`);
+  }
+
+  try {
+    if (await downloadHubExportFile(page, 'JSON', jsonPartial)) {
+      const jsonText = fs.readFileSync(jsonPartial, 'utf8');
+      const fromJson = parseHubJsonExport(jsonText, header.length > 0 ? header : defaultHubHeader);
+      Object.assign(mergedOffers, fromJson.offers);
+      if (parsed.rows.size === 0 && fromJson.rows.size > 0) {
+        parsed = { header: header.length > 0 ? header : defaultHubHeader, rows: fromJson.rows };
+      }
+      fs.unlinkSync(jsonPartial);
+      // eslint-disable-next-line no-console
+      console.log(`[plamod] ordered tab json rows=${fromJson.rows.size} offers=${Object.keys(fromJson.offers).length}`);
+    }
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.log(`[plamod] ordered tab json failed msg=${String(e?.message || 'unknown')}`);
+  }
+
+  const fromCsvOffers = offersFromHubCsv(parsed.header.length > 0 ? parsed.header : header, parsed.rows);
+  Object.assign(mergedOffers, fromCsvOffers);
+
+  let rowCount = 0;
+  for (const [sku, cols] of parsed.rows.entries()) {
+    skus.add(sku);
+    rowCount += 1;
+    if (!mergedRows.has(sku)) {
+      mergedRows.set(sku, cols);
+    }
+  }
+
+  // eslint-disable-next-line no-console
+  console.log(`[plamod] ordered tab merged rows=${rowCount} skus=${skus.size} total=${mergedRows.size}`);
+
+  return { skus, rowCount, header };
+}
+
 async function exportPlamodPreordersCsv() {
   const baseUrl = String(process.env.PLAMOD_BASE_URL || 'https://plamod.com').replace(/\/+$/, '');
   const profileDir = String(process.env.PLAMOD_PERSISTENT_PROFILE_DIR || path.resolve(__dirname, '..', '..', '.pw-user-data'));
@@ -4054,6 +4282,36 @@ async function exportPlamodPreordersCsv() {
       }
     }
 
+    /** @type {Set<string>} */
+    const orderedTabSkus = new Set();
+    let orderedTabRowCount = 0;
+    for (let orderedAttempt = 1; orderedAttempt <= 2; orderedAttempt++) {
+      const orderedHarvest = await harvestHubOrderedTabUnfiltered(
+        page,
+        context,
+        baseUrl,
+        probeSku,
+        debugSku,
+        csvPath,
+        mergedHeader,
+        defaultHubHeader,
+        mergedRows,
+        mergedOffers,
+      );
+      orderedTabRowCount = orderedHarvest.rowCount;
+      for (const sku of orderedHarvest.skus) {
+        orderedTabSkus.add(sku);
+      }
+      if (orderedHarvest.header.length > 0) {
+        mergedHeader = orderedHarvest.header;
+      }
+      if (orderedTabRowCount > 0 || orderedAttempt === 2 || !(await looksLikeSignInPage(page))) {
+        break;
+      }
+      // eslint-disable-next-line no-console
+      console.log(`[plamod] ordered tab harvest retry attempt=${orderedAttempt + 1}`);
+    }
+
     if (mergedRows.size === 0) {
       const debug = await writeDebugSnapshot(page, debugSku, 'missing-csv');
       return {
@@ -4086,19 +4344,29 @@ async function exportPlamodPreordersCsv() {
     }
     fs.writeFileSync(path.join(rawDir, offersFilename), JSON.stringify(offersWithIds), 'utf8');
 
+    const orderedTabFilename = csvFilename.replace(/\.csv$/i, '.ordered-tab-skus.json');
+    const orderedTabStoragePath = path.posix.join('plamod', 'preorder_exports', orderedTabFilename);
+    fs.writeFileSync(
+      path.join(rawDir, orderedTabFilename),
+      JSON.stringify({ skus: [...orderedTabSkus] }),
+      'utf8',
+    );
+
     // eslint-disable-next-line no-console
     console.log(
-      `[plamod] export preorders csv saved path=${csvStoragePath} bytes=${stat.size} rows=${mergedRows.size} new=${tabCounts['New Preorders']} sheets=${tabCounts['Offer Sheets']} offers=${Object.keys(offersWithIds).length} categories=${selectedCategories.join(',') || '-'}`,
+      `[plamod] export preorders csv saved path=${csvStoragePath} bytes=${stat.size} rows=${mergedRows.size} new=${tabCounts['New Preorders']} sheets=${tabCounts['Offer Sheets']} ordered=${orderedTabRowCount} offers=${Object.keys(offersWithIds).length} categories=${selectedCategories.join(',') || '-'}`,
     );
 
     return {
       ok: true,
       csv_storage_path: csvStoragePath,
       offers_storage_path: offersStoragePath,
+      ordered_tab_storage_path: orderedTabStoragePath,
       bytes: stat.size,
       row_count: mergedRows.size,
       new_preorders_count: tabCounts['New Preorders'],
       offer_sheets_count: tabCounts['Offer Sheets'],
+      ordered_tab_count: orderedTabSkus.size,
       category_filter: selectedCategories.join(', ') || HUB_CATEGORY_FILTERS.join(', '),
       duration_ms: Date.now() - started,
     };
@@ -4694,6 +4962,8 @@ const MANUFACTURER_CSV_HEADER = [
   'PO Due Date',
   'ETA Date',
   'Image URL',
+  'PDP Orderable',
+  'PDP Available Qty',
 ];
 
 /**
@@ -5746,14 +6016,54 @@ async function discoverManufacturerInstockFiltersWithFreshContext(baseUrl, profi
   }
 }
 
-async function prepareManufacturerInstockDiscoveryPage(page, baseUrl, manufacturerId, tabLabel = 'In-Stock') {
+async function prepareManufacturerInstockDiscoveryPage(page, baseUrl, manufacturerId, tabLabel = 'In-Stock', context = null) {
   const manufacturerUrl = `${baseUrl}/retailer/manufacturers/${manufacturerId}`;
   await gotoWithTimeout(page, manufacturerUrl, 45_000);
   await page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => undefined);
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(800);
 
-  const tabClicked = await clickExactManufacturerStatusTabForFilters(page, tabLabel);
+  if (await looksLikeSignInPage(page)) {
+    if (!context) {
+      throw new Error('Plamod login required before manufacturer In-Stock export.');
+    }
+    await ensureManufacturerSession(page, baseUrl, context);
+    await gotoWithTimeout(page, manufacturerUrl, 45_000);
+    await page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => undefined);
+    await page.waitForTimeout(800);
+  }
+
+  let tabClicked = await clickManufacturerStatusTabWhenReady(page, tabLabel);
   if (!tabClicked) {
+    // Warm sessions left on Future Arrivals / cart can leave a stale shell — hard reload once.
+    await gotoWithTimeout(page, manufacturerUrl, 45_000);
+    await page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => undefined);
+    await page.waitForTimeout(1200);
+    if (context && (await looksLikeSignInPage(page))) {
+      await ensureManufacturerSession(page, baseUrl, context);
+      await gotoWithTimeout(page, manufacturerUrl, 45_000);
+      await page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => undefined);
+      await page.waitForTimeout(1000);
+    }
+    tabClicked = await clickManufacturerStatusTabWhenReady(page, tabLabel);
+  }
+
+  if (!tabClicked) {
+    const diag = await page
+      .evaluate(() => ({
+        url: location.href,
+        title: document.title,
+        navButtons: Array.from(document.querySelectorAll('nav button'))
+          .map((el) => String(el.textContent || '').replace(/\s+/g, ' ').trim())
+          .filter(Boolean)
+          .slice(0, 20),
+        bodyHead: String(document.body?.innerText || '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 280),
+      }))
+      .catch(() => ({ url: page.url(), title: '', navButtons: [], bodyHead: '' }));
+    // eslint-disable-next-line no-console
+    console.log(`[plamod] manufacturer status tab missing diag=${JSON.stringify(diag)}`);
     throw new Error(`Could not find manufacturer status tab: ${tabLabel}`);
   }
 
@@ -5873,10 +6183,20 @@ async function exportManufacturerInstockMerged(opts = {}) {
       let page = session.page;
       let context = session.context;
 
-      await prepareManufacturerInstockDiscoveryPage(page, baseUrl, manufacturerId, tabLabel);
-      if (await looksLikeSignInPage(page)) {
-        await ensureManufacturerSession(page, baseUrl, context);
-        await prepareManufacturerInstockDiscoveryPage(page, baseUrl, manufacturerId, tabLabel);
+      await ensureLoggedInQuick(page, baseUrl, context);
+      try {
+        await prepareManufacturerInstockDiscoveryPage(page, baseUrl, manufacturerId, tabLabel, context);
+      } catch (prepareErr) {
+        // Stale warm session after Future Arrivals / watch checks — reset browser and retry once.
+        // eslint-disable-next-line no-console
+        console.log(
+          `[plamod] instock discovery prepare failed; resetting session msg=${String(prepareErr?.message || prepareErr)}`,
+        );
+        session = await reacquireManufacturerInstockExportSession(baseUrl, profileDir, manufacturerId);
+        page = session.page;
+        context = session.context;
+        await ensureLoggedInQuick(page, baseUrl, context);
+        await prepareManufacturerInstockDiscoveryPage(page, baseUrl, manufacturerId, tabLabel, context);
       }
 
       const tabBadgeText = await readManufacturerTabBadge(page, tabLabel);
@@ -6136,6 +6456,38 @@ async function exportManufacturerInstockMerged(opts = {}) {
           process.env.PLAMOD_INSTOCK_PDP_ENRICH_BUDGET_MS = previousEnrichBudget;
         }
       }
+
+      writeInstockExportProgress({
+        active: true,
+        phase: 'pdp_orderability',
+        manufacturer_id: manufacturerId,
+        pdp_orderability_total: merged.size,
+        pdp_orderability_done: 0,
+      });
+      // eslint-disable-next-line no-console
+      console.log(`[plamod] instock merged pdp orderability starting rows=${merged.size}`);
+      const browserAfterOrderability = await enrichInstockPdpOrderability(
+        page,
+        baseUrl,
+        context,
+        merged,
+        (done, total) => {
+          writeInstockExportProgress({
+            active: true,
+            phase: 'pdp_orderability',
+            manufacturer_id: manufacturerId,
+            pdp_orderability_total: total,
+            pdp_orderability_done: done,
+          });
+        },
+        {
+          baseUrl,
+          profileDir,
+          manufacturerId,
+        },
+      );
+      page = browserAfterOrderability.page;
+      context = browserAfterOrderability.context;
 
       fs.writeFileSync(csvPath, manufacturerRowsToCsv(MANUFACTURER_CSV_HEADER, merged), 'utf8');
       const stat = fs.statSync(csvPath);
@@ -6956,7 +7308,620 @@ async function debugScrapePreorderPdpFields(sku) {
   });
 }
 
-async function enrichPreorderPdpFields(skus) {
+function deriveWatchStockState(fields) {
+  const status = String(fields?.stock_status_text || '')
+    .trim()
+    .toLowerCase();
+  const qtyRaw = String(fields?.quantity_stock ?? '').trim();
+  const hasAvailableQty = qtyRaw !== '' && /^\d+$/.test(qtyRaw);
+  const qty = hasAvailableQty ? Number.parseInt(qtyRaw, 10) : null;
+
+  if (status === 'out_of_stock' || status.includes('out of stock')) {
+    return 'out_of_stock';
+  }
+
+  if (hasAvailableQty && Number.isFinite(qty)) {
+    return qty > 0 ? 'in_stock' : 'out_of_stock';
+  }
+
+  if (status === 'in_stock' || status.includes('in stock')) {
+    return 'in_stock';
+  }
+
+  const po = String(fields?.price_preorder || '').trim();
+  if (po !== '') {
+    return 'preorder_only';
+  }
+
+  if (String(fields?.price_stock || '').trim() !== '') {
+    return 'unknown';
+  }
+
+  return 'out_of_stock';
+}
+
+async function gotoWatchPdp(page, baseUrl, context, pdpUrl) {
+  const url = String(pdpUrl || '').trim();
+  if (!url) {
+    throw new Error('pdp_url is required');
+  }
+  await gotoWithTimeout(page, url, 25_000);
+  if (await looksLikeSignInPage(page)) {
+    await ensureLoggedInQuick(page, baseUrl, context);
+    await gotoWithTimeout(page, url, 25_000);
+  }
+  if (page.url().includes('/retailer-sign-in')) {
+    throw new Error('Plamod login required for watch PDP');
+  }
+}
+
+async function enrichInstockPdpOrderability(
+  page,
+  baseUrl,
+  context,
+  rowsBySku,
+  onProgress = null,
+  sessionRecovery = null,
+) {
+  const browser = { page, context };
+  const maxSkus = Number.parseInt(process.env.PLAMOD_INSTOCK_PDP_ORDERABILITY_MAX || '750', 10);
+  const budgetMs = Number.parseInt(process.env.PLAMOD_INSTOCK_PDP_ORDERABILITY_BUDGET_MS || '3600000', 10);
+  const pauseMs = Math.max(0, Number.parseInt(process.env.PLAMOD_WATCH_PDP_PAUSE_MS || '1200', 10) || 1200);
+  const started = Date.now();
+  const allSkus = [...rowsBySku.keys()];
+  allSkus.sort((a, b) => {
+    const aDone = String(rowsBySku.get(a)?.pdp_orderable ?? '').trim() !== '';
+    const bDone = String(rowsBySku.get(b)?.pdp_orderable ?? '').trim() !== '';
+    if (aDone !== bDone) {
+      return aDone ? 1 : -1;
+    }
+
+    return a.localeCompare(b);
+  });
+  const pending = allSkus.filter(
+    (sku) => String(rowsBySku.get(sku)?.pdp_orderable ?? '').trim() === '',
+  );
+  const rotateOffset = pending.length > 0 ? Date.now() % pending.length : 0;
+  const rotatedPending =
+    pending.length > 0
+      ? [...pending.slice(rotateOffset), ...pending.slice(0, rotateOffset)]
+      : [];
+  const alreadyChecked = allSkus.filter(
+    (sku) => String(rowsBySku.get(sku)?.pdp_orderable ?? '').trim() !== '',
+  );
+  const skus = [...rotatedPending, ...alreadyChecked].slice(0, maxSkus);
+  let orderable = 0;
+  let done = 0;
+
+  for (const sku of skus) {
+    if (Date.now() - started > budgetMs) {
+      // eslint-disable-next-line no-console
+      console.log(`[plamod] instock pdp orderability stopping early budget_ms=${budgetMs} done=${done}`);
+      break;
+    }
+
+    const row = rowsBySku.get(sku);
+    if (!row) {
+      continue;
+    }
+
+    try {
+      const fields = await scrapePreorderPdpFields(browser.page, baseUrl, browser.context, sku);
+      const state = deriveWatchStockState(fields);
+      const qtyRaw = String(fields?.quantity_stock ?? '').trim();
+      const qty = /^\d+$/.test(qtyRaw) ? Number.parseInt(qtyRaw, 10) : null;
+      const isOrderable = state === 'in_stock';
+
+      row.pdp_stock_state = state;
+      row.pdp_orderable = isOrderable ? '1' : '0';
+      row.pdp_available_qty = qty !== null && Number.isFinite(qty) ? String(qty) : '';
+
+      if (isOrderable && String(fields?.price_stock || '').trim() !== '') {
+        row.price_stock = String(fields.price_stock).trim();
+      }
+
+      if (isOrderable) {
+        orderable += 1;
+      }
+    } catch (e) {
+      row.pdp_stock_state = 'unknown';
+      row.pdp_orderable = '0';
+      row.pdp_available_qty = '';
+      // eslint-disable-next-line no-console
+      console.log(`[plamod] instock pdp orderability failed sku=${sku} msg=${String(e?.message || 'unknown')}`);
+    }
+
+    done += 1;
+    if (typeof onProgress === 'function') {
+      onProgress(done, skus.length);
+    }
+
+    if (done < skus.length && pauseMs > 0) {
+      await browser.page.waitForTimeout(pauseMs);
+    }
+  }
+
+  // eslint-disable-next-line no-console
+  console.log(
+    `[plamod] instock pdp orderability done checked=${done} orderable=${orderable} total=${skus.length}`,
+  );
+
+  return browser;
+}
+
+async function scrapeWatchPdpUrl(page, baseUrl, context, pdpUrl) {
+  await gotoWatchPdp(page, baseUrl, context, pdpUrl);
+  const sku =
+    retailerPdpSkuFromUrl(page.url()) ||
+    retailerPdpSkuFromUrl(String(pdpUrl || '')) ||
+    '';
+  if (sku === '') {
+    throw new Error('Could not parse Plamod SKU from PDP URL');
+  }
+  await waitForRetailerPdpProductIdentityReady(page, sku);
+  const fields = await scrapePreorderPdpFields(page, baseUrl, context, sku);
+
+  return {
+    ok: true,
+    plamod_sku: sku,
+    pdp_url: String(pdpUrl),
+    product_name: String(fields?.product_name || '').trim(),
+    price_stock: String(fields?.price_stock || '').trim(),
+    price_preorder: String(fields?.price_preorder || '').trim(),
+    stock_state: deriveWatchStockState(fields),
+  };
+}
+
+async function checkPlamodWatchPdps(pdpUrls) {
+  const started = Date.now();
+  const baseUrl = String(process.env.PLAMOD_BASE_URL || 'https://plamod.com').replace(/\/+$/, '');
+  const profileDir = String(
+    process.env.PLAMOD_PERSISTENT_PROFILE_DIR || path.resolve(__dirname, '..', '..', '.pw-user-data'),
+  );
+  const unique = [
+    ...new Set((Array.isArray(pdpUrls) ? pdpUrls : []).map((url) => String(url || '').trim()).filter(Boolean)),
+  ];
+  if (unique.length === 0) {
+    return { ok: false, error_message: 'pdp_urls is required', duration_ms: Date.now() - started };
+  }
+  // Slower default pacing — continuous hourly bursts were timing out / looking bot-like.
+  const pauseMs = Math.max(0, Number.parseInt(process.env.PLAMOD_WATCH_PDP_PAUSE_MS || '2000', 10) || 2000);
+  /** @type {Record<string, object>} */
+  const results = {};
+
+  return withManufacturerSessionMutex(async () => {
+    const session = await acquireWarmManufacturerSession(baseUrl, profileDir, 1);
+    await ensureLoggedInQuick(session.page, baseUrl, session.context);
+    for (let i = 0; i < unique.length; i += 1) {
+      const pdpUrl = unique[i];
+      try {
+        results[pdpUrl] = await scrapeWatchPdpUrl(session.page, baseUrl, session.context, pdpUrl);
+      } catch (e) {
+        results[pdpUrl] = {
+          ok: false,
+          error_message: String(e?.message || 'unknown'),
+        };
+      }
+      if (i < unique.length - 1 && pauseMs > 0) {
+        await session.page.waitForTimeout(pauseMs);
+      }
+    }
+
+    return {
+      ok: true,
+      results,
+      checked: unique.length,
+      duration_ms: Date.now() - started,
+    };
+  });
+}
+
+/**
+ * List Future Arrivals batches from the retailer arrivals hub.
+ * Rows are often client-routed (no href); click each candidate to capture offer id from the URL.
+ *
+ * @returns {Promise<{
+ *   ok: boolean,
+ *   error_message?: string,
+ *   batches?: Array<{
+ *     offer_id: string|null,
+ *     name: string,
+ *     arrival_date: string|null,
+ *     product_count: number|null,
+ *     url: string|null,
+ *     is_bandai_hobby: boolean,
+ *   }>,
+ *   duration_ms: number,
+ * }>}
+ */
+/**
+ * Collect retailer product SKUs from the current Future Arrivals offer page.
+ * Scrolls until stale or expected count is reached.
+ *
+ * @param {import('playwright').Page} page
+ * @param {number|null} expectedCount
+ * @returns {Promise<string[]>}
+ */
+async function collectFutureArrivalSkusFromPage(page, expectedCount) {
+  const skus = new Set();
+  let staleRounds = 0;
+  const expected =
+    typeof expectedCount === 'number' && Number.isFinite(expectedCount) && expectedCount > 0
+      ? expectedCount
+      : null;
+
+  for (let round = 0; round < 80 && staleRounds < 10; round += 1) {
+    const found = await page.evaluate(() => {
+      const out = [];
+      const seen = new Set();
+      const add = (sku) => {
+        const clean = String(sku || '').trim();
+        if (!/^[0-9A-Za-z_-]{4,64}$/.test(clean) || seen.has(clean)) {
+          return;
+        }
+        seen.add(clean);
+        out.push(clean);
+      };
+
+      document
+        .querySelectorAll(
+          'a[href*="/retailer/products/"], a[href*="/products/"], a[href*="sku="]',
+        )
+        .forEach((anchor) => {
+          const href = String(anchor.getAttribute('href') || '');
+          try {
+            const u = new URL(href, window.location.origin);
+            const skuParam = u.searchParams.get('sku');
+            if (skuParam) {
+              add(skuParam);
+            }
+          } catch {
+            // ignore bad href
+          }
+          const path = href.split('?')[0];
+          const parts = path.split('/').filter(Boolean);
+          add(parts[parts.length - 1] || '');
+        });
+
+      const bodyText = String(document.body?.innerText || '');
+      const skuLabelRe = /\bSKU:\s*([0-9A-Za-z_-]{4,64})\b/gi;
+      let match = skuLabelRe.exec(bodyText);
+      while (match) {
+        add(match[1]);
+        match = skuLabelRe.exec(bodyText);
+      }
+
+      return out;
+    });
+
+    const before = skus.size;
+    for (const sku of found) {
+      skus.add(String(sku));
+    }
+    if (skus.size === before) {
+      staleRounds += 1;
+    } else {
+      staleRounds = 0;
+    }
+    if (expected !== null && skus.size >= expected) {
+      break;
+    }
+
+    await page.evaluate(() => {
+      const candidates = [
+        ...document.querySelectorAll(
+          '[data-radix-scroll-area-viewport], main, table, tbody, [class*="overflow"], [style*="overflow"]',
+        ),
+      ];
+      let best = null;
+      let bestScore = 0;
+      for (const el of candidates) {
+        const style = window.getComputedStyle(el);
+        const overflowY = style.overflowY;
+        const scrollable =
+          (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') &&
+          el.scrollHeight > el.clientHeight + 40;
+        if (!scrollable) {
+          continue;
+        }
+        const score = el.scrollHeight - el.clientHeight;
+        if (score > bestScore) {
+          bestScore = score;
+          best = el;
+        }
+      }
+      if (best) {
+        best.scrollTop = Math.min(best.scrollTop + Math.max(700, best.clientHeight * 0.9), best.scrollHeight);
+      }
+      window.scrollBy(0, Math.max(900, Math.floor(window.innerHeight * 0.95)));
+      document.scrollingElement?.scrollBy?.(0, Math.max(900, Math.floor(window.innerHeight * 0.95)));
+    });
+
+    // Table rows sometimes expose SKU in cells without SKU: labels — harvest cell text.
+    const cellSkus = await page.evaluate(() => {
+      const out = [];
+      const seen = new Set();
+      document.querySelectorAll('table tbody tr, [role="row"]').forEach((row) => {
+        const cells = [...row.querySelectorAll('td, [role="cell"]')].map((c) =>
+          String(c.textContent || '').trim(),
+        );
+        for (const cell of cells) {
+          if (/^[0-9A-Za-z_-]{5,64}$/.test(cell) && !seen.has(cell)) {
+            // Prefer SKU-like tokens (mostly digits or BAN/HG prefixes) over barcodes/names.
+            if (/^\d{6,}$/.test(cell) || /^[A-Z]{2,}\d+/i.test(cell) || /^[A-Z0-9-]{5,}$/i.test(cell)) {
+              seen.add(cell);
+              out.push(cell);
+            }
+          }
+        }
+      });
+      return out;
+    });
+    for (const sku of cellSkus) {
+      skus.add(String(sku));
+    }
+
+    await page.waitForTimeout(450);
+  }
+
+  return [...skus];
+}
+
+async function listPlamodFutureArrivals() {
+  const started = Date.now();
+  const baseUrl = String(process.env.PLAMOD_BASE_URL || 'https://plamod.com').replace(/\/+$/, '');
+  const profileDir = String(
+    process.env.PLAMOD_PERSISTENT_PROFILE_DIR || path.resolve(__dirname, '..', '..', '.pw-user-data'),
+  );
+  const arrivalsUrl = `${baseUrl}/retailer/arrivals?tab=futurearrivals`;
+
+  return withManufacturerSessionMutex(async () => {
+    const session = await acquireWarmManufacturerSession(baseUrl, profileDir, 1);
+    await ensureLoggedInQuick(session.page, baseUrl, session.context);
+    await gotoWithTimeout(session.page, arrivalsUrl, 60000);
+    await session.page.waitForTimeout(1500);
+
+    try {
+      const tab = session.page.getByText(/future arrivals/i).first();
+      if (await tab.count()) {
+        await tab.click({ timeout: 4000 }).catch(() => {});
+        await session.page.waitForTimeout(800);
+      }
+    } catch {
+      // query param usually selects the tab
+    }
+
+    const candidates = await session.page.evaluate(() => {
+      const dateRe = /(\d{4}-\d{2}-\d{2})/;
+      const countRe = /\((\d+)\s*products?\)/i;
+      const out = [];
+      const seen = new Set();
+
+      const nodes = Array.from(document.querySelectorAll('button, [role="button"], a, li, div'));
+      for (const el of nodes) {
+        if (el.children && el.children.length > 6) {
+          continue;
+        }
+        const text = String(el.textContent || '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (text.length < 12 || text.length > 120) {
+          continue;
+        }
+        if (!/arrival/i.test(text) || !dateRe.test(text)) {
+          continue;
+        }
+        if (/^(upcoming|recent|future)\s+arrivals?\b/i.test(text)) {
+          continue;
+        }
+        const dateMatch = text.match(dateRe);
+        const countMatch = text.match(countRe);
+        const titled = text.match(
+          /((?:BANDAI|Bandai|[A-Z][A-Za-z0-9 &/.-]{1,60}?)\s+Arrival(?:\s+\d{4}-\d{2}-\d{2})?)/,
+        );
+        const name = titled ? titled[1].trim() : text;
+        if (/^(upcoming|recent|future)\s+arrivals?\b/i.test(name)) {
+          continue;
+        }
+        const key = `${name}|${dateMatch ? dateMatch[1] : ''}`;
+        if (seen.has(key)) {
+          continue;
+        }
+        seen.add(key);
+        out.push({
+          name,
+          arrival_date: dateMatch ? dateMatch[1] : null,
+          product_count: countMatch ? Number.parseInt(countMatch[1], 10) : null,
+          click_text: name,
+        });
+      }
+      return out;
+    });
+
+    /** @type {Array<object>} */
+    const batches = [];
+    const listed = Array.isArray(candidates) ? candidates : [];
+    for (const candidate of listed) {
+      const name = String(candidate?.name || '').trim();
+      if (!name) {
+        continue;
+      }
+      let offerId = null;
+      let url = null;
+      /** @type {string[]} */
+      let skus = [];
+      const productCount =
+        typeof candidate?.product_count === 'number' && Number.isFinite(candidate.product_count)
+          ? candidate.product_count
+          : null;
+      try {
+        await gotoWithTimeout(session.page, arrivalsUrl, 60000);
+        await session.page.waitForTimeout(600);
+        const clickable = session.page.getByText(name, { exact: false }).first();
+        await clickable.click({ timeout: 8000 });
+        await session.page.waitForTimeout(1500);
+        const current = session.page.url();
+        try {
+          const u = new URL(current);
+          offerId = u.searchParams.get('offer');
+          if (offerId) {
+            url = `${baseUrl}/retailer/arrivals?tab=futurearrivals&offer=${encodeURIComponent(offerId)}`;
+            await gotoWithTimeout(session.page, url, 60000);
+            await session.page.waitForTimeout(1500);
+          }
+        } catch {
+          // ignore URL parse / direct offer navigation
+        }
+        // Offer grids often land with a category/brand facet pre-selected — clear filters first.
+        try {
+          const clearBtn = session.page.getByRole('button', { name: /^clear$/i }).first();
+          if (await clearBtn.count()) {
+            await clearBtn.click({ timeout: 3000 }).catch(() => {});
+            await session.page.waitForTimeout(800);
+          }
+          const allFacet = session.page.getByText(/^ALL$/i).first();
+          if (await allFacet.count()) {
+            await allFacet.click({ timeout: 3000 }).catch(() => {});
+            await session.page.waitForTimeout(800);
+          }
+        } catch {
+          // filters optional
+        }
+
+        skus = await collectFutureArrivalSkusFromPage(session.page, productCount);
+        // eslint-disable-next-line no-console
+        console.log(
+          `[plamod] future-arrivals skus name=${name} offer=${offerId || '-'} expected=${productCount ?? '-'} got=${skus.length}`,
+        );
+      } catch (e) {
+        // eslint-disable-next-line no-console
+        console.log(`[plamod] future-arrivals click failed name=${name} msg=${String(e?.message || 'unknown')}`);
+      }
+
+      batches.push({
+        offer_id: offerId,
+        name,
+        arrival_date: candidate?.arrival_date ? String(candidate.arrival_date) : null,
+        product_count: productCount,
+        url,
+        is_bandai_hobby: /bandai\s+hobby/i.test(name),
+        skus,
+      });
+    }
+
+    return {
+      ok: true,
+      batches,
+      duration_ms: Date.now() - started,
+    };
+  });
+}
+
+/**
+ * @param {any} page
+ * @param {any} context
+ * @param {string} baseUrl
+ * @param {string} sku
+ * @returns {Promise<Record<string, any>|null>}
+ */
+async function enrichOnePreorderPdpRow(page, context, baseUrl, sku) {
+  try {
+    const fields = await scrapePreorderPdpFields(page, baseUrl, context, sku);
+    const imageUrls = mergePlamodImageUrlLists(
+      Array.isArray(fields?.image_urls) ? fields.image_urls : [],
+      String(fields?.image_url || '').trim() !== '' ? [String(fields.image_url).trim()] : [],
+    );
+    return {
+      image_url: imageUrls[0] || String(fields?.image_url || '').trim(),
+      image_urls: imageUrls,
+      product_name: String(fields?.product_name || '').trim(),
+      series: String(fields?.series || '').trim(),
+      category: String(fields?.category || '').trim(),
+      barcode: String(fields?.barcode || '').trim(),
+      release_date: String(fields?.release_date || '').trim(),
+      price_stock: String(fields?.price_stock || '').trim(),
+      price_preorder: String(fields?.price_preorder || '').trim(),
+      quantity_preorder: String(fields?.quantity_preorder || '').trim(),
+      description_html: String(fields?.description_html || '').trim(),
+      eta_date: String(fields?.eta_date || '').trim(),
+      po_due_date: String(fields?.po_due_date || '').trim(),
+      preorder_offers: Array.isArray(fields?.preorder_offers) ? fields.preorder_offers : [],
+    };
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.log(`[plamod] enrich pdp failed sku=${sku} msg=${String(e?.message || 'unknown')}`);
+    return null;
+  }
+}
+
+/**
+ * Interactive store-preorder listing crawl: own browser profile, no manufacturer mutex wait.
+ *
+ * @param {string[]} unique
+ * @param {string} baseUrl
+ * @param {string} profileDir
+ * @param {number} started
+ */
+async function enrichPreorderPdpFieldsBypassQueue(unique, baseUrl, profileDir, started) {
+  const interactiveProfile = String(
+    process.env.PLAMOD_LISTING_PREVIEW_PROFILE_DIR || `${profileDir}-listing-preview`,
+  );
+  // eslint-disable-next-line global-require
+  const { chromium } = require('playwright');
+  cleanupPersistentProfileLocks(interactiveProfile);
+  // eslint-disable-next-line no-console
+  console.log(
+    `[plamod] enrich-preorder-pdp-fields bypass-queue start count=${unique.length} profile=${interactiveProfile}`,
+  );
+
+  const context = await chromium.launchPersistentContext(interactiveProfile, {
+    timeout: 30_000,
+    headless: true,
+    acceptDownloads: true,
+    viewport: { width: 1400, height: 900 },
+    locale: 'en-CA',
+    timezoneId: 'America/Toronto',
+    userAgent:
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    args: ['--disable-blink-features=AutomationControlled'],
+  });
+
+  /** @type {Record<string, Record<string, string>|null>} */
+  const results = {};
+  try {
+    await context.addInitScript(() => {
+      // eslint-disable-next-line no-undef
+      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+    });
+    const page = await context.newPage();
+    await ensureLoggedInQuick(page, baseUrl, context);
+    for (const sku of unique) {
+      results[sku] = await enrichOnePreorderPdpRow(page, context, baseUrl, sku);
+    }
+  } finally {
+    await safeCloseContext(context).catch(() => undefined);
+  }
+
+  return {
+    ok: true,
+    results,
+    enriched: Object.values(results).filter(
+      (row) =>
+        row &&
+        (String(row.price_stock || '').trim() !== '' ||
+          String(row.price_preorder || '').trim() !== '' ||
+          String(row.image_url || '').trim() !== ''),
+    ).length,
+    duration_ms: Date.now() - started,
+    bypass_queue: true,
+  };
+}
+
+/**
+ * @param {string[]} skus
+ * @param {{ bypassQueue?: boolean }} [options]
+ */
+async function enrichPreorderPdpFields(skus, options = {}) {
   const started = Date.now();
   const baseUrl = String(process.env.PLAMOD_BASE_URL || 'https://plamod.com').replace(/\/+$/, '');
   const profileDir = String(process.env.PLAMOD_PERSISTENT_PROFILE_DIR || path.resolve(__dirname, '..', '..', '.pw-user-data'));
@@ -6966,39 +7931,17 @@ async function enrichPreorderPdpFields(skus) {
     return { ok: false, error_message: 'skus is required', duration_ms: Date.now() - started };
   }
 
+  if (options.bypassQueue === true) {
+    return enrichPreorderPdpFieldsBypassQueue(unique, baseUrl, profileDir, started);
+  }
+
   /** @type {Record<string, Record<string, string>|null>} */
   const results = {};
 
   return withManufacturerSessionMutex(async () => {
     const session = await acquireWarmManufacturerSession(baseUrl, profileDir, 1);
     for (const sku of unique) {
-      try {
-        const fields = await scrapePreorderPdpFields(session.page, baseUrl, session.context, sku);
-        const imageUrls = mergePlamodImageUrlLists(
-          Array.isArray(fields?.image_urls) ? fields.image_urls : [],
-          String(fields?.image_url || '').trim() !== '' ? [String(fields.image_url).trim()] : [],
-        );
-        results[sku] = {
-          image_url: imageUrls[0] || String(fields?.image_url || '').trim(),
-          image_urls: imageUrls,
-          product_name: String(fields?.product_name || '').trim(),
-          series: String(fields?.series || '').trim(),
-          category: String(fields?.category || '').trim(),
-          barcode: String(fields?.barcode || '').trim(),
-          release_date: String(fields?.release_date || '').trim(),
-          price_stock: String(fields?.price_stock || '').trim(),
-          price_preorder: String(fields?.price_preorder || '').trim(),
-          quantity_preorder: String(fields?.quantity_preorder || '').trim(),
-          description_html: String(fields?.description_html || '').trim(),
-          eta_date: String(fields?.eta_date || '').trim(),
-          po_due_date: String(fields?.po_due_date || '').trim(),
-          preorder_offers: Array.isArray(fields?.preorder_offers) ? fields.preorder_offers : [],
-        };
-      } catch (e) {
-        results[sku] = null;
-        // eslint-disable-next-line no-console
-        console.log(`[plamod] enrich pdp failed sku=${sku} msg=${String(e?.message || 'unknown')}`);
-      }
+      results[sku] = await enrichOnePreorderPdpRow(session.page, session.context, baseUrl, sku);
     }
 
     return {
@@ -7186,6 +8129,8 @@ module.exports = {
   resetPlamodScraperSessions,
   debugScrapePreorderPdpFields,
   enrichPreorderPdpFields,
+  checkPlamodWatchPdps,
+  listPlamodFutureArrivals,
   retailerPdpSkuFromUrl,
   isOnRetailerPdpForSku,
   ensureLoggedInQuick,
@@ -7197,9 +8142,11 @@ module.exports = {
   instockSliceShouldRetryListingPrices,
   instockChunkNeedsRetry,
   parseInStockPriceFromCardText,
+  parseAvailableStockQuantityFromPdpText,
   parsePreorderOrderedQuantity,
   preorderOrderedQuantityFromObject,
   isPreorderOnlyPriceBlock,
+  deriveWatchStockState,
   manufacturerRowNeedsPdpEnrich,
   mergePlamodImageUrlLists,
   extractImageUrlsFromHtml,

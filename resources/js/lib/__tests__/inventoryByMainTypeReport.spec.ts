@@ -32,22 +32,36 @@ describe('inventoryByMainTypeReport', () => {
                         skus_missing_landed_cost: 0,
                         units_received: 0,
                         units_sold: 0,
+                        units_received_mature: 0,
+                        units_sold_mature: 0,
+                        received_cost_value: '0.00',
+                        sold_cost_value: '0.00',
+                        sold_revenue_value: '0.00',
                     },
                 ],
                 totals: {
                     catalog_skus: 2,
                     skus_on_hand: 1,
                     quantity_on_hand: 3,
+                    not_arrived_skus: 1,
                     not_arrived: 5,
                     estimated_landed_value: '12.00',
                     estimated_not_landed_value: '0.00',
                     skus_missing_landed_cost: 0,
+                    units_received: 0,
+                    units_sold: 0,
+                    units_received_mature: 0,
+                    units_sold_mature: 0,
+                    received_cost_value: '0.00',
+                    sold_cost_value: '0.00',
+                    sold_revenue_value: '0.00',
                 },
             },
         });
 
         expect(report.rows).toHaveLength(1);
         expect(report.totals.quantity_on_hand).toBe(3);
+        expect(report.received_maturity_days).toBe(28);
     });
 
     it('formats landed value as currency', () => {
@@ -69,6 +83,11 @@ describe('inventoryByMainTypeReport', () => {
             skus_missing_landed_cost: 0,
             units_received: 0,
             units_sold: 0,
+            units_received_mature: 0,
+            units_sold_mature: 0,
+            received_cost_value: '0.00',
+            sold_cost_value: '0.00',
+            sold_revenue_value: '0.00',
         };
         const tools: InventoryByMainTypeReportRow = {
             type: 'pliers',
@@ -84,6 +103,11 @@ describe('inventoryByMainTypeReport', () => {
             skus_missing_landed_cost: 0,
             units_received: 0,
             units_sold: 0,
+            units_received_mature: 0,
+            units_sold_mature: 0,
+            received_cost_value: '0.00',
+            sold_cost_value: '0.00',
+            sold_revenue_value: '0.00',
         };
 
         expect(compareInventoryByMainTypeRows(kit, tools, 'quantity_on_hand', 'desc')).toBeLessThan(
@@ -109,6 +133,11 @@ describe('inventoryByMainTypeReport', () => {
             skus_missing_landed_cost: 0,
             units_received: 0,
             units_sold: 0,
+            units_received_mature: 0,
+            units_sold_mature: 0,
+            received_cost_value: '0.00',
+            sold_cost_value: '0.00',
+            sold_revenue_value: '0.00',
         });
 
         const groups = groupInventoryRowsByStorefrontNavbar(
@@ -157,6 +186,11 @@ describe('inventoryByMainTypeReport', () => {
             skus_missing_landed_cost: 0,
             units_received: catalogSkus,
             units_sold: 0,
+            units_received_mature: 0,
+            units_sold_mature: 0,
+            received_cost_value: '0.00',
+            sold_cost_value: '0.00',
+            sold_revenue_value: '0.00',
         });
 
         const merged = mergeInventoryRowsByType([

@@ -15,10 +15,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property array<string, mixed>|null $payload_json
  * @property list<string>|null $payment_gateway_names
  * @property bool $has_store_preorder
+ * @property bool|null $is_customer_first_order Runtime-only list enrichment
  */
 final class ShopifyOrder extends Model
 {
     protected $guarded = [];
+
+    /** Runtime-only: earliest eligible order for this customer identity. */
+    public ?bool $is_customer_first_order = null;
 
     /** @return BelongsTo<StoreEvent, ShopifyOrder> */
     public function storeEvent(): BelongsTo

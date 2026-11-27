@@ -43,13 +43,12 @@ final class PurchaseOrderWorkflowExportShopifyContentQueueService
 
         try {
             $this->scopeGuard->assertWriteProductsScope();
-            $this->scopeGuard->assertWriteInventoryScope();
         } catch (ShopifyAdminConfigurationException $e) {
             throw new PurchaseOrderWorkflowExportShopifyContentException($e->getMessage());
         }
 
         $pushOptions = ShopifyProductPushOptionsDTO::contentExport()->toArray();
-        $optionsLine = '[job] push_options=info,images,quantities,price,publish_status,sales_channels';
+        $optionsLine = '[job] push_options=info,images,price,publish_status,sales_channels';
 
         $jobs = [];
         $itemProducts = [];
@@ -81,9 +80,12 @@ final class PurchaseOrderWorkflowExportShopifyContentQueueService
 
         $batch = Bus::batch($jobs)
             ->name(self::BATCH_NAME)
+            // Database queue driver uses the batch queue for jobs.queue; job onQueue() alone is ignored.
+            ->onQueue(PushSelectedProductToShopifyJob::QUEUE)
             ->allowFailures()
             ->finally(function (Batch $batch) use ($purchaseOrderUuid): void {
-                PurchaseOrderWorkflowExportShopifyContentFinalizeJob::dispatch($purchaseOrderUuid, $batch->id);
+                PurchaseOrderWorkflowExportShopifyContentFinalizeJob::dispatch($purchaseOrderUuid, $batch->id)
+                    ->onQueue(PushSelectedProductToShopifyJob::QUEUE);
             })
             ->dispatch();
 

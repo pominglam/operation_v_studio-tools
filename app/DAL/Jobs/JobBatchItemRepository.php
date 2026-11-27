@@ -54,4 +54,9 @@ interface JobBatchItemRepository
      * Best-effort: get any debug log text for this batch (to infer sources).
      */
     public function getAnyDebugLog(string $batchId): ?string;
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function findItem(string $batchId, string $productUuid): ?array;
 }

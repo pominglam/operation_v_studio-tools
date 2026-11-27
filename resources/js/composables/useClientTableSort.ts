@@ -1,22 +1,38 @@
 import { ref, type Ref } from 'vue';
 
-export type SortDirection = 'asc' | 'desc';
+export type ClientSortDirection = 'asc' | 'desc';
 
-export type ClientTableSort<C extends string> = {
-    sortBy: Ref<C | null>;
-    sortDir: Ref<SortDirection>;
-    toggleSort: (column: C) => void;
-    sortIndicator: (column: C) => string;
-    headerClass: (column: C, inactiveClass?: string) => string;
+/**
+ * Client-side table sort helper.
+ *
+ * Supports both call styles used in the SPA:
+ * - Legacy: `useClientTableSort<Col>()` + `sortedRows` / `headerClass`
+ * - Newer: `useClientTableSort<Col>('col', 'asc')` + `sortItems` / `sortHeaderClass`
+ */
+export function useClientTableSort<TColumn extends string>(
+    defaultColumn?: TColumn,
+    defaultDirection: ClientSortDirection = 'asc',
+): {
+    sortBy: Ref<TColumn | null>;
+    sortDir: Ref<ClientSortDirection>;
+    toggleSort: (column: TColumn) => void;
+    sortIndicator: (column: TColumn) => string;
+    headerClass: (column: TColumn, inactiveClass?: string) => string;
+    sortHeaderClass: (column: TColumn) => string;
     reset: () => void;
-    sortedRows: <T>(rows: T[], compare: (a: T, b: T, column: C) => number) => T[];
-};
+    sortedRows: <TRow>(
+        rows: TRow[],
+        compare: (a: TRow, b: TRow, column: TColumn) => number,
+    ) => TRow[];
+    sortItems: <TRow>(
+        rows: TRow[],
+        valueFor: (row: TRow, column: TColumn) => string | number | boolean | null | undefined,
+    ) => TRow[];
+} {
+    const sortBy = ref<TColumn | null>(defaultColumn ?? null) as Ref<TColumn | null>;
+    const sortDir = ref<ClientSortDirection>(defaultDirection);
 
-export function useClientTableSort<C extends string>(): ClientTableSort<C> {
-    const sortBy = ref<C | null>(null) as Ref<C | null>;
-    const sortDir = ref<SortDirection>('asc');
-
-    function toggleSort(column: C): void {
+    function toggleSort(column: TColumn): void {
         if (sortBy.value === column) {
             sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc';
             return;
@@ -26,23 +42,34 @@ export function useClientTableSort<C extends string>(): ClientTableSort<C> {
         sortDir.value = 'asc';
     }
 
-    function sortIndicator(column: C): string {
-        if (sortBy.value !== column) return '';
+    function sortIndicator(column: TColumn): string {
+        if (sortBy.value !== column) {
+            return '';
+        }
 
         return sortDir.value === 'asc' ? ' ▲' : ' ▼';
     }
 
-    function headerClass(column: C, inactiveClass = 'text-slate-500'): string {
+    function headerClass(column: TColumn, inactiveClass = 'text-slate-500'): string {
         return sortBy.value === column ? 'text-slate-900' : inactiveClass;
     }
 
-    function reset(): void {
-        sortBy.value = null;
-        sortDir.value = 'asc';
+    function sortHeaderClass(column: TColumn): string {
+        return headerClass(column, 'text-slate-600');
     }
 
-    function sortedRows<T>(rows: T[], compare: (a: T, b: T, column: C) => number): T[] {
-        if (sortBy.value === null) return rows;
+    function reset(): void {
+        sortBy.value = defaultColumn ?? null;
+        sortDir.value = defaultDirection;
+    }
+
+    function sortedRows<TRow>(
+        rows: TRow[],
+        compare: (a: TRow, b: TRow, column: TColumn) => number,
+    ): TRow[] {
+        if (sortBy.value === null) {
+            return rows;
+        }
 
         const column = sortBy.value;
         const direction = sortDir.value;
@@ -53,13 +80,54 @@ export function useClientTableSort<C extends string>(): ClientTableSort<C> {
         });
     }
 
+    function sortItems<TRow>(
+        rows: TRow[],
+        valueFor: (row: TRow, column: TColumn) => string | number | boolean | null | undefined,
+    ): TRow[] {
+        if (sortBy.value === null) {
+            return rows;
+        }
+
+        const column = sortBy.value;
+        const multiplier = sortDir.value === 'asc' ? 1 : -1;
+
+        return [...rows].sort((left, right) => {
+            const a = valueFor(left, column);
+            const b = valueFor(right, column);
+
+            if (a === b) {
+                return 0;
+            }
+            if (a === null || a === undefined) {
+                return 1;
+            }
+            if (b === null || b === undefined) {
+                return -1;
+            }
+
+            if (typeof a === 'number' && typeof b === 'number') {
+                return (a - b) * multiplier;
+            }
+
+            if (typeof a === 'boolean' && typeof b === 'boolean') {
+                return (Number(a) - Number(b)) * multiplier;
+            }
+
+            return (
+                String(a).localeCompare(String(b), undefined, { sensitivity: 'base' }) * multiplier
+            );
+        });
+    }
+
     return {
         sortBy,
         sortDir,
         toggleSort,
         sortIndicator,
         headerClass,
+        sortHeaderClass,
         reset,
         sortedRows,
+        sortItems,
     };
 }

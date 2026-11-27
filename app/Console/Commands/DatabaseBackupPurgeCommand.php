@@ -24,7 +24,7 @@ final class DatabaseBackupPurgeCommand extends Command
         $weekly = config('database_backup.retention.weekly_days');
         $minimum = config('database_backup.retention.minimum_count');
 
-        $this->line("Retention: keep all from last {$recent} days, one per week for {$weekly} days, minimum {$minimum} backups.");
+        $this->line("Retention: newest-per-day for last {$recent} days, weekly archive through {$weekly} days, minimum {$minimum} backups.");
 
         if ($dryRun) {
             $this->warn('Dry run — no files or rows will be deleted.');

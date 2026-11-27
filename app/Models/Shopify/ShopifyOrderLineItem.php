@@ -26,6 +26,7 @@ final class ShopifyOrderLineItem extends Model
     {
         return [
             'sold_on' => 'date',
+            'discounted_total_shop_amount' => 'decimal:2',
             'payload_json' => 'array',
         ];
     }

@@ -77,3 +77,51 @@ it('counts only preorder lines placed after the offer opened', function (): void
             'gid://shopify/Order/8105',
         ]);
 });
+
+it('keeps shopify unit stats on already ordered patch', function (): void {
+    $product = Product::query()->create([
+        'sku' => 'SNAA-ALREADY-ORDERED-PATCH',
+        'description' => 'Already ordered patch stats',
+        'vendor' => 'SNAA',
+    ]);
+    $offer = StorePreorder::query()->create([
+        'product_id' => $product->id,
+        'plamod_sku' => $product->sku,
+        'status' => 'closed',
+        'deposit_percent' => '20.00',
+        'cap_qty' => 5,
+        'already_ordered_qty' => 0,
+        'opened_at' => '2026-09-22 09:57:08',
+        'closed_at' => '2026-10-05 00:00:00',
+    ]);
+
+    $orderGid = 'gid://shopify/Order/8201';
+    ShopifyOrder::query()->create([
+        'gid' => $orderGid,
+        'legacy_numeric_id' => '8201',
+        'name' => '#8201',
+        'ordered_at_shop_tz' => '2026-09-23 12:00:00',
+        'display_financial_status' => 'PAID',
+    ]);
+    ShopifyOrderLineItem::query()->create([
+        'order_gid' => $orderGid,
+        'line_gid' => 'gid://shopify/LineItem/8201',
+        'sku' => $product->sku,
+        'product_id' => $product->id,
+        'quantity' => 3,
+        'sold_on' => '2026-09-23',
+        'payload_json' => [
+            'customAttributes' => [
+                ['key' => '(PO)', 'value' => 'Pre-order'],
+            ],
+        ],
+    ]);
+
+    $this->patchJson("/api/v1/store-preorders/{$offer->uuid}/already-ordered", [
+        'already_ordered_qty' => 1,
+    ])
+        ->assertOk()
+        ->assertJsonPath('data.already_ordered_qty', 1)
+        ->assertJsonPath('data.unit_qty', 3)
+        ->assertJsonPath('data.order_count', 1);
+});

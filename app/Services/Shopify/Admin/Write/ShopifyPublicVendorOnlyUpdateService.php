@@ -19,6 +19,7 @@ final class ShopifyPublicVendorOnlyUpdateService
         private readonly ShopifyAdminGraphQlClientInterface $client,
         private readonly ShopifyWriteScopeGuard $scopeGuard,
         private readonly MerchantCenterLaunchEligibility $launchEligibility,
+        private readonly ShopifyProductMirrorRefreshService $mirrorRefresh,
     ) {}
 
     /**
@@ -37,10 +38,6 @@ final class ShopifyPublicVendorOnlyUpdateService
     public function updateVendorForBatchProduct(Product $product, string $productGid, string $approvedVendor): void
     {
         $this->scopeGuard->assertWriteProductsScope();
-
-        if ($this->launchEligibility->isOpenStorePreorder((int) $product->id)) {
-            throw new ShopifyGraphQlException("SKU {$product->sku} is an open store preorder.");
-        }
 
         $resolved = $this->launchEligibility->proposedShopifyVendor($product);
         if ($resolved === null || $resolved !== $approvedVendor) {
@@ -80,6 +77,8 @@ final class ShopifyPublicVendorOnlyUpdateService
                 $messages !== [] ? implode('; ', $messages) : 'Shopify productUpdate returned user errors.',
             );
         }
+
+        $this->mirrorRefresh->refreshByProductGid($productGid);
     }
 
     /**

@@ -63,6 +63,46 @@ it('returns null on non-info updates so image-only pushes keep Shopify tags', fu
     expect($tags)->toBeNull();
 });
 
+it('patches pos bandai mk tags on non-info updates when the promo tag is missing', function (): void {
+    $productGid = 'gid://shopify/Product/88100';
+    ShopifyProduct::query()->create([
+        'gid' => $productGid,
+        'handle' => 'hguc-zeta',
+        'title' => 'HGUC Zeta',
+        'status' => 'ACTIVE',
+        'payload_json' => [
+            'tags' => ['mk:dept:model-kits', 'mk:grade:hg', 'latest arrival'],
+        ],
+    ]);
+    ShopifyProductVariant::query()->create([
+        'gid' => 'gid://shopify/ProductVariant/88101',
+        'product_gid' => $productGid,
+        'sku' => '5055611',
+    ]);
+
+    $resolver = app(ShopifyProductPushTagsResolver::class);
+    $tags = $resolver->tagsForProductSet(
+        new Product([
+            'sku' => '5055611',
+            'description' => 'HGUC 1/144 #203 Zeta Gundam',
+            'department' => 'model kits',
+            'manufacturer' => 'Bandai Spirits',
+            'grade' => 'HG',
+            'subline' => 'HGUC',
+            'series' => 'Zeta Gundam',
+            'main_type' => 'model kit',
+            'type' => 'HG',
+            'latest_arrival' => true,
+        ]),
+        $productGid,
+        true,
+        false,
+    );
+
+    expect($tags)->toContain('pos:bandai-mk', 'mk:mfr:bandai-spirits', 'latest arrival')
+        ->and($tags)->not->toBeNull();
+});
+
 it('returns null for unclassified updates so Shopify tags stay unchanged', function (): void {
     $resolver = app(ShopifyProductPushTagsResolver::class);
     $tags = $resolver->tagsForProductSet(

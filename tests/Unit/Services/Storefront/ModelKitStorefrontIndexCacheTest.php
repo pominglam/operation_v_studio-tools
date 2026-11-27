@@ -59,16 +59,20 @@ it('encodes a compact Shopify theme cache file', function (): void {
         ->and($liquid)->toContain('"h":"hg-gundam-test-kit"')
         ->and($liquid)->toContain('"g":"hg"')
         ->and($liquid)->toContain('"c":4999')
-        ->and($liquid)->toContain('"pc":0')
-        ->and($liquid)->toContain('"op":0');
+        ->and($liquid)->toContain('"i":"https://cdn.shopify.com/s/files/1/test.jpg"')
+        ->and($liquid)->not->toContain('"pc":0')
+        ->and($liquid)->not->toContain('"op":0');
 });
 
 it('reads a Shopify featured image URL from payload_json shapes', function (): void {
-    $resolver = new ModelKitStorefrontIndexImageResolver;
+    $resolver = app(ModelKitStorefrontIndexImageResolver::class);
 
     expect($resolver->urlFromPayload([
         'featuredImage' => ['url' => 'https://cdn.shopify.com/s/files/1/a.jpg'],
-    ]))->toBe('https://cdn.shopify.com/s/files/1/a.jpg');
+    ]))->toBe('https://cdn.shopify.com/s/files/1/a.jpg')
+        ->and($resolver->urlFromPayload([
+            'featured_image' => '//cdn.shopify.com/s/files/1/b.jpg',
+        ]))->toBe('https://cdn.shopify.com/s/files/1/b.jpg');
 });
 
 it('pokes a unique delayed rebuild job so the cache file is recreated', function (): void {

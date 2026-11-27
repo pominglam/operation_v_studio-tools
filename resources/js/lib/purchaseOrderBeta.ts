@@ -6,6 +6,7 @@ export const PO_WORKFLOW_STEP_KEYS = [
     'ensure_all_products_have_barcode',
     'export_to_shopify_get_handles',
     'import_handle_only',
+    'check_received_quantity',
     'update_product_available_with_shopify_current_inventory_quantity',
     'mark_published_on_shopify',
     'mark_latest_arrival',
@@ -205,6 +206,7 @@ export const PO_WORKFLOW_STEP_LABELS: Record<PoWorkflowStepKey, string> = {
     ensure_all_products_have_barcode: 'Ensure all products have barcode',
     export_to_shopify_get_handles: 'Export to Shopify for handles',
     import_handle_only: 'Pull Shopify handles',
+    check_received_quantity: 'Check received quantity',
     update_product_available_with_shopify_current_inventory_quantity:
         'Add qty received to available',
     mark_published_on_shopify: 'Mark published on Shopify',

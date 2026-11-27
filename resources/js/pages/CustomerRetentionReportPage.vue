@@ -215,7 +215,7 @@ watch(page, () => {
                 <div class="text-xs text-slate-500">Loyal is the 3+ slice of Repeat</div>
             </div>
             <div class="rounded-lg border border-slate-200 bg-white px-3 py-2">
-                <div class="text-xs text-slate-500">Identified spend</div>
+                <div class="text-xs text-slate-500">Identified revenue</div>
                 <div class="text-lg font-semibold text-slate-900">
                     {{ formatRetentionMoney(summary.identified_spend, currency) }}
                 </div>
@@ -232,7 +232,7 @@ watch(page, () => {
                 <div class="text-lg font-semibold text-slate-900">
                     {{ formatRetentionMoney(summary.identified_aov, currency) }}
                 </div>
-                <div class="text-xs text-slate-500">Identified spend ÷ identified orders</div>
+                <div class="text-xs text-slate-500">Identified revenue ÷ identified orders</div>
             </div>
             <div class="rounded-lg border border-slate-200 bg-white px-3 py-2">
                 <div class="text-xs text-slate-500">On cadence / Due / Lapsed</div>

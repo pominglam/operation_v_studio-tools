@@ -23,11 +23,12 @@ final class PlamodRestockProposalService
         private readonly PlamodRestockReorderOverrideService $reorderOverrides,
         private readonly PlamodPreorderOfferResolver $preorderOffers,
         private readonly PlamodPreorderEffectiveWindow $preorderWindows,
+        private readonly PlamodFutureArrivalSkuSyncService $futureArrivalSkus,
     ) {}
 
     /**
      * @return array{
-     *   snapshot: array{sync_log_id: int|null, synced_at: string|null, item_count: int},
+     *   snapshot: array{sync_log_id: int|null, synced_at: string|null, item_count: int, listing_item_count: int, pdp_unchecked_count: int},
      *   shipping_percent: float,
      *   exclusions: array{excluded_series: array<int, string>, excluded_product_terms: array<int, string>},
      *   existing: array<int, array<string, mixed>>,
@@ -49,13 +50,19 @@ final class PlamodRestockProposalService
     {
         $settings = $this->settings->get();
         $shippingPercent = $settings['shipping_percent'];
-        $instockBySku = PlamodInstockItem::query()->get()->keyBy('sku');
+        $instockBySku = PlamodInstockItem::query()
+            ->where('pdp_orderable', true)
+            ->get()
+            ->keyBy('sku');
         $decisionsBySku = PlamodRestockSkuDecision::query()->get()->keyBy('sku');
         $plannedMaintainBySku = $this->plannedMaintain->pendingBySku();
+        $futureArrivalSkuSet = $this->futureArrivalSkus->activeSkuSet();
         $latestLog = PlamodInstockSyncLog::query()
             ->where('status', '=', 'completed')
             ->orderByDesc('finished_at')
             ->first();
+        $listingItemCount = PlamodInstockItem::query()->count();
+        $pdpUncheckedCount = PlamodInstockItem::query()->whereNull('pdp_orderable')->count();
 
         $existing = [];
         $existingSkus = [];
@@ -63,6 +70,7 @@ final class PlamodRestockProposalService
             [$existing, $existingSkus] = $this->buildExistingRows(
                 $instockBySku,
                 $shippingPercent,
+                $futureArrivalSkuSet,
             );
         } else {
             foreach ($this->catalogSkusInInstock($instockBySku) as $sku) {
@@ -136,6 +144,7 @@ final class PlamodRestockProposalService
                     $status,
                     $plannedMaintainBySku[$instock->sku] ?? null,
                     $preorderWindowsBySku[(string) $sku] ?? null,
+                    isset($futureArrivalSkuSet[(string) $sku]),
                 );
             }
 
@@ -161,6 +170,8 @@ final class PlamodRestockProposalService
                 'sync_log_id' => $latestLog !== null ? (int) $latestLog->id : null,
                 'synced_at' => $latestLog?->finished_at?->toISOString(),
                 'item_count' => $instockBySku->count(),
+                'listing_item_count' => $listingItemCount,
+                'pdp_unchecked_count' => $pdpUncheckedCount,
             ],
             'shipping_percent' => $shippingPercent,
             'exclusions' => [
@@ -178,16 +189,21 @@ final class PlamodRestockProposalService
                 'included_new_count' => $includedCount,
                 'later_new_count' => $laterCount,
                 'new_missing_price_count' => $newMissingPriceCount,
+                'reorder_override_count' => $this->reorderOverrides->count(),
             ],
         ];
     }
 
     /**
      * @param  Collection<string, PlamodInstockItem>  $instockBySku
+     * @param  array<string, true>  $futureArrivalSkuSet
      * @return array{0: list<array<string, mixed>>, 1: array<string, true>}
      */
-    private function buildExistingRows(Collection $instockBySku, float $shippingPercent): array
-    {
+    private function buildExistingRows(
+        Collection $instockBySku,
+        float $shippingPercent,
+        array $futureArrivalSkuSet,
+    ): array {
         $reorderOverrideBySku = $this->reorderOverrides->bySku();
         $inboundExpr = ProductInboundOpenPoQtySql::expression(false);
         $reorderExpr = "case when (coalesce(products.maintain_qty, 0) - coalesce(products.available_qty, 0) - ({$inboundExpr})) > 0"
@@ -240,6 +256,7 @@ final class PlamodRestockProposalService
                 $shippingPercent,
                 $preorderBySku[$sku] ?? ['committed_qty' => 0, 'shipments' => []],
                 $reorderOverrideBySku[$sku] ?? null,
+                isset($futureArrivalSkuSet[$sku]),
             );
         }
 
@@ -273,6 +290,7 @@ final class PlamodRestockProposalService
         float $shippingPercent,
         array $preorder,
         ?int $overrideQty = null,
+        bool $isFutureArrival = false,
     ): array {
         $reorderQty = max(0, (int) $row->reorder_qty);
         $proposedQty = $overrideQty ?? $reorderQty;
@@ -295,6 +313,7 @@ final class PlamodRestockProposalService
             'release_date' => $instock->release_date?->toDateString(),
             'release_date_label' => $instock->release_date_label,
             'is_recent_release' => $this->isRecentRelease($instock->release_date?->toDateString()),
+            'is_future_arrival' => $isFutureArrival,
             'available_qty' => (int) $row->available_qty,
             'maintain_qty' => (int) $row->maintain_qty,
             'not_arrived_qty' => (int) $row->not_arrived_qty,
@@ -330,6 +349,7 @@ final class PlamodRestockProposalService
         string $status,
         ?int $plannedMaintainQty = null,
         ?array $preorderWindow = null,
+        bool $isFutureArrival = false,
     ): array {
         $newCosts = PlamodRestockCostCalculator::newLandedBreakdown(
             $instock->price_stock !== null ? (string) $instock->price_stock : null,
@@ -347,6 +367,7 @@ final class PlamodRestockProposalService
             'release_date' => $instock->release_date?->toDateString(),
             'release_date_label' => $instock->release_date_label,
             'is_recent_release' => $this->isRecentRelease($instock->release_date?->toDateString()),
+            'is_future_arrival' => $isFutureArrival,
             'status' => $status,
             'order_qty' => $orderQty,
             'planned_maintain_qty' => $plannedMaintainQty,

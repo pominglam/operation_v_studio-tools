@@ -24,5 +24,7 @@ final readonly class StorePreorderListingPreview
         public ?string $suggestedSellingPriceCad = null,
         public ?string $estimatedLandedCad = null,
         public ?float $shippingPercent = null,
+        /** Plamod retailer $ (PO/preorder cost). Null for non-Plamod crawlers. */
+        public ?string $poCostCad = null,
     ) {}
 }

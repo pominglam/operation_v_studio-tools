@@ -26,7 +26,16 @@ final class PurchaseOrderShipmentMethodService
 
     public function defaultForVendor(string $vendor): ?string
     {
-        return strcasecmp(trim($vendor), 'Plamod') === 0 ? 'air' : null;
+        $normalized = trim($vendor);
+        if (
+            strcasecmp($normalized, 'Plamod') === 0
+            || strcasecmp($normalized, 'Gaahleri') === 0
+            || strcasecmp($normalized, 'Universal') === 0
+        ) {
+            return 'air';
+        }
+
+        return null;
     }
 
     /**

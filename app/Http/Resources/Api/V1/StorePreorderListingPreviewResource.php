@@ -32,6 +32,7 @@ final class StorePreorderListingPreviewResource extends JsonResource
             'suggested_selling_price' => $preview->suggestedSellingPriceCad,
             'estimated_landed_cad' => $preview->estimatedLandedCad,
             'shipping_percent' => $preview->shippingPercent,
+            'po_cost_cad' => $preview->poCostCad,
             'images' => $preview->images,
             'source_url' => $preview->sourceUrl,
         ];

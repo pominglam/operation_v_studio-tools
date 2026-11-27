@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
-import { api } from '../lib/api';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import InventoryCheckApplyDialog from '../components/inventory/InventoryCheckApplyDialog.vue';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
+import { isAxiosError } from 'axios';
+import { api, extractApiError } from '../lib/api';
 import { formatTorontoDateTime } from '../lib/datetime';
 import { formatMoney2, formatMoney2OrEmpty, parseMoney } from '../lib/money';
 import { mergeVendorOption, vendorChoicesIncludingDraft } from '../lib/productVendorOptions';
+import { shopifyOrderAllTimeFromDate } from '../lib/shopifyOrders';
 import { parseShipmentTrackingNumbers } from '../lib/shipmentTracking';
 import { useShipmentTrackingResolution } from '../composables/useShipmentTrackingResolution';
 import BulkUpdatePoItemsDialog, {
@@ -29,6 +32,11 @@ import PoWorkflowPushInventoryDialog, {
     type PoPushInventoryPreview,
     type PoPushInventorySummary,
 } from '../components/purchaseOrders/PoWorkflowPushInventoryDialog.vue';
+import PoWorkflowMarkPublishedDialog from '../components/purchaseOrders/PoWorkflowMarkPublishedDialog.vue';
+import BulkPushShopifyDialog, {
+    type BulkPushShopifyPreview,
+    type ShopifyProductPushOptions,
+} from '../components/products/BulkPushShopifyDialog.vue';
 import PoImportPreviewDialog, {
     type PoImportPreview,
 } from '../components/purchaseOrders/PoImportPreviewDialog.vue';
@@ -62,12 +70,15 @@ type PurchaseOrderItem = {
     product_vendor_missing?: boolean;
     sku: string;
     vendor: string;
+    shipment_method: 'air' | 'sea' | null;
+    shipment_method_effective: 'air' | 'sea' | null;
     unit_cost: string | null;
     shipping_per_unit: string | null;
     qty_ordered: number | null;
     qty_shipped: number | null;
     qty_received: number | null;
     qty_damaged: number;
+    store_preorder_unfulfilled_qty?: number;
     qty_applied_to_inventory: number;
     available: number | null;
     maintain: number | null;
@@ -182,6 +193,8 @@ const unassignedProductVendorCount = computed<number>(() => {
 });
 
 const savingQtyOrdered = ref<number | null>(null);
+const savingLineShipment = ref<number | null>(null);
+const deletingLineId = ref<number | null>(null);
 const editingQtyOrderedId = ref<number | null>(null);
 const qtyOrderedDrafts = reactive<Record<number, string>>({});
 
@@ -259,6 +272,16 @@ const importQtyOpen = ref(false);
 const applyingReceivedToAvailable = ref(false);
 const applyReceivedError = ref<string | null>(null);
 const applyReceivedSummary = ref<string | null>(null);
+const applyReceivedDialogOpen = ref(false);
+const applyReceivedPullShopify = ref(true);
+const applyReceivedPushShopify = ref(true);
+const applyReceivedOpenStorePreorders = ref<Array<{ id: string; sku: string; name: string }>>([]);
+const applyReceivedOpenStorePreordersLoading = ref(false);
+const applyReceivedOpenStorePreordersError = ref<string | null>(null);
+const applyReceivedProgressVisible = ref(false);
+const applyReceivedProgressMessage = ref<string | null>(null);
+let applyReceivedProgressTimer: number | null = null;
+let applyReceivedProgressPoll: number | null = null;
 
 const inventoryChecksLoading = ref(false);
 const inventoryChecksList = ref<InventoryCheckPickRow[]>([]);
@@ -277,8 +300,6 @@ const checklistError = ref<string | null>(null);
 const workflowVerifyBusy = ref(false);
 const workflowActionBusy = ref<Partial<Record<WorkflowChecklistKey, boolean>>>({});
 const workflowActionError = ref<string | null>(null);
-const inventoryPrepareReady = ref(false);
-const inventoryPrepareSummary = ref<string | null>(null);
 const clearingStaleLatestArrival = ref(false);
 const clearStaleLatestArrivalSummary = ref<string | null>(null);
 
@@ -287,6 +308,16 @@ const setPricesPreview = ref<PoSetPricePreview | null>(null);
 const setPricesPreviewLoading = ref(false);
 const setPricesApplyBusy = ref(false);
 const setPricesPreviewError = ref<string | null>(null);
+const setPricesApplySummary = ref<string | null>(null);
+
+const SET_PRICES_SHOPIFY_PUSH_OPTIONS: ShopifyProductPushOptions = {
+    info: false,
+    images: false,
+    quantities: false,
+    price: true,
+    publish_status: false,
+    sales_channels: false,
+};
 const exportShopifyDialogOpen = ref(false);
 const exportShopifyPreview = ref<PoExportShopifyPreview | null>(null);
 const exportShopifyPreviewLoading = ref(false);
@@ -311,6 +342,11 @@ const pushInventoryPushSummary = ref<PoPushInventorySummary | null>(null);
 const pushInventoryProgressPercent = ref(0);
 const pushInventoryPhaseLabel = ref('');
 let pushInventoryPollTimer: ReturnType<typeof setInterval> | null = null;
+const markPublishedDialogOpen = ref(false);
+const markPublishedBusy = ref(false);
+const bulkShopifyPushOpen = ref(false);
+const bulkShopifyPushing = ref(false);
+const bulkShopifyPushInitialOptions = ref<Partial<ShopifyProductPushOptions> | null>(null);
 const draftAddSkus = ref('');
 const addingDraftProducts = ref(false);
 const addDraftProductsError = ref<string | null>(null);
@@ -331,6 +367,7 @@ type WorkflowChecklistKey =
     | 'ensure_all_products_have_barcode'
     | 'export_to_shopify_get_handles'
     | 'import_handle_only'
+    | 'check_received_quantity'
     | 'update_product_available_with_shopify_current_inventory_quantity'
     | 'mark_published_on_shopify'
     | 'mark_latest_arrival'
@@ -355,6 +392,10 @@ const checklistLabels: Array<{ key: WorkflowChecklistKey; label: string }> = [
     {
         key: 'import_handle_only',
         label: 'Import the HANDLE ONLY back into the system (new products only)',
+    },
+    {
+        key: 'check_received_quantity',
+        label: 'Check received quantity',
     },
     {
         key: 'update_product_available_with_shopify_current_inventory_quantity',
@@ -457,52 +498,112 @@ async function runWorkflowAction(
     }
 }
 
-type PrepareInventoryResponse = {
-    ok: boolean;
-    data: {
-        lines_validated: number;
-        sync_mode?:
-            'skipped_mirror_fresh' | 'mirror_stale_confirmation_required' | 'po_inventory_refresh';
-        mirror_fresh?: boolean;
-        max_age_seconds?: number;
-        products_last_completed_at?: string | null;
-        inventory_levels_last_completed_at?: string | null;
-        skus_refreshed?: number;
-        inventory_items_refreshed?: number;
-        shopify_quantities: Array<{ sku: string }>;
-    };
-    message?: string;
-    issues?: Array<{ sku: string; reason: string }>;
-};
+async function postMarkPublishedOnShopify(): Promise<boolean> {
+    if (!po.value) {
+        return false;
+    }
+    workflowActionError.value = null;
+    try {
+        const res = await api.post<{
+            ok: boolean;
+            data: { purchase_order?: PurchaseOrder };
+            message?: string;
+        }>(
+            `/api/v1/purchase-orders/${po.value.id}/workflow-actions/mark-published-on-shopify`,
+            {},
+            { validateStatus: () => true },
+        );
+        if (res.status !== 200) {
+            throw new Error(
+                (res.data as { message?: string })?.message ??
+                    `Mark published failed (HTTP ${res.status}).`,
+            );
+        }
+        applyWorkflowPoResponse(res.data.data ?? {});
 
-function formatShopifyMirrorSyncLabel(iso: string | null | undefined): string {
-    if (!iso) return 'never';
-    const parsed = new Date(iso);
-    if (Number.isNaN(parsed.getTime())) return iso;
-    return parsed.toLocaleString();
+        return true;
+    } catch (e: unknown) {
+        workflowActionError.value =
+            e instanceof Error ? e.message : 'Mark published on Shopify failed.';
+
+        return false;
+    }
 }
 
-function prepareInventorySummaryFromResponse(data: PrepareInventoryResponse['data']): string {
-    const n = data.lines_validated ?? 0;
-    const mode = data.sync_mode;
-    if (mode === 'skipped_mirror_fresh') {
-        return `Catalog mirror is fresh (synced within the last hour). ${n} PO line(s) validated with received qty.`;
+async function confirmMarkPublishedOnly(): Promise<void> {
+    markPublishedBusy.value = true;
+    try {
+        const ok = await postMarkPublishedOnShopify();
+        if (ok) {
+            markPublishedDialogOpen.value = false;
+        }
+    } finally {
+        markPublishedBusy.value = false;
     }
-    if (mode === 'po_inventory_refresh') {
-        const skuCount = data.skus_refreshed ?? n;
-        return `Refreshed local Shopify inventory mirror for ${skuCount} PO SKU(s). ${n} PO line(s) validated with received qty. Maintenance sync timestamps are unchanged (PO-scoped pull only). Use Apply received to add qty to ERP available.`;
-    }
-    if (mode === 'mirror_stale_confirmation_required') {
-        return `Validated ${n} PO line(s) with received qty. Using existing Shopify mirror data (not refreshed).`;
-    }
-    return `${n} PO line(s) validated with received qty.`;
 }
 
-type PrepareInventoryCallResult =
-    | { ok: true; data: PrepareInventoryResponse['data'] }
-    | { ok: false; message: string; issues: Array<{ sku: string; reason: string }> };
+async function confirmMarkPublishedAndPush(): Promise<void> {
+    markPublishedBusy.value = true;
+    try {
+        const ok = await postMarkPublishedOnShopify();
+        if (!ok) {
+            return;
+        }
+        markPublishedDialogOpen.value = false;
+        bulkShopifyPushInitialOptions.value = {
+            publish_status: true,
+            sales_channels: true,
+        };
+        bulkShopifyPushOpen.value = true;
+    } finally {
+        markPublishedBusy.value = false;
+    }
+}
 
-function formatPrepareInventoryError(
+function closeBulkShopifyPushDialog(): void {
+    bulkShopifyPushOpen.value = false;
+    bulkShopifyPushInitialOptions.value = null;
+}
+
+async function confirmPoBulkShopifyPush(payload: {
+    pushOptions: ShopifyProductPushOptions;
+    preview: BulkPushShopifyPreview;
+}): Promise<void> {
+    if (poProductUuids.value.length === 0) {
+        workflowActionError.value = 'No products on this PO to push.';
+        return;
+    }
+    if (payload.preview.push_count === 0) {
+        workflowActionError.value = 'No eligible products to push.';
+        return;
+    }
+
+    bulkShopifyPushing.value = true;
+    workflowActionError.value = null;
+    try {
+        const res = await api.post<{ ok: boolean; batch_id: string; queued: number }>(
+            '/api/v1/products/shopify-push/selected',
+            { ids: poProductUuids.value, push_options: payload.pushOptions },
+            { validateStatus: () => true },
+        );
+        if (res.status !== 202 || !res.data?.batch_id) {
+            const anyData = res.data as { message?: string } | undefined;
+            const details = anyData?.message?.trim() ?? '';
+            throw new Error(
+                `Failed to queue Shopify push (HTTP ${res.status}).${details ? ` ${details}` : ''}`,
+            );
+        }
+        closeBulkShopifyPushDialog();
+        await router.push({ name: 'sync-progress', query: { batch_id: res.data.batch_id } });
+    } catch (e: unknown) {
+        workflowActionError.value =
+            e instanceof Error ? e.message : 'Failed to queue Shopify push.';
+    } finally {
+        bulkShopifyPushing.value = false;
+    }
+}
+
+function formatPoReceiveValidationError(
     message: string,
     issues: Array<{ sku: string; reason: string }>,
 ): string {
@@ -613,86 +714,55 @@ async function maybeFillReceivedFromShippedBeforePrepare(
     return bulkSetReceivedToShipped(ids);
 }
 
-async function postPrepareInventory(pullShopify: boolean): Promise<PrepareInventoryCallResult> {
-    if (!po.value) {
-        throw new Error('Purchase order is not loaded.');
+function newApplyReceivedProgressToken(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
     }
-    const res = await api.post<PrepareInventoryResponse>(
-        `/api/v1/purchase-orders/${po.value.id}/workflow-actions/prepare-inventory`,
-        pullShopify ? { pull_shopify: true } : {},
-        // PO-SKU Shopify inventory pull can exceed the default 60s API timeout.
-        { validateStatus: () => true, timeout: 0 },
-    );
-    if (res.status !== 200) {
-        return {
-            ok: false,
-            message: res.data?.message ?? 'Prepare inventory failed.',
-            issues: res.data?.issues ?? [],
-        };
-    }
-    return { ok: true, data: res.data.data };
+
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
+        const n = Math.floor(Math.random() * 16);
+        const v = ch === 'x' ? n : (n & 0x3) | 0x8;
+
+        return v.toString(16);
+    });
 }
 
-async function prepareInventoryForPo(): Promise<void> {
-    if (!po.value) return;
-    const workflowKey = 'update_product_available_with_shopify_current_inventory_quantity';
-    workflowActionBusy.value = {
-        ...workflowActionBusy.value,
-        [workflowKey]: true,
-    };
-    workflowActionError.value = null;
-    inventoryPrepareReady.value = false;
-    inventoryPrepareSummary.value = null;
-    try {
-        let prepareResult = await postPrepareInventory(false);
-        if (!prepareResult.ok) {
-            if (await maybeFillReceivedFromShippedBeforePrepare(prepareResult.issues)) {
-                prepareResult = await postPrepareInventory(false);
-            }
-            if (!prepareResult.ok) {
-                throw new Error(
-                    formatPrepareInventoryError(prepareResult.message, prepareResult.issues),
-                );
-            }
-        }
+function stopApplyReceivedProgress(): void {
+    if (applyReceivedProgressTimer !== null) {
+        window.clearTimeout(applyReceivedProgressTimer);
+        applyReceivedProgressTimer = null;
+    }
+    if (applyReceivedProgressPoll !== null) {
+        window.clearInterval(applyReceivedProgressPoll);
+        applyReceivedProgressPoll = null;
+    }
+    applyReceivedProgressVisible.value = false;
+    applyReceivedProgressMessage.value = null;
+}
 
-        let data = prepareResult.data;
-        if (data.sync_mode === 'mirror_stale_confirmation_required') {
-            const maxAgeHours = Math.max(1, Math.round((data.max_age_seconds ?? 3600) / 3600));
-            const productsAt = formatShopifyMirrorSyncLabel(data.products_last_completed_at);
-            const inventoryAt = formatShopifyMirrorSyncLabel(
-                data.inventory_levels_last_completed_at,
-            );
-            const n = data.lines_validated ?? 0;
-            const pullConfirmed = window.confirm(
-                `Qty received validated on ${n} PO line(s).\n\nShopify catalog data is older than ${maxAgeHours} hour(s) (products last synced: ${productsAt}; inventory last synced: ${inventoryAt}).\n\nPull fresh inventory for PO SKUs from Shopify now? This may take a few minutes.`,
-            );
-            if (pullConfirmed) {
-                const pullResult = await postPrepareInventory(true);
-                if (!pullResult.ok) {
-                    throw new Error(
-                        formatPrepareInventoryError(pullResult.message, pullResult.issues),
-                    );
-                }
-                data = pullResult.data;
-            }
-        }
-        inventoryPrepareReady.value = true;
-        inventoryPrepareSummary.value = prepareInventorySummaryFromResponse(data);
-    } catch (e: unknown) {
-        const axiosCode = (e as { code?: string })?.code;
-        if (axiosCode === 'ECONNABORTED') {
-            workflowActionError.value =
-                'Prepare timed out in the browser while pulling Shopify inventory. Refresh the page and try Prepare again.';
-        } else {
-            workflowActionError.value =
-                e instanceof Error ? e.message : 'Prepare inventory failed.';
-        }
-    } finally {
-        workflowActionBusy.value = {
-            ...workflowActionBusy.value,
-            [workflowKey]: false,
-        };
+function startApplyReceivedProgress(token: string): void {
+    stopApplyReceivedProgress();
+    applyReceivedProgressMessage.value = 'Syncing with Shopify…';
+    applyReceivedProgressTimer = window.setTimeout(() => {
+        applyReceivedProgressVisible.value = true;
+        void pollApplyReceivedProgress(token);
+        applyReceivedProgressPoll = window.setInterval(() => {
+            void pollApplyReceivedProgress(token);
+        }, 1000);
+    }, 5000);
+}
+
+async function pollApplyReceivedProgress(token: string): Promise<void> {
+    if (!po.value) return;
+    try {
+        const res = await api.get<{ data: { message: string; done: number; total: number } }>(
+            `/api/v1/purchase-orders/${po.value.id}/apply-received-sync-progress/${token}`,
+        );
+        const data = res.data.data;
+        const total = Math.max(1, data.total);
+        applyReceivedProgressMessage.value = `${data.message} (${data.done} of ${total})`;
+    } catch {
+        // Keep last message while apply is in flight.
     }
 }
 
@@ -721,7 +791,7 @@ function workflowRowButtonLabel(key: WorkflowChecklistKey): string | null {
         case 'import_handle_only':
             return 'Pull handles';
         case 'update_product_available_with_shopify_current_inventory_quantity':
-            return 'Prepare';
+            return null;
         case 'mark_published_on_shopify':
             return 'Mark published';
         case 'mark_latest_arrival':
@@ -773,14 +843,12 @@ async function onWorkflowRowAction(key: WorkflowChecklistKey): Promise<void> {
         case 'import_handle_only':
             await openPullHandlesPreview();
             return;
-        case 'update_product_available_with_shopify_current_inventory_quantity':
-            await prepareInventoryForPo();
-            return;
         case 'mark_published_on_shopify':
-            await runWorkflowAction(
-                key,
-                `/api/v1/purchase-orders/${po.value.id}/workflow-actions/mark-published-on-shopify`,
-            );
+            if (!poHasProducts.value) {
+                workflowActionError.value = 'This PO has no products to mark published.';
+                return;
+            }
+            markPublishedDialogOpen.value = true;
             return;
         case 'mark_latest_arrival':
             await runWorkflowAction(
@@ -811,13 +879,11 @@ async function openSetPricesPreview(): Promise<void> {
             { validateStatus: () => true },
         );
         if (res.status !== 200) {
-            const msg = (res.data as { message?: string })?.message;
-            throw new Error(msg ?? `Preview failed (HTTP ${res.status}).`);
+            throw new Error(extractApiError({ response: res }));
         }
         setPricesPreview.value = res.data.data;
     } catch (e: unknown) {
-        setPricesPreviewError.value =
-            e instanceof Error ? e.message : 'Failed to load price preview.';
+        setPricesPreviewError.value = extractApiError(e);
     } finally {
         setPricesPreviewLoading.value = false;
     }
@@ -1239,7 +1305,10 @@ async function confirmExportShopifyPush(): Promise<void> {
     }
 }
 
-async function confirmSetPricesApply(payload: { overrides: PoSetPriceOverride[] }): Promise<void> {
+async function confirmSetPricesApply(payload: {
+    overrides: PoSetPriceOverride[];
+    push_to_shopify: boolean;
+}): Promise<void> {
     if (
         !po.value ||
         !setPricesPreview.value ||
@@ -1249,29 +1318,95 @@ async function confirmSetPricesApply(payload: { overrides: PoSetPriceOverride[] 
     }
     setPricesApplyBusy.value = true;
     setPricesPreviewError.value = null;
+    setPricesApplySummary.value = null;
     try {
         const res = await api.post<{
             ok: boolean;
-            data: { purchase_order?: PurchaseOrder };
+            data: {
+                purchase_order?: PurchaseOrder;
+                summary?: {
+                    updated?: number;
+                    changed_product_uuids?: string[];
+                };
+            };
         }>(
             `/api/v1/purchase-orders/${po.value.id}/workflow-actions/set-prices`,
             { overrides: payload.overrides },
             { validateStatus: () => true },
         );
         if (res.status !== 200) {
-            const msg = (res.data as { message?: string })?.message;
-            throw new Error(msg ?? `Apply failed (HTTP ${res.status}).`);
+            throw new Error(extractApiError({ response: res }));
         }
         applyWorkflowPoResponse(res.data.data ?? {});
+        const changedUuids = (res.data.data.summary?.changed_product_uuids ?? []).filter(
+            (id) => typeof id === 'string' && id.trim() !== '',
+        );
         setPricesDialogOpen.value = false;
         setPricesPreview.value = null;
         await load();
+
+        if (!payload.push_to_shopify) {
+            setPricesApplySummary.value = `Saved ${res.data.data.summary?.updated ?? changedUuids.length} selling price(s) in ERP.`;
+            return;
+        }
+
+        try {
+            await queueSetPricesShopifyPush(changedUuids);
+        } catch (pushErr: unknown) {
+            workflowActionError.value =
+                pushErr instanceof Error
+                    ? pushErr.message
+                    : 'Prices saved, but Shopify push failed.';
+        }
     } catch (e: unknown) {
-        setPricesPreviewError.value =
-            e instanceof Error ? e.message : 'Failed to apply selling prices.';
+        setPricesPreviewError.value = extractApiError(e);
     } finally {
         setPricesApplyBusy.value = false;
     }
+}
+
+async function queueSetPricesShopifyPush(changedUuids: string[]): Promise<void> {
+    if (changedUuids.length === 0) {
+        setPricesApplySummary.value = 'Prices saved. No selling-price changes to push to Shopify.';
+        return;
+    }
+
+    const previewRes = await api.post<{ ok: boolean; data: BulkPushShopifyPreview }>(
+        '/api/v1/products/shopify-push/preview',
+        { ids: changedUuids, push_options: SET_PRICES_SHOPIFY_PUSH_OPTIONS },
+        { validateStatus: () => true },
+    );
+    if (previewRes.status !== 200 || !previewRes.data?.data) {
+        throw new Error(
+            extractApiError({ response: previewRes }) || 'Failed to preview Shopify price push.',
+        );
+    }
+
+    const preview = previewRes.data.data;
+    if (preview.push_count <= 0) {
+        setPricesApplySummary.value = `Prices saved. None of the ${changedUuids.length} changed SKU(s) are ready for a Shopify price push (usually missing a Shopify listing/handle).`;
+        return;
+    }
+
+    const pushRes = await api.post<{ ok: boolean; batch_id: string; queued: number }>(
+        '/api/v1/products/shopify-push/selected',
+        { ids: changedUuids, push_options: SET_PRICES_SHOPIFY_PUSH_OPTIONS },
+        { validateStatus: () => true },
+    );
+    if (pushRes.status !== 202 || !pushRes.data?.batch_id) {
+        const anyData = pushRes.data as { message?: string; error?: string } | undefined;
+        const details = anyData?.message?.trim() || anyData?.error?.trim() || '';
+        throw new Error(
+            `Prices saved, but Shopify push failed (HTTP ${pushRes.status}).${details ? ` ${details}` : ''}`,
+        );
+    }
+
+    const skipped = Math.max(0, changedUuids.length - (pushRes.data.queued ?? preview.push_count));
+    if (skipped > 0) {
+        setPricesApplySummary.value = `Queued Shopify price push for ${pushRes.data.queued} SKU(s); skipped ${skipped} without a listing/handle.`;
+    }
+
+    await router.push({ name: 'sync-progress', query: { batch_id: pushRes.data.batch_id } });
 }
 
 async function clearStaleLatestArrivalFromWorkflow(): Promise<void> {
@@ -1324,14 +1459,54 @@ async function clearStaleLatestArrivalFromWorkflow(): Promise<void> {
     }
 }
 
-async function applyReceivedFromChecklist(): Promise<void> {
-    if (!inventoryPrepareReady.value) {
-        workflowActionError.value =
-            'Run Prepare first (pull Shopify qty and validate received qty).';
+async function loadApplyReceivedOpenStorePreorders(): Promise<void> {
+    if (!po.value) {
+        applyReceivedOpenStorePreorders.value = [];
         return;
     }
+    applyReceivedOpenStorePreordersLoading.value = true;
+    applyReceivedOpenStorePreordersError.value = null;
+    try {
+        const { data } = await api.get<{
+            ok: boolean;
+            data: { offers: Array<{ id: string; sku: string; name: string }>; count: number };
+        }>(`/api/v1/purchase-orders/${po.value.id}/open-store-preorders`);
+        applyReceivedOpenStorePreorders.value = Array.isArray(data.data?.offers)
+            ? data.data.offers
+            : [];
+    } catch (e: unknown) {
+        applyReceivedOpenStorePreorders.value = [];
+        applyReceivedOpenStorePreordersError.value =
+            e instanceof Error ? e.message : 'Failed to load open store-preorder offers.';
+    } finally {
+        applyReceivedOpenStorePreordersLoading.value = false;
+    }
+}
+
+async function openApplyReceivedDialog(): Promise<void> {
+    if (!po.value || applyingReceivedToAvailable.value || !poHasProducts.value) {
+        return;
+    }
+    applyReceivedError.value = null;
+    applyReceivedDialogOpen.value = true;
+    await loadApplyReceivedOpenStorePreorders();
+}
+
+function closeApplyReceivedDialog(): void {
+    if (applyingReceivedToAvailable.value) {
+        return;
+    }
+    applyReceivedDialogOpen.value = false;
+}
+
+const applyReceivedConfirmLabel = computed(() =>
+    applyReceivedOpenStorePreorders.value.length > 0
+        ? 'Close offers & apply received'
+        : 'Apply received',
+);
+
+async function confirmApplyReceivedFromDialog(): Promise<void> {
     await applyReceivedQtyToAvailable();
-    await runWorkflowVerify();
 }
 
 const checklist = computed<Record<WorkflowChecklistKey, boolean>>(() => {
@@ -1345,6 +1520,7 @@ const checklist = computed<Record<WorkflowChecklistKey, boolean>>(() => {
         ensure_all_products_have_barcode: Boolean(raw.ensure_all_products_have_barcode),
         export_to_shopify_get_handles: Boolean(raw.export_to_shopify_get_handles),
         import_handle_only: Boolean(raw.import_handle_only),
+        check_received_quantity: Boolean(raw.check_received_quantity),
         update_product_available_with_shopify_current_inventory_quantity: Boolean(
             raw.update_product_available_with_shopify_current_inventory_quantity,
         ),
@@ -1373,6 +1549,86 @@ function poShipmentMethodLabel(method: PurchaseOrder['shipment_method']): string
             return 'Sea';
         default:
             return '—';
+    }
+}
+
+function poDefaultLineShipmentOptionLabel(): string {
+    const label = poShipmentMethodLabel(po.value?.shipment_method ?? null);
+    return label === '—' ? 'PO default' : `PO default (${label})`;
+}
+
+function lineShipmentSelectValue(item: PurchaseOrderItem): '' | 'air' | 'sea' {
+    return item.shipment_method ?? '';
+}
+
+async function saveLineShipment(itemId: number, raw: string): Promise<void> {
+    if (!po.value) return;
+    itemQtyError.value = null;
+    savingLineShipment.value = itemId;
+    const next: 'air' | 'sea' | null = raw === 'air' || raw === 'sea' ? raw : null;
+    const row = po.value.items.find((it) => it.id === itemId);
+    const previous = row?.shipment_method ?? null;
+    try {
+        if (row) {
+            row.shipment_method = next;
+            row.shipment_method_effective = next ?? po.value.shipment_method;
+        }
+        const res = await api.patch(
+            `/api/v1/purchase-order-items/${itemId}`,
+            { shipment_method: next },
+            { validateStatus: () => true },
+        );
+        if (res.status < 200 || res.status >= 300) {
+            if (row) {
+                row.shipment_method = previous;
+                row.shipment_method_effective = previous ?? po.value.shipment_method;
+            }
+            itemQtyError.value =
+                (res.data as { message?: string })?.message ?? 'Failed to save shipment.';
+            return;
+        }
+        const saved = (res.data as { data?: PurchaseOrderItem })?.data;
+        if (saved && row) {
+            row.shipment_method = saved.shipment_method ?? null;
+            row.shipment_method_effective =
+                saved.shipment_method_effective ?? po.value.shipment_method;
+        }
+    } catch {
+        if (row) {
+            row.shipment_method = previous;
+            row.shipment_method_effective = previous ?? po.value.shipment_method;
+        }
+        itemQtyError.value = 'Failed to save shipment.';
+    } finally {
+        savingLineShipment.value = null;
+    }
+}
+
+async function deleteLineItem(item: PurchaseOrderItem): Promise<void> {
+    if (!po.value) return;
+    const label = item.sku || item.product_name || `line ${item.id}`;
+    if (!window.confirm(`Remove ${label} from this purchase order? This cannot be undone.`)) {
+        return;
+    }
+    deletingLineId.value = item.id;
+    itemQtyError.value = null;
+    try {
+        const res = await api.delete<{ data: PurchaseOrder; message?: string }>(
+            `/api/v1/purchase-order-items/${item.id}`,
+            { validateStatus: () => true },
+        );
+        if (res.status < 200 || res.status >= 300) {
+            itemQtyError.value = res.data?.message ?? 'Failed to delete line.';
+            return;
+        }
+        po.value = res.data.data;
+        const nextSelected = new Set(selectedItemIds.value);
+        nextSelected.delete(item.id);
+        selectedItemIds.value = nextSelected;
+    } catch {
+        itemQtyError.value = 'Failed to delete line.';
+    } finally {
+        deletingLineId.value = null;
     }
 }
 
@@ -1744,6 +2000,9 @@ async function toggleChecklist(key: WorkflowChecklistKey, next: boolean): Promis
     if (key === 'crawl_desc_image_price' && !next) {
         changes.crawl_desc_image_price_skipped = false;
     }
+    if (key === 'check_received_quantity' && !next) {
+        changes.check_received_quantity_skipped = false;
+    }
     await patchChecklist(changes);
 }
 
@@ -1760,6 +2019,20 @@ async function skipCrawlStep(): Promise<void> {
     await patchChecklist({
         crawl_desc_image_price: true,
         crawl_desc_image_price_skipped: true,
+    });
+}
+
+async function skipCheckReceivedQuantityStep(): Promise<void> {
+    if (!po.value || checklist.value.check_received_quantity) return;
+
+    const ok = window.confirm(
+        'Skip checking received quantity for this PO? Qty received will not be filled from an inventory check. You can still edit line Qty received or use shipped quantities as received later.',
+    );
+    if (!ok) return;
+
+    await patchChecklist({
+        check_received_quantity: true,
+        check_received_quantity_skipped: true,
     });
 }
 
@@ -1880,50 +2153,127 @@ async function applyReceivedQtyToAvailable(): Promise<void> {
     applyingReceivedToAvailable.value = true;
     applyReceivedError.value = null;
     applyReceivedSummary.value = null;
+    const token = newApplyReceivedProgressToken();
+    const shopifySync = applyReceivedPullShopify.value || applyReceivedPushShopify.value;
+    if (shopifySync) {
+        startApplyReceivedProgress(token);
+    }
     try {
-        const res = await api.post<{
-            ok: boolean;
-            data: {
-                products_updated: number;
-                total_added: number;
-                lines_considered: number;
-                skipped_missing_product_id: number;
-                skipped_non_positive_qty: number;
-                total_damaged: number;
-                total_already_applied: number;
-                lines_newly_applied: number;
-                lines_already_fully_applied: number;
-            };
-        }>(
-            `/api/v1/purchase-orders/${po.value.id}/apply-received-to-available`,
-            {},
-            { validateStatus: () => true },
-        );
-        if (res.status !== 200) {
-            const msg = (res.data as any)?.message as string | undefined;
-            throw new Error(msg ?? `Failed to apply received qty (HTTP ${res.status}).`);
-        }
-        const data = (res.data as any)?.data ?? {};
-        const apply = data.apply ?? data;
-        const productsUpdated = Number(apply.products_updated ?? 0);
-        const totalAdded = Number(apply.total_added ?? 0);
-        const totalDamaged = Number(apply.total_damaged ?? 0);
-        const alreadyApplied = Number(apply.total_already_applied ?? 0);
-        const linesNewlyApplied = Number(apply.lines_newly_applied ?? 0);
-        const skippedNonPositive = Number(apply.skipped_non_positive_qty ?? 0);
-        const skippedMissingProductId = Number(apply.skipped_missing_product_id ?? 0);
-        applyReceivedSummary.value =
-            `Added ${totalAdded} remaining sellable unit(s) to available qty across ${productsUpdated} product(s) from ${linesNewlyApplied} PO line(s). ` +
-            `${alreadyApplied} unit(s) were already applied; ${totalDamaged} damaged unit(s) remain excluded. ` +
-            `Skipped ${skippedNonPositive} line(s) with no sellable received units and ${skippedMissingProductId} line(s) missing linked product.`;
-        applyWorkflowPoResponse(data);
-        await load();
+        const postApply = async (): Promise<number> => {
+            const res = await api.post<{
+                ok: boolean;
+                message?: string;
+                issues?: Array<{ sku: string; reason: string }>;
+                data: {
+                    apply: {
+                        products_updated: number;
+                        total_added: number;
+                        lines_considered: number;
+                        skipped_missing_product_id: number;
+                        skipped_non_positive_qty: number;
+                        total_damaged: number;
+                        total_already_applied: number;
+                        lines_newly_applied: number;
+                        lines_already_fully_applied: number;
+                    };
+                    shopify?: {
+                        push?: {
+                            pushed?: number;
+                            failed?: number;
+                            missing_mirror?: number;
+                        } | null;
+                    };
+                    purchase_order?: PurchaseOrder;
+                };
+            }>(
+                `/api/v1/purchase-orders/${po.value!.id}/apply-received-to-available`,
+                {
+                    pull_shopify: applyReceivedPullShopify.value,
+                    push_shopify: applyReceivedPushShopify.value,
+                    progress_token: shopifySync ? token : null,
+                    close_open_store_preorders: applyReceivedOpenStorePreorders.value.length > 0,
+                },
+                { validateStatus: () => true, timeout: shopifySync ? 0 : undefined },
+            );
+            if (res.status === 422) {
+                const body = res.data as {
+                    code?: string;
+                    message?: string;
+                    issues?: Array<{ sku: string; reason: string }>;
+                    open_store_preorders?: Array<{ id: string; sku: string; name: string }>;
+                };
+                if (body.code === 'open_store_preorders_require_confirm') {
+                    applyReceivedOpenStorePreorders.value = Array.isArray(body.open_store_preorders)
+                        ? body.open_store_preorders
+                        : [];
+                    throw new Error(
+                        body.message ??
+                            'Confirm closing open store-preorder offers before applying received.',
+                    );
+                }
+                const issues = body.issues ?? [];
+                if (await maybeFillReceivedFromShippedBeforePrepare(issues)) {
+                    return postApply();
+                }
+                const msg = body.message ?? 'Apply received failed validation.';
+                throw new Error(formatPoReceiveValidationError(msg, issues));
+            }
+            if (res.status !== 200) {
+                const msg = res.data?.message;
+                throw new Error(msg ?? `Failed to apply received qty (HTTP ${res.status}).`);
+            }
+            const data = res.data.data ?? ({} as (typeof res.data)['data']);
+            const apply = data.apply ?? (data as unknown as typeof data.apply);
+            const productsUpdated = Number(apply.products_updated ?? 0);
+            const totalAdded = Number(apply.total_added ?? 0);
+            const totalDamaged = Number(apply.total_damaged ?? 0);
+            const alreadyApplied = Number(apply.total_already_applied ?? 0);
+            const linesNewlyApplied = Number(apply.lines_newly_applied ?? 0);
+            const skippedNonPositive = Number(apply.skipped_non_positive_qty ?? 0);
+            const skippedMissingProductId = Number(apply.skipped_missing_product_id ?? 0);
+            const closedOffers = Number(
+                (data.apply as { store_preorders_closed?: number })?.store_preorders_closed ?? 0,
+            );
+            let summary =
+                `Added ${totalAdded} remaining sellable unit(s) to available qty across ${productsUpdated} product(s) from ${linesNewlyApplied} PO line(s). ` +
+                `${alreadyApplied} unit(s) were already applied; ${totalDamaged} damaged unit(s) remain excluded. ` +
+                `Skipped ${skippedNonPositive} line(s) with no sellable received units and ${skippedMissingProductId} line(s) missing linked product.`;
+            if (closedOffers > 0) {
+                summary += ` Closed ${closedOffers} store-preorder offer(s) and switched them to retail.`;
+            }
+            const push = data.shopify?.push;
+            if (push && typeof push.pushed === 'number') {
+                summary += ` Pushed ${push.pushed} SKU(s) to Shopify.`;
+                if ((push.failed ?? 0) > 0 || (push.missing_mirror ?? 0) > 0) {
+                    summary += ` ${(push.failed ?? 0) + (push.missing_mirror ?? 0)} Shopify push issue(s) — check logs.`;
+                }
+            }
+            applyReceivedSummary.value = summary;
+            applyWorkflowPoResponse(data);
+            applyReceivedDialogOpen.value = false;
+            await load();
+            await runWorkflowVerify();
+            return res.status;
+        };
+        await postApply();
     } catch (e: unknown) {
-        applyReceivedError.value = e instanceof Error ? e.message : 'Failed to apply received qty.';
+        const axiosCode = (e as { code?: string })?.code;
+        if (axiosCode === 'ECONNABORTED') {
+            applyReceivedError.value =
+                'Apply received timed out while syncing with Shopify. Refresh and check whether quantities updated before retrying.';
+        } else {
+            applyReceivedError.value =
+                e instanceof Error ? e.message : 'Failed to apply received qty.';
+        }
     } finally {
+        stopApplyReceivedProgress();
         applyingReceivedToAvailable.value = false;
     }
 }
+
+onBeforeUnmount(() => {
+    stopApplyReceivedProgress();
+});
 const draft = reactive<{
     vendor: string;
     supplier_order_id: string;
@@ -1989,6 +2339,27 @@ const totalQtyAppliedToInventory = computed<number>(() => {
 const totalQtyDamaged = computed<number>(() => {
     return po.value?.items.reduce((sum, it) => sum + it.qty_damaged, 0) ?? 0;
 });
+
+const totalStorePreorderUnfulfilledQty = computed<number>(() => {
+    return (
+        po.value?.items.reduce((sum, it) => sum + (it.store_preorder_unfulfilled_qty ?? 0), 0) ?? 0
+    );
+});
+
+function storePreorderOrdersHref(sku: string): string {
+    const trimmed = sku.trim();
+    const params = new URLSearchParams({
+        preorder: 'only',
+        status: 'eligible',
+        fulfillment: 'unfulfilled',
+        from: shopifyOrderAllTimeFromDate(),
+    });
+    if (trimmed !== '') {
+        params.set('sku', trimmed);
+    }
+
+    return `/orders?${params.toString()}`;
+}
 
 const totalSkuCount = computed<number>(() => {
     const items = po.value?.items ?? [];
@@ -2256,8 +2627,13 @@ async function load(): Promise<void> {
                 po.value.exclude_from_latest_arrivals_ordering ?? false;
             draft.shipment_method = po.value.shipment_method ?? '';
         }
-    } catch {
-        error.value = 'Failed to load purchase order.';
+    } catch (err: unknown) {
+        if (isAxiosError(err) && err.response?.status === 404) {
+            error.value =
+                'Purchase order not found. It may have been deleted or the link is from an older database backup — open it from Purchase Orders → List.';
+        } else {
+            error.value = 'Failed to load purchase order.';
+        }
     } finally {
         loading.value = false;
         if (po.value) {
@@ -3098,7 +3474,10 @@ async function saveQtyDamaged(itemId: number, value: string): Promise<void> {
 
         const saved = (res.data as { data?: PurchaseOrderItem })?.data;
         if (saved && row) {
+            const previousPreorderQty = row.store_preorder_unfulfilled_qty ?? 0;
             row.qty_damaged = saved.qty_damaged ?? 0;
+            row.store_preorder_unfulfilled_qty =
+                saved.store_preorder_unfulfilled_qty ?? previousPreorderQty;
         }
     } catch {
         if (row) row.qty_damaged = previous;
@@ -3396,6 +3775,17 @@ onMounted(() => {
                         >
                             View products in grid
                         </a>
+                        <a
+                            v-if="totalStorePreorderUnfulfilledQty > 0"
+                            :href="`/purchase-orders/${id}/preorder-pick-list`"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm text-amber-900 hover:bg-amber-100"
+                            data-testid="po-print-preorder-pick-list"
+                            :title="`Print preorder pick list (${totalStorePreorderUnfulfilledQty} units)`"
+                        >
+                            Print preorder list ({{ totalStorePreorderUnfulfilledQty }})
+                        </a>
                         <button
                             type="button"
                             class="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
@@ -3619,112 +4009,6 @@ onMounted(() => {
                         </div>
                     </div>
 
-                    <div class="mt-4 border-t border-slate-200 pt-4">
-                        <div class="text-xs font-semibold text-slate-800">
-                            Add package receipt from inventory check
-                        </div>
-                        <p class="mt-1 text-xs text-slate-600">
-                            Adds the check's <span class="font-medium">Qty in store</span> to the
-                            PO's existing <span class="font-medium">Qty received</span> by trimmed
-                            SKU. Lines absent from this package stay unchanged. Each inventory check
-                            can be added once; product available inventory is updated separately by
-                            <span class="font-medium">Apply received</span>.
-                        </p>
-                        <div class="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
-                            <div class="min-w-[min(100%,320px)] flex-1">
-                                <label class="text-xs font-medium text-slate-700"
-                                    >Inventory check</label
-                                >
-                                <select
-                                    v-model="selectedInventoryCheckId"
-                                    class="mt-1 block w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm"
-                                    :disabled="inventoryChecksLoading || applyingInventoryCheck"
-                                >
-                                    <option value="">
-                                        {{
-                                            inventoryChecksLoading
-                                                ? 'Loading checks…'
-                                                : 'Choose inventory check…'
-                                        }}
-                                    </option>
-                                    <option
-                                        v-for="c in inventoryChecksList"
-                                        :key="c.id"
-                                        :value="c.id"
-                                    >
-                                        {{ inventoryCheckLabel(c) }}
-                                    </option>
-                                </select>
-                                <p
-                                    v-if="inventoryChecksMetaLastPage > 1"
-                                    class="mt-1 text-[11px] text-amber-800"
-                                >
-                                    Showing the newest 200 sessions only. Use Inventory Check
-                                    history for full list.
-                                </p>
-                            </div>
-                            <button
-                                type="button"
-                                class="inline-flex items-center justify-center rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
-                                :disabled="
-                                    selectedInventoryCheckId.trim() === '' ||
-                                    applyingInventoryCheck ||
-                                    inventoryChecksLoading
-                                "
-                                @click="applyInventoryCheckToQtyReceived"
-                            >
-                                {{ applyingInventoryCheck ? 'Adding…' : 'Add package receipt' }}
-                            </button>
-                        </div>
-                        <p v-if="applyInventoryCheckError" class="mt-2 text-sm text-rose-700">
-                            {{ applyInventoryCheckError }}
-                        </p>
-                        <p v-if="applyInventoryCheckSummary" class="mt-2 text-sm text-emerald-800">
-                            {{ applyInventoryCheckSummary }}
-                        </p>
-                        <div
-                            v-if="applyInventoryCheckWarnings.length > 0"
-                            class="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2"
-                        >
-                            <div class="text-xs font-semibold text-amber-900">
-                                Warnings ({{ applyInventoryCheckWarnings.length }})
-                            </div>
-                            <ul class="mt-1 list-inside list-disc text-xs text-amber-950">
-                                <li v-for="(w, idx) in applyInventoryCheckWarnings" :key="idx">
-                                    {{ formatApplyInventoryCheckWarning(w) }}
-                                </li>
-                            </ul>
-                        </div>
-                    </div>
-
-                    <div class="mt-4 rounded-md border border-amber-200 bg-amber-50 p-3">
-                        <div class="text-xs font-semibold text-amber-950">
-                            Skip receiving-kit scanning
-                        </div>
-                        <p class="mt-1 text-xs text-amber-900">
-                            Exception only: copy each line's Qty shipped into Qty received. Review
-                            and enter any damaged quantities before applying inventory.
-                        </p>
-                        <button
-                            type="button"
-                            class="mt-3 inline-flex items-center justify-center rounded-md border border-amber-300 bg-white px-3 py-2 text-sm font-medium text-amber-950 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
-                            :disabled="usingShippedAsReceived || po.items.length === 0"
-                            @click="useShippedQuantitiesAsReceived"
-                        >
-                            {{
-                                usingShippedAsReceived
-                                    ? 'Copying…'
-                                    : 'Use shipped quantities as received'
-                            }}
-                        </button>
-                        <p v-if="useShippedAsReceivedError" class="mt-2 text-sm text-rose-700">
-                            {{ useShippedAsReceivedError }}
-                        </p>
-                        <p v-if="useShippedAsReceivedSummary" class="mt-2 text-sm text-emerald-800">
-                            {{ useShippedAsReceivedSummary }}
-                        </p>
-                    </div>
-
                     <p v-if="exportError" class="mt-3 text-sm text-rose-700">{{ exportError }}</p>
                     <p v-if="recrawlError" class="mt-3 text-sm text-rose-700">{{ recrawlError }}</p>
                     <p v-if="applyReceivedError" class="mt-3 text-sm text-rose-700">
@@ -3859,7 +4143,7 @@ onMounted(() => {
                                                 ? 'Sets latest_arrival in the ERP for non-tools; push adds the Shopify tag'
                                                 : row.key ===
                                                     'update_product_available_with_shopify_current_inventory_quantity'
-                                                  ? 'Validates received, damaged, and previously applied quantities. If Shopify mirror data is stale, asks whether to pull fresh inventory for PO SKUs. Apply received adds only the remaining unapplied units.'
+                                                  ? 'Apply received adds remaining sellable received units (increment only — no overwrite). Optional Shopify pull/push in the confirm dialog.'
                                                   : undefined
                                     "
                                     :disabled="
@@ -3867,27 +4151,19 @@ onMounted(() => {
                                         Boolean(workflowActionBusy[row.key]) ||
                                         (row.key === 'export_to_shopify_get_handles' &&
                                             !poHasProducts) ||
+                                        (row.key === 'mark_published_on_shopify' &&
+                                            !poHasProducts) ||
                                         (row.key === 'crawl_desc_image_price' && !poHasProducts) ||
                                         (row.key === 'import_product_available_quantity' &&
                                             Boolean(latestArrivalsPushBlockedReason))
                                     "
                                     @click="onWorkflowRowAction(row.key)"
                                 >
-                                    <template
-                                        v-if="
-                                            row.key ===
-                                            'update_product_available_with_shopify_current_inventory_quantity'
-                                        "
-                                    >
-                                        {{ workflowActionBusy[row.key] ? 'Preparing…' : 'Prepare' }}
-                                    </template>
-                                    <template v-else>
-                                        {{
-                                            workflowActionBusy[row.key]
-                                                ? 'Working…'
-                                                : workflowRowButtonLabel(row.key)
-                                        }}
-                                    </template>
+                                    {{
+                                        workflowActionBusy[row.key]
+                                            ? 'Working…'
+                                            : workflowRowButtonLabel(row.key)
+                                    }}
                                 </button>
                                 <button
                                     v-if="
@@ -3896,12 +4172,9 @@ onMounted(() => {
                                     "
                                     type="button"
                                     class="shrink-0 rounded-md border border-emerald-200 bg-white px-2 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60"
-                                    :disabled="
-                                        !inventoryPrepareReady ||
-                                        applyingReceivedToAvailable ||
-                                        !poHasProducts
-                                    "
-                                    @click="applyReceivedFromChecklist"
+                                    :disabled="applyingReceivedToAvailable || !poHasProducts"
+                                    data-testid="po-apply-received-open"
+                                    @click="openApplyReceivedDialog"
                                 >
                                     {{
                                         applyingReceivedToAvailable ? 'Applying…' : 'Apply received'
@@ -3922,6 +4195,19 @@ onMounted(() => {
                                 </button>
                                 <button
                                     v-if="
+                                        row.key === 'check_received_quantity' &&
+                                        !checklist.check_received_quantity
+                                    "
+                                    type="button"
+                                    class="shrink-0 rounded-md border border-amber-200 bg-white px-2 py-1 text-xs font-medium text-amber-900 hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-60"
+                                    :disabled="checklistBusy"
+                                    data-testid="workflow-skip-check-received-quantity"
+                                    @click="skipCheckReceivedQuantityStep"
+                                >
+                                    Skip
+                                </button>
+                                <button
+                                    v-if="
                                         row.key === 'select_and_arrange_product_images' &&
                                         !checklist.select_and_arrange_product_images
                                     "
@@ -3933,6 +4219,149 @@ onMounted(() => {
                                 >
                                     Defer
                                 </button>
+                            </div>
+                            <div
+                                v-if="row.key === 'check_received_quantity'"
+                                class="ml-6 space-y-3 rounded-md border border-slate-200 bg-white p-3"
+                                data-testid="workflow-check-received-quantity-panel"
+                            >
+                                <div>
+                                    <div class="text-xs font-semibold text-slate-800">
+                                        Add package receipt from inventory check
+                                    </div>
+                                    <p class="mt-1 text-xs text-slate-600">
+                                        Adds the check's
+                                        <span class="font-medium">Qty in store</span> to the PO's
+                                        existing <span class="font-medium">Qty received</span> by
+                                        trimmed SKU. Lines absent from this package stay unchanged.
+                                        Each inventory check can be added once; product available
+                                        inventory is updated separately by
+                                        <span class="font-medium">Apply received</span>.
+                                    </p>
+                                    <div
+                                        class="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end"
+                                    >
+                                        <div class="min-w-[min(100%,320px)] flex-1">
+                                            <label class="text-xs font-medium text-slate-700"
+                                                >Inventory check</label
+                                            >
+                                            <select
+                                                v-model="selectedInventoryCheckId"
+                                                class="mt-1 block w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm"
+                                                :disabled="
+                                                    inventoryChecksLoading || applyingInventoryCheck
+                                                "
+                                                data-testid="workflow-inventory-check-select"
+                                            >
+                                                <option value="">
+                                                    {{
+                                                        inventoryChecksLoading
+                                                            ? 'Loading checks…'
+                                                            : 'Choose inventory check…'
+                                                    }}
+                                                </option>
+                                                <option
+                                                    v-for="c in inventoryChecksList"
+                                                    :key="c.id"
+                                                    :value="c.id"
+                                                >
+                                                    {{ inventoryCheckLabel(c) }}
+                                                </option>
+                                            </select>
+                                            <p
+                                                v-if="inventoryChecksMetaLastPage > 1"
+                                                class="mt-1 text-[11px] text-amber-800"
+                                            >
+                                                Showing the newest 200 sessions only. Use Inventory
+                                                Check history for full list.
+                                            </p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            class="inline-flex items-center justify-center rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+                                            :disabled="
+                                                selectedInventoryCheckId.trim() === '' ||
+                                                applyingInventoryCheck ||
+                                                inventoryChecksLoading
+                                            "
+                                            data-testid="workflow-add-package-receipt"
+                                            @click="applyInventoryCheckToQtyReceived"
+                                        >
+                                            {{
+                                                applyingInventoryCheck
+                                                    ? 'Adding…'
+                                                    : 'Add package receipt'
+                                            }}
+                                        </button>
+                                    </div>
+                                    <p
+                                        v-if="applyInventoryCheckError"
+                                        class="mt-2 text-sm text-rose-700"
+                                    >
+                                        {{ applyInventoryCheckError }}
+                                    </p>
+                                    <p
+                                        v-if="applyInventoryCheckSummary"
+                                        class="mt-2 text-sm text-emerald-800"
+                                    >
+                                        {{ applyInventoryCheckSummary }}
+                                    </p>
+                                    <div
+                                        v-if="applyInventoryCheckWarnings.length > 0"
+                                        class="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2"
+                                    >
+                                        <div class="text-xs font-semibold text-amber-900">
+                                            Warnings ({{ applyInventoryCheckWarnings.length }})
+                                        </div>
+                                        <ul
+                                            class="mt-1 list-inside list-disc text-xs text-amber-950"
+                                        >
+                                            <li
+                                                v-for="(w, idx) in applyInventoryCheckWarnings"
+                                                :key="idx"
+                                            >
+                                                {{ formatApplyInventoryCheckWarning(w) }}
+                                            </li>
+                                        </ul>
+                                    </div>
+                                </div>
+                                <div
+                                    class="rounded-md border border-amber-200 bg-amber-50 p-3"
+                                    data-testid="workflow-skip-receiving-scan"
+                                >
+                                    <div class="text-xs font-semibold text-amber-950">
+                                        Skip receiving-kit scanning
+                                    </div>
+                                    <p class="mt-1 text-xs text-amber-900">
+                                        Exception only: copy each line's Qty shipped into Qty
+                                        received. Review and enter any damaged quantities before
+                                        applying inventory.
+                                    </p>
+                                    <button
+                                        type="button"
+                                        class="mt-3 inline-flex items-center justify-center rounded-md border border-amber-300 bg-white px-3 py-2 text-sm font-medium text-amber-950 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+                                        :disabled="usingShippedAsReceived || po.items.length === 0"
+                                        @click="useShippedQuantitiesAsReceived"
+                                    >
+                                        {{
+                                            usingShippedAsReceived
+                                                ? 'Copying…'
+                                                : 'Use shipped quantities as received'
+                                        }}
+                                    </button>
+                                    <p
+                                        v-if="useShippedAsReceivedError"
+                                        class="mt-2 text-sm text-rose-700"
+                                    >
+                                        {{ useShippedAsReceivedError }}
+                                    </p>
+                                    <p
+                                        v-if="useShippedAsReceivedSummary"
+                                        class="mt-2 text-sm text-emerald-800"
+                                    >
+                                        {{ useShippedAsReceivedSummary }}
+                                    </p>
+                                </div>
                             </div>
                             <p
                                 v-if="
@@ -3947,11 +4376,22 @@ onMounted(() => {
                         </div>
                     </div>
 
-                    <p v-if="inventoryPrepareSummary" class="mt-2 text-xs text-emerald-800">
-                        {{ inventoryPrepareSummary }}
-                    </p>
+                    <div
+                        v-if="applyReceivedProgressVisible && applyReceivedProgressMessage"
+                        class="mt-2 rounded-md border border-amber-200 bg-amber-50/70 p-2 text-xs text-amber-900"
+                        data-testid="po-apply-received-progress"
+                    >
+                        {{ applyReceivedProgressMessage }}
+                    </div>
                     <p v-if="clearStaleLatestArrivalSummary" class="mt-2 text-xs text-amber-900">
                         {{ clearStaleLatestArrivalSummary }}
+                    </p>
+                    <p
+                        v-if="setPricesApplySummary"
+                        class="mt-2 text-sm text-emerald-800"
+                        data-testid="po-set-prices-apply-summary"
+                    >
+                        {{ setPricesApplySummary }}
                     </p>
                     <p v-if="workflowActionError" class="mt-3 text-sm text-rose-700">
                         {{ workflowActionError }}
@@ -4388,9 +4828,15 @@ onMounted(() => {
 
                 <p v-if="itemQtyError" class="mt-3 text-sm text-red-700">{{ itemQtyError }}</p>
 
-                <div class="mt-3 overflow-x-auto">
-                    <table class="min-w-full text-left text-xs">
-                        <thead class="text-slate-600">
+                <div
+                    class="mt-3 max-h-[calc(100dvh-var(--app-nav-height,4.5rem)-10rem)] overflow-auto rounded-md border border-slate-200"
+                    data-testid="po-items-table-scroll"
+                >
+                    <table class="min-w-full text-left text-xs" data-testid="po-items-table">
+                        <thead
+                            class="sticky top-0 z-20 bg-white text-slate-600 shadow-sm [&_th]:bg-white"
+                            data-testid="po-items-table-header"
+                        >
                             <tr>
                                 <th class="px-2 py-1">
                                     <input
@@ -4448,6 +4894,7 @@ onMounted(() => {
                                         }}
                                     </button>
                                 </th>
+                                <th class="px-2 py-1">Shipment</th>
                                 <th class="px-2 py-1 text-right">
                                     <button
                                         type="button"
@@ -4763,12 +5210,35 @@ onMounted(() => {
                                         }}
                                     </button>
                                 </th>
+                                <th class="px-2 py-1 text-right">
+                                    <button
+                                        type="button"
+                                        class="w-full text-right hover:underline"
+                                        :class="
+                                            poItemSortHeaderClass(
+                                                itemsSortBy,
+                                                'store_preorder_unfulfilled_qty',
+                                            )
+                                        "
+                                        data-testid="po-items-sort-preorder"
+                                        @click="toggleItemsSort('store_preorder_unfulfilled_qty')"
+                                    >
+                                        Preorder{{
+                                            poItemSortIndicator(
+                                                itemsSortBy,
+                                                itemsSortDir,
+                                                'store_preorder_unfulfilled_qty',
+                                            )
+                                        }}
+                                    </button>
+                                </th>
+                                <th class="px-2 py-1 w-16"></th>
                             </tr>
                         </thead>
                         <tbody class="text-slate-800">
                             <tr v-if="filteredPoItems.length === 0">
                                 <td
-                                    colspan="23"
+                                    colspan="26"
                                     class="px-2 py-4 text-center text-sm text-slate-500"
                                     data-testid="po-items-search-empty"
                                 >
@@ -4874,6 +5344,26 @@ onMounted(() => {
                                         @keydown.enter.prevent="commitProductVendorEdit(it.id)"
                                         @blur="commitProductVendorEdit(it.id)"
                                     />
+                                </td>
+                                <td class="px-2 py-1">
+                                    <select
+                                        class="max-w-[9rem] rounded-md border border-slate-200 bg-white px-1.5 py-1 text-xs text-slate-900 disabled:bg-slate-50 disabled:text-slate-400"
+                                        :data-testid="`line-shipment-select-${it.id}`"
+                                        :value="lineShipmentSelectValue(it)"
+                                        :disabled="savingLineShipment === it.id"
+                                        @change="
+                                            saveLineShipment(
+                                                it.id,
+                                                ($event.target as HTMLSelectElement).value,
+                                            )
+                                        "
+                                    >
+                                        <option value="">
+                                            {{ poDefaultLineShipmentOptionLabel() }}
+                                        </option>
+                                        <option value="air">Air</option>
+                                        <option value="sea">Sea</option>
+                                    </select>
                                 </td>
                                 <td class="px-2 py-1 text-right">
                                     <input
@@ -5059,10 +5549,59 @@ onMounted(() => {
                                         @blur="commitQtyDamagedEdit(it.id)"
                                     />
                                 </td>
+                                <td
+                                    class="px-2 py-1 text-right tabular-nums"
+                                    :data-testid="`po-item-preorder-${it.id}`"
+                                >
+                                    <RouterLink
+                                        v-if="(it.store_preorder_unfulfilled_qty ?? 0) > 0"
+                                        :to="storePreorderOrdersHref(it.sku)"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="inline-flex min-w-[2rem] items-center justify-end rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-950 ring-1 ring-amber-300 hover:bg-amber-200"
+                                        :title="`Open unfulfilled preorder orders for ${it.sku} in a new tab`"
+                                    >
+                                        {{ it.store_preorder_unfulfilled_qty }}
+                                    </RouterLink>
+                                    <span v-else class="text-slate-400">0</span>
+                                </td>
+                                <td class="px-2 py-1 text-right">
+                                    <button
+                                        type="button"
+                                        class="rounded border border-rose-200 px-2 py-1 text-xs text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+                                        :data-testid="`delete-line-${it.id}`"
+                                        :disabled="
+                                            deletingLineId === it.id ||
+                                            (it.qty_received ?? 0) > 0 ||
+                                            it.qty_applied_to_inventory > 0
+                                        "
+                                        :title="
+                                            (it.qty_received ?? 0) > 0 ||
+                                            it.qty_applied_to_inventory > 0
+                                                ? 'Cannot delete a line with receiving or applied inventory'
+                                                : 'Remove this line from the PO'
+                                        "
+                                        @click="deleteLineItem(it)"
+                                    >
+                                        {{ deletingLineId === it.id ? '…' : 'Delete' }}
+                                    </button>
+                                </td>
                             </tr>
                         </tbody>
                         <tfoot>
-                            <tr class="border-t border-slate-200 bg-slate-50 text-slate-800">
+                            <!--
+                              25 columns (must match thead/tbody):
+                              1 checkbox, 2 SKU, 3 Product(+Totals label), 4 vendor, 5 shipment,
+                              6 unit cost, 7 ship/unit, 8 surcharge/unit, 9 landed,
+                              10 available, 11 maintain, 12 not arrived, 13 reorder,
+                              14 total ordered, 15 total sold, 16 selling, 17 latest landed,
+                              18 multiplier, 19 PO Lines,
+                              20–24 qty ordered/shipped/received/applied/damaged, 25 Delete.
+                            -->
+                            <tr
+                                class="border-t border-slate-200 bg-slate-50 text-slate-800"
+                                data-testid="po-items-totals-row"
+                            >
                                 <td class="px-2 py-2"></td>
                                 <td class="px-2 py-2"></td>
                                 <td class="px-2 py-2 font-semibold">
@@ -5088,21 +5627,47 @@ onMounted(() => {
                                 <td class="px-2 py-2"></td>
                                 <td class="px-2 py-2"></td>
                                 <td class="px-2 py-2"></td>
-                                <td class="px-2 py-2 text-right font-semibold tabular-nums">
+                                <td class="px-2 py-2"></td>
+                                <td
+                                    class="px-2 py-2 text-right font-semibold tabular-nums"
+                                    data-testid="po-items-total-qty-ordered"
+                                >
                                     {{ totalQtyOrdered }}
                                 </td>
-                                <td class="px-2 py-2 text-right font-semibold tabular-nums">
+                                <td
+                                    class="px-2 py-2 text-right font-semibold tabular-nums"
+                                    data-testid="po-items-total-qty-shipped"
+                                >
                                     {{ totalQtyShipped }}
                                 </td>
-                                <td class="px-2 py-2 text-right font-semibold tabular-nums">
+                                <td
+                                    class="px-2 py-2 text-right font-semibold tabular-nums"
+                                    data-testid="po-items-total-qty-received"
+                                >
                                     {{ totalQtyReceived }}
                                 </td>
-                                <td class="px-2 py-2 text-right font-semibold tabular-nums">
+                                <td
+                                    class="px-2 py-2 text-right font-semibold tabular-nums"
+                                    data-testid="po-items-total-qty-applied"
+                                >
                                     {{ totalQtyAppliedToInventory }}
                                 </td>
-                                <td class="px-2 py-2 text-right font-semibold tabular-nums">
+                                <td
+                                    class="px-2 py-2 text-right font-semibold tabular-nums"
+                                    data-testid="po-items-total-qty-damaged"
+                                >
                                     {{ totalQtyDamaged }}
                                 </td>
+                                <td
+                                    class="px-2 py-2 text-right font-semibold tabular-nums"
+                                    data-testid="po-items-total-preorder"
+                                    :class="
+                                        totalStorePreorderUnfulfilledQty > 0 ? 'text-amber-900' : ''
+                                    "
+                                >
+                                    {{ totalStorePreorderUnfulfilledQty }}
+                                </td>
+                                <td class="px-2 py-2"></td>
                             </tr>
                         </tfoot>
                     </table>
@@ -5180,6 +5745,23 @@ onMounted(() => {
         @cancel="closePullHandlesDialog"
         @confirm="confirmPullHandles"
     />
+    <PoWorkflowMarkPublishedDialog
+        :open="markPublishedDialogOpen"
+        :product-count="poProductUuids.length"
+        :busy="markPublishedBusy"
+        @cancel="markPublishedDialogOpen = false"
+        @confirm-mark-only="confirmMarkPublishedOnly"
+        @confirm-mark-and-push="confirmMarkPublishedAndPush"
+    />
+    <BulkPushShopifyDialog
+        :open="bulkShopifyPushOpen"
+        :selected-count="poProductUuids.length"
+        :selected-ids="poProductUuids"
+        :busy="bulkShopifyPushing"
+        :initial-push-options="bulkShopifyPushInitialOptions"
+        @cancel="closeBulkShopifyPushDialog"
+        @confirm="confirmPoBulkShopifyPush"
+    />
     <PoWorkflowPushInventoryDialog
         :open="pushInventoryDialogOpen"
         :busy="pushInventoryPushBusy || pushInventoryPreviewLoading"
@@ -5201,6 +5783,24 @@ onMounted(() => {
         :error="importPreviewError"
         @cancel="closePoImportPreview"
         @confirm="confirmPoImportPreview"
+    />
+    <InventoryCheckApplyDialog
+        :open="applyReceivedDialogOpen"
+        :busy="applyingReceivedToAvailable"
+        :pull-shopify="applyReceivedPullShopify"
+        :push-shopify="applyReceivedPushShopify"
+        :open-store-preorders="applyReceivedOpenStorePreorders"
+        :open-store-preorders-loading="applyReceivedOpenStorePreordersLoading"
+        :open-store-preorders-error="applyReceivedOpenStorePreordersError"
+        title="Apply received to available"
+        title-id="po-apply-received-title"
+        description="Adds remaining sellable received units (received minus damaged minus already applied) to ERP available qty. Quantity always increments. Overwrite is not used on PO receive. Shopify steps below are optional."
+        :confirm-label="applyReceivedConfirmLabel"
+        busy-confirm-label="Applying…"
+        @update:pull-shopify="applyReceivedPullShopify = $event"
+        @update:push-shopify="applyReceivedPushShopify = $event"
+        @confirm="confirmApplyReceivedFromDialog"
+        @cancel="closeApplyReceivedDialog"
     />
     <ProductPoLinesDrawer
         :open="poLinesOpen"

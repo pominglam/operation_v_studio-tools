@@ -34,3 +34,8 @@ it('includes product_name on purchase order items', function (): void {
         ->assertJsonPath('data.items.0.product_barcode', '123')
         ->assertJsonPath('data.items.0.product_handle', 'my-handle');
 });
+
+it('returns 404 for an unknown purchase order uuid', function (): void {
+    $this->getJson('/api/v1/purchase-orders/b41c8b0b-5dfe-40e7-9a8e-5791d23f6880')
+        ->assertNotFound();
+});

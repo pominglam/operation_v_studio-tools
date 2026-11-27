@@ -7,6 +7,7 @@ namespace App\Services\Products;
 use App\DTOs\Products\ProductTaxonomyProposalDTO;
 use App\Models\Product;
 use App\Support\Products\ModelKitSeriesCatalog;
+use App\Support\Products\ProductBandaiCatalogClassifier;
 use App\Support\Products\ProductGradeResolver;
 use App\Support\Products\ProductGunplaMgClassificationResolver;
 use App\Support\Products\ProductManufacturerNormalizer;
@@ -21,6 +22,7 @@ final class ProductTaxonomyDerivationService
     /** @var array<string, string> */
     private const GUNPLA_SUBLINES = [
         'HGUC' => 'HGUC',
+        'HGTB' => 'HGTB',
         'HGCE' => 'HGCE',
         'HGAC' => 'HGAC',
         'HGAW' => 'HGAW',
@@ -56,11 +58,17 @@ final class ProductTaxonomyDerivationService
         private readonly ProductGunplaMgClassificationResolver $mgClassification,
         private readonly ProductModelKitSeriesResolver $seriesResolver,
         private readonly ProductGunplaKunTaxonomyResolver $gunplaKunResolver,
+        private readonly ProductBandaiCatalogClassifier $bandaiCatalog,
     ) {}
 
     public function derive(Product $product): ProductTaxonomyProposalDTO
     {
         $text = $this->searchableText($product);
+
+        $bandaiHint = $this->bandaiCatalog->classify($product);
+        if ($bandaiHint !== null && $bandaiHint['kind'] === 'tcg') {
+            return $this->deriveBandaiTcg($product, $bandaiHint);
+        }
 
         $merchandise = $this->merchandiseResolver->resolve($product, $text);
         if ($merchandise['is_merchandise']) {
@@ -229,6 +237,39 @@ final class ProductTaxonomyDerivationService
         $sku = mb_strtoupper(trim((string) $product->sku));
 
         return $sku === 'BAN92600' || preg_match('/\bGUNDAM ARTIFACT\b/', $text) === 1;
+    }
+
+    /**
+     * @param  array{
+     *     kind: string,
+     *     department: string|null,
+     *     manufacturer: string,
+     *     accessory_kind: string|null,
+     *     product_line: string|null
+     * }  $hint
+     */
+    private function deriveBandaiTcg(Product $product, array $hint): ProductTaxonomyProposalDTO
+    {
+        $values = [
+            'department' => $hint['department'] ?? ProductBandaiCatalogClassifier::DEPARTMENT_TCG,
+            'manufacturer' => $hint['manufacturer'],
+            'franchise' => 'Gundam',
+            'product_line' => $hint['product_line'],
+            'subline' => null,
+            'grade' => null,
+            'series' => null,
+            'scale' => null,
+            'workshop_shelf' => null,
+            'workshop_facets' => null,
+            'accessory_kind' => null,
+        ];
+
+        return new ProductTaxonomyProposalDTO(
+            values: $values,
+            evidence: $this->evidence($values, 92, $product),
+            overallConfidence: 92,
+            notes: ['Bandai Gundam Card Game → department tcg; vendor (supplier) unchanged.'],
+        );
     }
 
     private function deriveGundamArtifactKit(Product $product, string $text): ProductTaxonomyProposalDTO
@@ -427,6 +468,7 @@ final class ProductTaxonomyDerivationService
             return 'tools';
         }
         if (mb_strtoupper(trim((string) $product->type)) === 'SANDING'
+            || preg_match('/^MS-K\d+$/', $sku) === 1
             || preg_match('/^MS-(?:4[0-6]|D\d|D15|D20|D2|D4)$/', $sku) === 1
             || in_array($sku, ['MS-40', 'PT-MPS', 'TZ-01'], true)
         ) {
@@ -466,6 +508,14 @@ final class ProductTaxonomyDerivationService
         }
         if ($this->isModelKitProductLine($productLine) || $this->isModelKitLegacyType($product->main_type)) {
             return 'model kits';
+        }
+
+        $bandaiHint = $this->bandaiCatalog->classify($product);
+        if ($bandaiHint !== null && $bandaiHint['kind'] === 'model_kit') {
+            return 'model kits';
+        }
+        if ($bandaiHint !== null && $bandaiHint['kind'] === 'tcg') {
+            return ProductBandaiCatalogClassifier::DEPARTMENT_TCG;
         }
 
         return $this->normalizedLegacyDepartment($product);
@@ -602,6 +652,12 @@ final class ProductTaxonomyDerivationService
         if ($fromLine !== null) {
             return $fromLine;
         }
+
+        $bandaiHint = $this->bandaiCatalog->classify($product);
+        if ($bandaiHint !== null && in_array($bandaiHint['kind'], ['model_kit', 'action_base', 'tcg'], true)) {
+            return ProductBandaiCatalogClassifier::MANUFACTURER;
+        }
+
         if (preg_match('/\b50\d{5}\b/', $text) === 1 || preg_match('/\b0\d{6}\b/', $text) === 1) {
             return 'Bandai Spirits';
         }
@@ -865,10 +921,21 @@ final class ProductTaxonomyDerivationService
         if ($this->isKeroroProduct($text)) {
             return false;
         }
+        // Gundam Assemble is tabletop, not Gunpla kits. Gundam CG is department tcg.
+        if ($this->bandaiCatalog->isGundamAssemble($text)
+            || $this->bandaiCatalog->isGundamCardGame($text, (string) $product->sku)
+        ) {
+            return false;
+        }
+
+        $hint = $this->bandaiCatalog->classify($product);
+        if ($hint !== null && $hint['kind'] === 'model_kit' && $hint['product_line'] === 'Gunpla') {
+            return true;
+        }
 
         return str_contains($text, 'GUNDAM')
             || preg_match('/\bFULL\s+MECHANICS\b/', $text) === 1
-            || preg_match('/\b(?:HGUC|HGCE|HGAC|HGAW|HGFC|HGBF|HGBD|HGIBO|MGEX|MGSD|SDW|SDBF|UCHG)\b/', $text) === 1
+            || preg_match('/\b(?:HGUC|HGTB|HGCE|HGAC|HGAW|HGFC|HGBF|HGBD|HGIBO|MGEX|MGSD|SDW|SDBF|UCHG)\b/', $text) === 1
             || preg_match('/\b(?:HG|MG|RG|PG|EG|FM|RE|SD)\s+(?:1\s*\/\s*\d+|[#0-9])/', $text) === 1
             || preg_match('/\b(?:HG|MG|RG|PG|EG|FM|RE|SD)\b/', $text) === 1
             || preg_match('/\bBB\d+\b/', $text) === 1

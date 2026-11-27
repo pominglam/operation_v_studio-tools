@@ -15,7 +15,7 @@ final class PurchaseOrderImportRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'file' => ['required', 'file', 'mimes:csv,txt,xlsx', 'max:51200'],
+            'file' => ['required', 'file', 'mimes:csv,txt,xlsx,pdf', 'max:51200'],
             'vendor' => ['required', 'string', 'max:128'],
             'supplier_order_id' => ['sometimes', 'nullable', 'string', 'max:128'],
             'purchase_order_uuid' => ['sometimes', 'uuid'],

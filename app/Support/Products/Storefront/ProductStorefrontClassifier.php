@@ -124,6 +124,10 @@ final class ProductStorefrontClassifier
             return true;
         }
 
+        if (preg_match('/^MS-K\d+$/', $sku) === 1) {
+            return true;
+        }
+
         if (strtoupper(trim((string) $product->type)) === 'SANDING') {
             return true;
         }
@@ -140,7 +144,7 @@ final class ProductStorefrontClassifier
             return true;
         }
 
-        return preg_match('/^GH-KS3-/', $sku) === 1;
+        return preg_match('/^GH-KS/', $sku) === 1;
     }
 
     private function isMaskingTapeSku(string $sku): bool
@@ -150,6 +154,11 @@ final class ProductStorefrontClassifier
 
     private function isScribingTapeSku(string $sku, Product $product): bool
     {
+        // DSPIAE hard-edge scale guide tape (official “Carving Guide”; catalog = scribing).
+        if (preg_match('/^CG-\d+$/', $sku) === 1) {
+            return true;
+        }
+
         if (! preg_match('/^MS-\d{2}$/', $sku)) {
             return false;
         }
@@ -214,7 +223,7 @@ final class ProductStorefrontClassifier
             $typeTag,
         ];
 
-        if (preg_match('/^(?:MT|MS)-(\d+)$/', $sku, $matches) === 1) {
+        if (preg_match('/^(?:MT|MS|CG)-(\d+)$/', $sku, $matches) === 1) {
             $width = (int) $matches[1];
             if ($width > 0) {
                 $tags[] = StorefrontTag::tapeWidth($width);
@@ -351,6 +360,11 @@ final class ProductStorefrontClassifier
     private function markerTags(Product $product): array
     {
         $tags = [StorefrontTag::DEPT_MARKERS];
+
+        $markerProduct = $this->markerProductResolver->resolveMarkerProduct($product);
+        if ($markerProduct !== null) {
+            $tags[] = StorefrontTag::markerProduct($markerProduct);
+        }
 
         $markerType = $this->markerProductResolver->resolveMarkerType($product);
         if ($markerType !== null) {

@@ -195,6 +195,13 @@ const props = defineProps<{
     onRefresh: () => Promise<void>;
     onBulkDelete: (ids: string[]) => Promise<number>;
     onBulkArchive: (ids: string[]) => Promise<number>;
+    onBulkPlamodStockWatch: (ids: string[]) => Promise<{
+        created: number;
+        skipped_duplicates: string[];
+        skipped_watch_off: string[];
+        skipped_not_plamod: number;
+        skipped_missing_sku: number;
+    }>;
     onBulkUpdate: (ids: string[], changes: BulkUpdateProductChanges) => Promise<number>;
     onBulkRenamePlamodAssets: (ids: string[]) => Promise<{ queued: number; batchId: string }>;
     onBulkExportSelected: (ids: string[], exportType: ProductsBulkExportType) => Promise<void>;
@@ -362,6 +369,7 @@ const bulkShopifyPushOpen = ref(false);
 const bulkShopifyPushing = ref(false);
 const bulkStorePreorderOpen = ref(false);
 const bulkStorePreorderOpening = ref(false);
+const bulkPlamodStockWatching = ref(false);
 
 const editingId = ref<string | null>(null);
 const draft = ref<UpdateProductPayload | null>(null);
@@ -789,8 +797,21 @@ function markThumbnailFailed(id: string): void {
     failedThumbnailIds.value = next;
 }
 
-function totalSold(p: ProductRow): number {
+function totalSoldRaw(p: ProductRow): number {
     return Number(p.total_ordered ?? 0) - Number(p.available ?? 0);
+}
+
+function totalSold(p: ProductRow): number {
+    return Math.max(0, totalSoldRaw(p));
+}
+
+function totalSoldMismatchTitle(p: ProductRow): string | undefined {
+    const raw = totalSoldRaw(p);
+    if (raw >= 0) {
+        return undefined;
+    }
+
+    return `Available (${p.available ?? 0}) exceeds PO received total (${p.total_ordered ?? 0}). Adjust inventory or PO receipts; implied sold was ${raw}.`;
 }
 
 function shopifyOrdersCount(p: ProductRow): number {
@@ -1246,6 +1267,45 @@ function summarizeSkus(skus: string[]): string {
     return skus.length > 5 ? `${sample}, …` : sample;
 }
 
+async function addSelectedToPlamodStockWatch(): Promise<void> {
+    bulkError.value = null;
+    bulkMessage.value = null;
+
+    const ids = Array.from(selected.value);
+    if (ids.length === 0) {
+        bulkError.value = 'No products selected.';
+        return;
+    }
+
+    bulkPlamodStockWatching.value = true;
+    try {
+        const out = await props.onBulkPlamodStockWatch(ids);
+        const parts: string[] = [];
+        if (out.created > 0) {
+            parts.push(`Added ${out.created} to Plamod stock watch.`);
+        }
+        if (out.skipped_duplicates.length > 0) {
+            parts.push(`Already watching: ${out.skipped_duplicates.join(', ')}.`);
+        }
+        if (out.skipped_watch_off.length > 0) {
+            parts.push(
+                `On watch list with watch off (not re-enabled): ${out.skipped_watch_off.join(', ')}.`,
+            );
+        }
+        if (out.skipped_not_plamod > 0) {
+            parts.push(`Skipped ${out.skipped_not_plamod} non-Plamod vendor product(s).`);
+        }
+        if (out.skipped_missing_sku > 0) {
+            parts.push(`Skipped ${out.skipped_missing_sku} product(s) with no SKU.`);
+        }
+        bulkMessage.value = parts.join(' ') || 'Nothing new added to stock watch.';
+    } catch (e: unknown) {
+        bulkError.value = formatBulkError(e, 'Failed to add selected products to stock watch.');
+    } finally {
+        bulkPlamodStockWatching.value = false;
+    }
+}
+
 async function createDraftPurchaseOrder(): Promise<void> {
     bulkError.value = null;
     bulkMessage.value = null;
@@ -1480,6 +1540,25 @@ onUnmounted(() => {
                             @click="requestBulkRecrawl"
                         >
                             Recrawl selected
+                        </button>
+                        <button
+                            class="rounded-md border border-teal-700 bg-teal-700 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-teal-800 disabled:opacity-50"
+                            type="button"
+                            data-testid="bulk-plamod-stock-watch"
+                            :disabled="
+                                bulkDeleting ||
+                                bulkArchiving ||
+                                bulkUpdating ||
+                                bulkExporting ||
+                                bulkPlamodStockWatching
+                            "
+                            @click="addSelectedToPlamodStockWatch"
+                        >
+                            {{
+                                bulkPlamodStockWatching
+                                    ? 'Adding to watch…'
+                                    : 'Add to watch list'
+                            }}
                         </button>
                         <button
                             class="rounded-md bg-amber-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-amber-700 disabled:opacity-50"
@@ -2393,7 +2472,16 @@ onUnmounted(() => {
                                 class="px-4 py-3 text-right whitespace-nowrap tabular-nums text-slate-700"
                             >
                                 <span class="inline-flex items-center justify-end gap-1">
-                                    <span>{{ totalSold(p) }}</span>
+                                    <span
+                                        :class="
+                                            totalSoldRaw(p) < 0
+                                                ? 'rounded bg-amber-50 px-1 text-amber-900 ring-1 ring-amber-200'
+                                                : ''
+                                        "
+                                        :title="totalSoldMismatchTitle(p)"
+                                    >
+                                        {{ totalSold(p) }}
+                                    </span>
                                     <button
                                         v-if="props.onOpenDemand"
                                         type="button"

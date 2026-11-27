@@ -91,6 +91,43 @@ interface PlamodScraper
     public function enrichPreorderPdpFields(array $skus): array;
 
     /**
+     * Interactive store-preorder listing crawl: bypasses the shared manufacturer session queue.
+     *
+     * @param  array<int, string>  $skus
+     * @return array{ok: bool, error_message?: string, results?: array<string, array{image_url?: string, product_name?: string, price_preorder?: string, price_stock?: string, quantity_preorder?: string, description_html?: string, release_date?: string, eta_date?: string}|null>, enriched?: int, duration_ms?: int, bypass_queue?: bool}
+     */
+    public function enrichPreorderPdpFieldsInteractive(array $skus): array;
+
+    /**
+     * @param  array<int, string>  $pdpUrls
+     * @return array{
+     *   ok: bool,
+     *   error_message?: string,
+     *   results?: array<string, array<string, mixed>|null>,
+     *   checked?: int,
+     *   duration_ms?: int
+     * }
+     */
+    public function checkWatchPdps(array $pdpUrls): array;
+
+    /**
+     * @return array{
+     *   ok: bool,
+     *   error_message?: string,
+     *   batches?: array<int, array{
+     *     offer_id: string|null,
+     *     name: string,
+     *     arrival_date: string|null,
+     *     product_count: int|null,
+     *     url: string|null,
+     *     is_bandai_hobby: bool
+     *   }>,
+     *   duration_ms?: int
+     * }
+     */
+    public function listFutureArrivals(): array;
+
+    /**
      * @param  array<int, array{sku: string, qty: int, product_name?: string, source?: string}>  $items
      * @return array{ok: bool, error_message?: string, duration_ms?: int, report?: array<string, mixed>, lines?: array<int, array<string, mixed>>}
      */
@@ -106,4 +143,17 @@ interface PlamodScraper
      * @return array{ok: bool, error_message?: string, duration_ms?: int, report?: array<string, mixed>}
      */
     public function restockVerifyCart(array $payload): array;
+
+    /**
+     * @param  array<int, string>  $probeOrderIds
+     * @return array{
+     *   ok: bool,
+     *   error_message?: string,
+     *   duration_ms?: int,
+     *   in_progress?: array<int, array{id: string, ordered: string}>,
+     *   completed?: array<int, array{id: string, ordered: string}>,
+     *   orders?: array<string, array<string, mixed>>
+     * }
+     */
+    public function reconcileRetailerPurchaseOrders(array $probeOrderIds): array;
 }

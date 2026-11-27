@@ -407,8 +407,7 @@ onMounted(async () => {
                     Owe uses quoted landed + commission until reconciliation actual landed is
                     entered. Customer collected includes ERP milestones plus paid Shopify
                     special-order deposit/balance invoices (matched by customer, amount, and
-                    line title). Excludes Done and rejected. Not reduced after you pay the
-                    merchandiser (no paid milestone yet).
+                    line title). Excludes Done and rejected.
                 </p>
             </div>
             <button

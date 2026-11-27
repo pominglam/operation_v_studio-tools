@@ -9,9 +9,12 @@ it('derives expected product types from name using mapping rules', function (): 
 
     expect($svc->deriveFromName('Orphans HG 1/144 Something'))->toBe('HGIBO');
     expect($svc->deriveFromName('High Grade (HG) Iron Blooded Orphans 1/144 Reginlaze Julia'))->toBe('HGIBO');
+    expect($svc->deriveFromName('HGTB 1/144 Zaku I (Gundam Thunderbolt Ver)'))->toBe('HGTB');
     expect($svc->deriveFromName('BB368 OO Gundam'))->toBe('SD');
     expect($svc->deriveFromName('FULL MECHANICS 1/100 Gundam'))->toBe('FM');
     expect($svc->deriveFromName('Bandai RE 1/100 Bawoo'))->toBe('RE');
+    expect($svc->deriveFromName('1/100 DAHGI-IRIS'))->toBe('MG');
+    expect($svc->deriveFromName('1/100 F91 XM-05 Berga Giros'))->toBe('MG');
     expect($svc->deriveFromName('EX-STANDARD Hello'))->toBe('EX-Standard');
     expect($svc->deriveFromName('EX-Standard Hello'))->toBe('EX-Standard');
     expect($svc->deriveFromName('SDBF Star Winning Gundam'))->toBe('SDBF');

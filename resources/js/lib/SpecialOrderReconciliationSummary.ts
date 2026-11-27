@@ -6,6 +6,7 @@ export type ReconciliationSummaryRow = {
     cadText: string | null;
     isPrimary?: boolean;
     isTotal?: boolean;
+    editable?: 'merchandiser-commission';
 };
 
 export type BuildSpecialOrderReconciliationSummaryInput = {
@@ -19,7 +20,6 @@ export type BuildSpecialOrderReconciliationSummaryInput = {
     shippingCostCurrencyLabel: string;
     shippingFxRateToCad: string | null;
     landedCostCad: string | null;
-    merchandiserMultiplier: string | null;
     merchandiserCommissionCad: string | null;
     payMerchandiserCad: string | null;
     customerPriceCad: string | null;
@@ -46,6 +46,24 @@ function parsePositive(value: string | null | undefined): number | null {
 
 function formatCurrencyAmount(value: number, currencyLabel: string): string {
     return `${value.toFixed(2)} ${currencyLabel}`;
+}
+
+/**
+ * Effective multiplier from settlement CAD: base × (1 + part/base) = base + part.
+ * e.g. commission on landed → "1.05 × landed"; OPV margin on spread → "1.15 × spread".
+ */
+export function formatEffectiveMultiplierHint(
+    baseCad: string | null,
+    partCad: string | null,
+    baseLabel: 'landed' | 'spread',
+): string | null {
+    const base = parsePositive(baseCad);
+    const part = parsePositive(partCad);
+    if (base === null || base <= 0 || part === null) {
+        return null;
+    }
+
+    return `${(1 + part / base).toFixed(2)} × ${baseLabel}`;
 }
 
 function cadFromForeignAmount(
@@ -119,7 +137,12 @@ function buildCadOnlyRow(
     key: string,
     label: string,
     cad: string | null,
-    options: { isPrimary?: boolean; isTotal?: boolean; originalText?: string | null } = {},
+    options: {
+        isPrimary?: boolean;
+        isTotal?: boolean;
+        originalText?: string | null;
+        editable?: 'merchandiser-commission';
+    } = {},
 ): ReconciliationSummaryRow {
     const cadValue = parsePositive(cad);
     if (cadValue === null) {
@@ -131,6 +154,7 @@ function buildCadOnlyRow(
             cadText: null,
             isPrimary: options.isPrimary,
             isTotal: options.isTotal,
+            editable: options.editable,
         };
     }
 
@@ -142,6 +166,7 @@ function buildCadOnlyRow(
         cadText: formatCurrencyAmount(cadValue, 'CAD'),
         isPrimary: options.isPrimary,
         isTotal: options.isTotal,
+        editable: options.editable,
     };
 }
 
@@ -149,8 +174,16 @@ export function buildSpecialOrderReconciliationSummary(
     input: BuildSpecialOrderReconciliationSummaryInput,
 ): ReconciliationSummaryRow[] {
     const quantity = Math.max(1, input.quantity);
-    const multiplier = parsePositive(input.merchandiserMultiplier);
-    const commissionHint = multiplier !== null ? `${multiplier.toFixed(2)} × landed` : null;
+    const commissionHint = formatEffectiveMultiplierHint(
+        input.landedCostCad,
+        input.merchandiserCommissionCad,
+        'landed',
+    );
+    const opvMarginHint = formatEffectiveMultiplierHint(
+        input.payMerchandiserCad,
+        input.opvMarginCad,
+        'spread',
+    );
 
     return [
         buildCostRow(
@@ -178,6 +211,7 @@ export function buildSpecialOrderReconciliationSummary(
             input.merchandiserCommissionCad,
             {
                 originalText: commissionHint,
+                editable: 'merchandiser-commission',
             },
         ),
         buildCadOnlyRow('pay-merchandiser', 'Pay merchandiser', input.payMerchandiserCad, {
@@ -186,7 +220,9 @@ export function buildSpecialOrderReconciliationSummary(
         buildCadOnlyRow('customer-price', 'Customer price', input.customerPriceCad, {
             isTotal: true,
         }),
-        buildCadOnlyRow('opv-margin', 'OPV margin', input.opvMarginCad),
+        buildCadOnlyRow('opv-margin', 'OPV margin', input.opvMarginCad, {
+            originalText: opvMarginHint,
+        }),
     ];
 }
 

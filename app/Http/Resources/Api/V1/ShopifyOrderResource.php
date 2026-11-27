@@ -58,6 +58,7 @@ final class ShopifyOrderResource extends JsonResource
             'cancelled_at' => $order->cancelled_at?->toISOString(),
             'line_item_count' => is_numeric($lineCount) ? (int) $lineCount : null,
             'has_store_preorder' => (bool) ($order->has_store_preorder ?? false),
+            'is_customer_first_order' => (bool) ($order->is_customer_first_order ?? false),
             'lines' => $order->relationLoaded('lineItems')
                 ? ShopifyOrderLineItemResource::collection($order->lineItems)
                 : null,

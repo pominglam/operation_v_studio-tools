@@ -42,12 +42,16 @@ it('returns restock proposal intersecting plamod in-stock with erp catalog', fun
         'release_date' => '2025-04-01',
         'release_date_label' => 'Apr 2025',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
     PlamodInstockItem::query()->create([
         'sku' => 'RESTOCK-ZERO',
         'product_name' => 'Zero reorder',
         'price_stock' => '8.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
     PlamodInstockItem::query()->create([
         'sku' => 'RESTOCK-NEW',
@@ -56,12 +60,16 @@ it('returns restock proposal intersecting plamod in-stock with erp catalog', fun
         'release_date' => '2026-01-01',
         'release_date_label' => 'Jan 2026',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
     PlamodInstockItem::query()->create([
         'sku' => 'RESTOCK-OTHER-VENDOR',
         'product_name' => 'Existing Other Vendor Kit',
         'price_stock' => '15.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
 
     Product::query()->create([
@@ -107,6 +115,49 @@ it('returns restock proposal intersecting plamod in-stock with erp catalog', fun
         ->not->toContain('RESTOCK-OTHER-VENDOR');
 });
 
+it('excludes in-stock listing rows that are not pdp orderable from the restock proposal', function (): void {
+    PlamodInstockItem::query()->create([
+        'sku' => 'LISTING-ONLY',
+        'product_name' => 'Listing Only Kit',
+        'price_stock' => '10.18',
+        'last_seen_at' => now(),
+        'pdp_orderable' => false,
+        'pdp_checked_at' => now(),
+    ]);
+    PlamodInstockItem::query()->create([
+        'sku' => 'ORDERABLE-OK',
+        'product_name' => 'Orderable Kit',
+        'price_stock' => '12.00',
+        'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
+    ]);
+    Product::query()->create([
+        'uuid' => (string) Str::uuid(),
+        'sku' => 'LISTING-ONLY',
+        'description' => 'Listing Only Kit',
+        'vendor' => 'Plamod',
+        'available_qty' => 0,
+        'maintain_qty' => 6,
+    ]);
+    Product::query()->create([
+        'uuid' => (string) Str::uuid(),
+        'sku' => 'ORDERABLE-OK',
+        'description' => 'Orderable Kit',
+        'vendor' => 'Plamod',
+        'available_qty' => 0,
+        'maintain_qty' => 4,
+    ]);
+
+    $res = $this->getJson('/api/v1/plamod/restock/proposal');
+
+    $res->assertOk();
+    expect(collect($res->json('data.existing'))->pluck('sku')->all())
+        ->toEqual(['ORDERABLE-OK']);
+    expect(collect($res->json('data.new_products'))->pluck('sku')->all())
+        ->not->toContain('LISTING-ONLY');
+});
+
 it('persists exclusions that automatically dismiss future matching new products', function (): void {
     foreach ([
         ['sku' => 'EXCLUDE-SERIES', 'product_name' => 'Far Future Kit', 'series' => 'Future Saga'],
@@ -117,6 +168,8 @@ it('persists exclusions that automatically dismiss future matching new products'
             ...$item,
             'price_stock' => '10.00',
             'last_seen_at' => now(),
+            'pdp_orderable' => true,
+            'pdp_checked_at' => now(),
         ]);
     }
 
@@ -162,6 +215,8 @@ it('returns plamod preorder committed qty and shipment breakdown on existing row
         'product_name' => 'Preorder Kit',
         'price_stock' => '12.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
 
     Product::query()->create([
@@ -180,6 +235,8 @@ it('returns plamod preorder committed qty and shipment breakdown on existing row
         'quantity' => 2,
         'eta_date' => '2025-10-15',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
     PlamodPreorderOffer::query()->create([
         'sku' => 'PREORDER-SKU',
@@ -188,6 +245,8 @@ it('returns plamod preorder committed qty and shipment breakdown on existing row
         'quantity' => 2,
         'eta_date' => '2026-02-28',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
 
     $row = collect($this->getJson('/api/v1/plamod/restock/proposal')->json('data.existing'))
@@ -205,6 +264,8 @@ it('falls back to plamod preorders snapshot when offer rows are missing', functi
         'product_name' => 'Fallback Kit',
         'price_stock' => '9.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
 
     Product::query()->create([
@@ -222,6 +283,8 @@ it('falls back to plamod preorders snapshot when offer rows are missing', functi
         'quantity_preorder' => 3,
         'eta_date' => '2025-11-01',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
 
     $row = collect($this->getJson('/api/v1/plamod/restock/proposal')->json('data.existing'))
@@ -238,6 +301,8 @@ it('does not expose a parent carton quantity when the current offer says zero or
         'product_name' => 'Zero Preorder Kit',
         'price_stock' => '9.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
     Product::query()->create([
         'uuid' => (string) Str::uuid(),
@@ -252,6 +317,8 @@ it('does not expose a parent carton quantity when the current offer says zero or
         'product_name' => 'Zero Preorder Kit',
         'quantity_preorder' => 80,
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
     PlamodPreorderOffer::query()->create([
         'sku' => 'ZERO-PREORDER',
@@ -259,6 +326,8 @@ it('does not expose a parent carton quantity when the current offer says zero or
         'quantity' => 0,
         'price_preorder' => '5.25',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
 
     $row = collect($this->getJson('/api/v1/plamod/restock/proposal')->json('data.existing'))
@@ -281,12 +350,16 @@ it('returns extended new product fields and missing price meta', function (): vo
         'release_date' => '2026-06-01',
         'release_date_label' => 'Jun 2026',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
     PlamodInstockItem::query()->create([
         'sku' => 'NEW-PRICED',
         'product_name' => 'Priced Kit',
         'price_stock' => '18.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
 
     $res = $this->getJson('/api/v1/plamod/restock/proposal')->assertOk();
@@ -316,6 +389,8 @@ it('stores include and dismiss decisions for new skus', function (): void {
         'product_name' => 'New SKU',
         'price_stock' => '15.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
 
     $this->putJson('/api/v1/plamod/restock/decisions/NEW-999', [
@@ -351,6 +426,8 @@ it('allows an included new sku to be updated to zero order qty', function (): vo
         'product_name' => 'Zero Qty SKU',
         'price_stock' => '15.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
 
     $this->putJson('/api/v1/plamod/restock/decisions/NEW-ZERO', [
@@ -386,12 +463,16 @@ it('stores later decision and excludes it from undecided meta count', function (
         'product_name' => 'Later SKU',
         'price_stock' => '12.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
     PlamodInstockItem::query()->create([
         'sku' => 'NEW-OPEN',
         'product_name' => 'Open SKU',
         'price_stock' => '13.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
 
     $this->putJson('/api/v1/plamod/restock/decisions/NEW-LATER', [
@@ -418,12 +499,16 @@ it('bulk includes and dismisses new skus', function (): void {
         'product_name' => 'Bulk One',
         'price_stock' => '10.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
     PlamodInstockItem::query()->create([
         'sku' => 'BULK-2',
         'product_name' => 'Bulk Two',
         'price_stock' => '11.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
 
     $this->postJson('/api/v1/plamod/restock/decisions/bulk', [
@@ -462,6 +547,8 @@ it('creates draft purchase order with existing and catalog-less lines', function
         'product_name' => 'Existing Draft Line',
         'price_stock' => '11.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
     PlamodInstockItem::query()->create([
         'sku' => 'DRAFT-NEW',
@@ -469,6 +556,8 @@ it('creates draft purchase order with existing and catalog-less lines', function
         'price_stock' => '13.00',
         'barcode' => '1234567890123',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
 
     $product = Product::query()->create([
@@ -517,6 +606,8 @@ it('shows not arrived on draft PO detail using the same formula as restock propo
         'product_name' => 'Seepage line wiper pen (Red)',
         'price_stock' => '3.99',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
 
     $product = Product::query()->create([
@@ -626,6 +717,8 @@ it('persists reorder override for existing skus and uses it in proposal totals',
         'product_name' => 'Override One',
         'price_stock' => '10.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
 
     Product::query()->create([
@@ -680,6 +773,8 @@ it('uses reorder override qty when creating draft purchase order', function (): 
         'product_name' => 'Override PO Line',
         'price_stock' => '11.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
 
     Product::query()->create([
@@ -716,6 +811,8 @@ it('queues plamod restock cart run when proposal has order lines', function (): 
         'product_name' => 'Cart One',
         'price_stock' => '10.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
 
     Product::query()->create([
@@ -763,6 +860,8 @@ it('rejects plamod restock cart run when no order lines qualify', function (): v
         'product_name' => 'Zero reorder',
         'price_stock' => '10.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
 
     Product::query()->create([
@@ -822,6 +921,8 @@ it('rejects plamod restock cart run when selected sku is not cart eligible', fun
         'product_name' => 'Not eligible',
         'price_stock' => '10.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
 
     Product::query()->create([
@@ -861,6 +962,8 @@ it('queues a zero-qty included new sku so fix mismatches can remove its cart lin
         'product_name' => 'Included zero qty',
         'price_stock' => '10.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
     PlamodRestockSkuDecision::query()->create([
         'sku' => 'CART-NEW-ZERO',
@@ -897,6 +1000,8 @@ it('queues plamod restock cart run for a subset of skus', function (): void {
             'product_name' => $sku,
             'price_stock' => '10.00',
             'last_seen_at' => now(),
+            'pdp_orderable' => true,
+            'pdp_checked_at' => now(),
         ]);
 
         Product::query()->create([
@@ -1150,6 +1255,8 @@ it('verifies full plamod restock order against live cart', function (): void {
         'product_name' => 'Order One',
         'price_stock' => '10.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
 
     Product::query()->create([
@@ -1165,6 +1272,8 @@ it('verifies full plamod restock order against live cart', function (): void {
         'product_name' => 'Order Zero',
         'price_stock' => '8.00',
         'last_seen_at' => now(),
+        'pdp_orderable' => true,
+        'pdp_checked_at' => now(),
     ]);
     PlamodRestockSkuDecision::query()->create([
         'sku' => 'ORDER-ZERO',

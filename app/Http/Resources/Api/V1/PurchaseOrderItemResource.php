@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Resources\Api\V1;
 
 use App\Models\PurchaseOrderItem;
+use App\Services\PurchaseOrders\PurchaseOrderShipmentMethodService;
 use App\Support\PurchaseOrders\PurchaseOrderItemCadUnitCostResolver;
+use App\Support\PurchaseOrders\PurchaseOrderItemShipmentMethodResolver;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -53,6 +55,8 @@ final class PurchaseOrderItemResource extends JsonResource
             'product_handle' => $item->product?->handle,
             'sku' => $item->sku,
             'vendor' => $item->vendor,
+            'shipment_method' => app(PurchaseOrderShipmentMethodService::class)->normalize($item->shipment_method),
+            'shipment_method_effective' => app(PurchaseOrderItemShipmentMethodResolver::class)->resolve($item),
             // Always return CAD unit cost for display/costing; for foreign vendors, uses FX on the parent PO.
             'unit_cost' => $this->money2($this->unitCostCadForItem($item)),
             'vendor_unit_cost' => $this->money2($item->vendor_unit_cost),
@@ -61,6 +65,7 @@ final class PurchaseOrderItemResource extends JsonResource
             'qty_shipped' => $item->qty_shipped,
             'qty_received' => $item->qty_received,
             'qty_damaged' => $item->qty_damaged,
+            'store_preorder_unfulfilled_qty' => (int) ($item->getAttribute('store_preorder_unfulfilled_qty') ?? 0),
             'qty_applied_to_inventory' => (int) ($item->qty_applied_to_inventory ?? 0),
             'available' => $item->getAttribute('product_available') !== null
                 ? (int) $item->getAttribute('product_available')

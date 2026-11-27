@@ -13,6 +13,7 @@ use App\Services\Products\ClearStaleLatestArrivalService;
 use App\Services\PurchaseOrders\Exceptions\PurchaseOrderWorkflowExportShopifyContentException;
 use App\Services\PurchaseOrders\Exceptions\PurchaseOrderWorkflowPrepareInventoryException;
 use App\Services\PurchaseOrders\Exceptions\PurchaseOrderWorkflowPushInventoryException;
+use App\Services\PurchaseOrders\Exceptions\PurchaseOrderWorkflowSetPricesException;
 use App\Services\PurchaseOrders\PurchaseOrderWorkflowCrawlNewProductsService;
 use App\Services\PurchaseOrders\PurchaseOrderWorkflowExportShopifyContentQueueService;
 use App\Services\PurchaseOrders\PurchaseOrderWorkflowExportShopifyContentService;
@@ -34,9 +35,18 @@ final class PurchaseOrderWorkflowActionController extends Controller
         string $id,
         PurchaseOrderWorkflowSetPricesService $setPrices,
     ): JsonResponse {
+        try {
+            $data = $setPrices->preview($id);
+        } catch (PurchaseOrderWorkflowSetPricesException $e) {
+            return response()->json([
+                'ok' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
         return response()->json([
             'ok' => true,
-            'data' => $setPrices->preview($id),
+            'data' => $data,
         ]);
     }
 
@@ -109,7 +119,15 @@ final class PurchaseOrderWorkflowActionController extends Controller
         PurchaseOrderWorkflowSetPricesService $setPrices,
         PurchaseOrderWorkflowVerifyService $verify,
     ): JsonResponse {
-        $summary = $setPrices->apply($id, $request->priceOverrides());
+        try {
+            $summary = $setPrices->apply($id, $request->priceOverrides());
+        } catch (PurchaseOrderWorkflowSetPricesException $e) {
+            return response()->json([
+                'ok' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
         $verification = $verify->verifyAndAutoCheck($id);
 
         return response()->json([

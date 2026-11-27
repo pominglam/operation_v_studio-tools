@@ -30,6 +30,7 @@ final class InventoryCheckResource extends JsonResource
             'applied_at' => optional($check->applied_at)->toISOString(),
             'counts' => [
                 'items' => (int) ($check->items_count ?? 0),
+                'units' => (int) ($check->units_count ?? 0),
                 'matched' => (int) ($check->matched_count ?? 0),
                 'unmatched' => (int) ($check->unmatched_count ?? 0),
                 'ambiguous' => (int) ($check->ambiguous_count ?? 0),

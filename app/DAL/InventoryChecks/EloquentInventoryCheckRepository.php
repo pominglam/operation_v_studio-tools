@@ -36,6 +36,7 @@ final class EloquentInventoryCheckRepository implements InventoryCheckRepository
                 'items as ambiguous_count' => fn ($q) => $q->where('match_status', '=', 'ambiguous'),
                 'items as applied_count' => fn ($q) => $q->where('applied', '=', 1),
             ])
+            ->withSum('items as units_count', 'quantity_in_store')
             ->orderByDesc('created_at')
             ->paginate(perPage: $perPage);
     }
@@ -55,6 +56,7 @@ final class EloquentInventoryCheckRepository implements InventoryCheckRepository
                 'items as ambiguous_count' => fn ($q) => $q->where('match_status', '=', 'ambiguous'),
                 'items as applied_count' => fn ($q) => $q->where('applied', '=', 1),
             ])
+            ->withSum('items as units_count', 'quantity_in_store')
             ->where('uuid', '=', $uuid)
             ->first();
 

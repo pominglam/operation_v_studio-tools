@@ -7,6 +7,7 @@ namespace App\Services\PurchaseOrders;
 use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderItem;
 use App\Support\PurchaseOrders\PmBrokerVendor;
+use App\Support\PurchaseOrders\PurchaseOrderItemShipmentMethodResolver;
 
 final class PurchaseOrderLinesExportService
 {
@@ -23,6 +24,7 @@ final class PurchaseOrderLinesExportService
             'SKU',
             'Product Name',
             'Qty',
+            'Shipment',
             'Product cost unit (CAD)',
             'Product cost line (CAD)',
         ];
@@ -51,10 +53,15 @@ final class PurchaseOrderLinesExportService
             ? $this->mulDecimalRounded($unitCad, $qtyStr, 2)
             : '';
 
+        /** @var PurchaseOrderItemShipmentMethodResolver $shipmentResolver */
+        $shipmentResolver = app(PurchaseOrderItemShipmentMethodResolver::class);
+        $shipment = $shipmentResolver->exportLabel($shipmentResolver->resolve($item, $po));
+
         $row = [
             (string) $item->sku,
             (string) ($item->product?->description ?? ''),
             $qtyStr,
+            $shipment,
             $unitCad ?? '',
             $lineCad,
         ];

@@ -12,6 +12,9 @@ final class PlamodScraperClient implements PlamodScraper
 {
     private const int LONG_TIMEOUT_SECONDS = 400;
 
+    /** Watch PDP chunks are sequential Playwright navigations; allow headroom over scraper request budget. */
+    private const int WATCH_PDP_TIMEOUT_SECONDS = 600;
+
     private const int PREORDER_HUB_TIMEOUT_SECONDS = 900;
 
     private const int INSTOCK_MERGED_TIMEOUT_SECONDS = 10800;
@@ -19,6 +22,8 @@ final class PlamodScraperClient implements PlamodScraper
     private const int RESTOCK_CART_TIMEOUT_SECONDS = 7200;
 
     private const int RESTOCK_VERIFY_TIMEOUT_SECONDS = 180;
+
+    private const int PO_RECONCILE_TIMEOUT_SECONDS = 900;
 
     public function __construct(
         private readonly string $baseUrl,
@@ -173,6 +178,87 @@ final class PlamodScraperClient implements PlamodScraper
             $this->post('/enrich-preorder-pdp-fields', ['skus' => array_values($skus)], self::LONG_TIMEOUT_SECONDS, 2),
             'Plamod scraper PDP enrich failed',
         );
+    }
+
+    /**
+     * @param  array<int, string>  $skus
+     * @return array{ok: bool, error_message?: string, results?: array<string, array{image_url?: string, product_name?: string, price_preorder?: string, price_stock?: string, quantity_preorder?: string, description_html?: string, release_date?: string, eta_date?: string}|null>, enriched?: int, duration_ms?: int, bypass_queue?: bool}
+     */
+    public function enrichPreorderPdpFieldsInteractive(array $skus): array
+    {
+        return $this->decodeResponse(
+            $this->post(
+                '/enrich-preorder-pdp-fields',
+                [
+                    'skus' => array_values($skus),
+                    'interactive' => true,
+                ],
+                120,
+                1,
+            ),
+            'Plamod scraper PDP enrich failed',
+        );
+    }
+
+    /**
+     * @param  array<int, string>  $pdpUrls
+     * @return array{ok: bool, error_message?: string, results?: array<string, array<string, mixed>|null>, checked?: int, duration_ms?: int}
+     */
+    public function checkWatchPdps(array $pdpUrls): array
+    {
+        return $this->decodeResponse(
+            $this->post('/check-watch-pdps', ['pdp_urls' => array_values($pdpUrls)], self::WATCH_PDP_TIMEOUT_SECONDS, 1),
+            'Plamod watch PDP check failed',
+            notFoundMessage: 'Plamod scraper endpoint not found. Restart the pricing-tool-plamod-scraper container after scraper code changes.',
+        );
+    }
+
+    /**
+     * @return array{
+     *   ok: bool,
+     *   error_message?: string,
+     *   batches?: array<int, array{
+     *     offer_id: string|null,
+     *     name: string,
+     *     arrival_date: string|null,
+     *     product_count: int|null,
+     *     url: string|null,
+     *     is_bandai_hobby: bool
+     *   }>,
+     *   duration_ms?: int
+     * }
+     */
+    public function listFutureArrivals(): array
+    {
+        return $this->decodeResponse(
+            $this->post('/list-future-arrivals', [], self::LONG_TIMEOUT_SECONDS, 2),
+            'Plamod future arrivals list failed',
+            notFoundMessage: 'Plamod scraper endpoint not found. Restart the pricing-tool-plamod-scraper container after scraper code changes.',
+        );
+    }
+
+    /**
+     * @param  array<int, string>  $probeOrderIds
+     * @return array<string, mixed>
+     */
+    public function reconcileRetailerPurchaseOrders(array $probeOrderIds): array
+    {
+        $payload = $this->decodeResponse(
+            $this->post(
+                '/reconcile-retailer-purchase-orders',
+                ['probe_order_ids' => array_values(array_map(static fn (string $id): string => trim($id), $probeOrderIds))],
+                self::PO_RECONCILE_TIMEOUT_SECONDS,
+                1,
+            ),
+            'Plamod retailer purchase order reconcile failed',
+            notFoundMessage: 'Plamod scraper endpoint not found. Restart the pricing-tool-plamod-scraper container after scraper code changes.',
+        );
+
+        if (($payload['ok'] ?? false) === false && ! isset($payload['error_message'])) {
+            $payload['error_message'] = 'Plamod retailer purchase order reconcile failed';
+        }
+
+        return $payload;
     }
 
     /**

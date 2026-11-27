@@ -15,6 +15,7 @@ final class ProductGradeResolver
         'ENTRY GRADE' => 'EG',
         'HG' => 'HG',
         'HGUC' => 'HG',
+        'HGTB' => 'HG',
         'HGBF' => 'HG',
         'HGCE' => 'HG',
         'HGAC' => 'HG',
@@ -46,6 +47,7 @@ final class ProductGradeResolver
         'ENTRY GRADE' => 'EG',
         'HG' => 'HG',
         'HGUC' => 'HG',
+        'HGTB' => 'HG',
         'HGBF' => 'HG',
         'HGCE' => 'HG',
         'HGAC' => 'HG',
@@ -150,7 +152,7 @@ final class ProductGradeResolver
         if (preg_match('/\bMG\b/i', $description) === 1) {
             return 'MG';
         }
-        if (preg_match('/\bHGUC\b/i', $description) === 1 || preg_match('/\b(?:^|\s)HG(?:\s|$|\d)/i', $description) === 1) {
+        if (preg_match('/\b(?:HGUC|HGTB)\b/i', $description) === 1 || preg_match('/\b(?:^|\s)HG(?:\s|$|\d)/i', $description) === 1) {
             return 'HG';
         }
 

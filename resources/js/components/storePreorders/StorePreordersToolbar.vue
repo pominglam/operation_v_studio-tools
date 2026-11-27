@@ -2,16 +2,16 @@
 import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
 import { formatTorontoDate } from '../../lib/datetime';
-import { shopifyOrderAllTimeFromDate } from '../../lib/shopifyOrders';
+import { shopifyStorePreorderOrdersHref } from '../../lib/shopifyOrders';
 import type { StorePreorderOrderTotals } from '../../types/storePreorder';
 
 const props = defineProps<{
     search: string;
     status: 'all' | 'open' | 'closed';
-    sortBy: 'closing' | 'opened' | 'name';
     closesOn: string;
     closingDates: string[];
     hasUnits: boolean;
+    showCosts: boolean;
     loading: boolean;
     selectedCount: number;
     bulkBusy: boolean;
@@ -19,9 +19,7 @@ const props = defineProps<{
     orderTotals: StorePreorderOrderTotals | null;
 }>();
 
-const ordersHref = computed(
-    () => `/orders?preorder=only&status=eligible&from=${shopifyOrderAllTimeFromDate()}`,
-);
+const ordersHref = computed(() => shopifyStorePreorderOrdersHref(''));
 const orderLabel = computed(() => {
     const n = props.orderTotals?.order_count ?? 0;
 
@@ -36,9 +34,9 @@ const unitLabel = computed(() => {
 const emit = defineEmits<{
     (e: 'update:search', value: string): void;
     (e: 'update:status', value: 'all' | 'open' | 'closed'): void;
-    (e: 'update:sortBy', value: 'closing' | 'opened' | 'name'): void;
     (e: 'update:closesOn', value: string): void;
     (e: 'update:hasUnits', value: boolean): void;
+    (e: 'update:showCosts', value: boolean): void;
     (e: 'search'): void;
     (e: 'clear-selection'): void;
     (e: 'bulk-edit'): void;
@@ -95,6 +93,14 @@ const emit = defineEmits<{
                     @click="emit('push-shopify')"
                 >
                     {{ pushBusy ? 'Pushing…' : 'Push to store' }}
+                </button>
+                <button
+                    type="button"
+                    class="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-100"
+                    data-testid="store-preorders-toggle-costs"
+                    @click="emit('update:showCosts', !showCosts)"
+                >
+                    {{ showCosts ? 'Hide costs' : 'Show costs' }}
                 </button>
                 <a
                     href="/preorders"
@@ -174,25 +180,6 @@ const emit = defineEmits<{
                     @change="emit('update:hasUnits', ($event.target as HTMLInputElement).checked)"
                 />
                 Units &gt; 0
-            </label>
-            <label class="flex flex-col gap-1 text-xs font-medium text-slate-600">
-                Sort
-                <select
-                    :value="sortBy"
-                    class="h-9 rounded-md border border-slate-300 bg-white px-2 text-sm font-normal text-slate-800"
-                    data-testid="store-preorders-sort"
-                    @change="
-                        emit(
-                            'update:sortBy',
-                            ($event.target as HTMLSelectElement).value as
-                                'closing' | 'opened' | 'name',
-                        )
-                    "
-                >
-                    <option value="closing">Closing soon</option>
-                    <option value="opened">Opened</option>
-                    <option value="name">Name</option>
-                </select>
             </label>
         </div>
 

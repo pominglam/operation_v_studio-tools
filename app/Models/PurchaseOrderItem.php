@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $product_name
  * @property string|null $barcode
  * @property string $vendor
+ * @property string|null $shipment_method
  * @property string|null $unit_cost
  * @property string|null $vendor_unit_cost
  * @property string|null $shipping_per_unit
@@ -35,6 +36,7 @@ final class PurchaseOrderItem extends Model
         'product_name',
         'barcode',
         'vendor',
+        'shipment_method',
         'unit_cost',
         'vendor_unit_cost',
         'shipping_per_unit',

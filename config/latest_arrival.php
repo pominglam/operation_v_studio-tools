@@ -32,6 +32,7 @@ return [
         'FM' => 65,
         'RG' => 5,
         'HGUC' => 4,
+        'HGTB' => 4,
         'HGBF' => 4,
         'HGCE' => 4,
         'HGAC' => 4,
@@ -134,7 +135,31 @@ return [
     'default_within_rank_order' => 50,
 
     /**
-     * main_type values skipped by PO "Mark latest arrival" (still publishable; toggle on Products if needed).
+     * When non-empty, Latest Arrivals auto-mark / PO push only include these departments
+     * (model kits). Tools, accessories (action bases, option parts), paints, etc. are omitted.
+     *
+     * @var list<string>
+     */
+    'include_departments_for_auto_latest_arrival' => [
+        'model kits',
+    ],
+
+    /**
+     * Canonical department values always omitted (used when include list is empty).
+     *
+     * @var list<string>
+     */
+    'exclude_departments_from_auto_latest_arrival' => [
+        'tools',
+        'accessories',
+        'paints',
+        'supplies',
+    ],
+
+    /**
+     * Legacy main_type values skipped the same way when department is blank.
+     *
+     * @var list<string>
      */
     'exclude_main_types_from_auto_latest_arrival' => [
         'tools',

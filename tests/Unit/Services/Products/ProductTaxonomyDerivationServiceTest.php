@@ -187,6 +187,27 @@ it('derives reusable workshop T&S as tools including airbrush sanding pens and c
         ]);
 });
 
+it('derives Stedi sanding blades as tools on the Sanding shelf, not model kits', function (): void {
+    $derive = app(ProductTaxonomyDerivationService::class);
+
+    $values = $derive->derive(taxonomyDerivationProduct([
+        'sku' => 'MS-K400',
+        'description' => 'Stedi Sanding Blade #400',
+        'type' => 'SANDING',
+        'main_type' => 'model kit',
+        'department' => 'model kits',
+        'manufacturer' => 'Stedi',
+    ]))->values;
+
+    expect($values)->toMatchArray([
+        'department' => 'tools',
+        'workshop_shelf' => 'Sanding',
+        'grade' => null,
+        'series' => null,
+        'product_line' => null,
+    ]);
+});
+
 it('derives self-healing cutting mats as tools on the Cutting mats shelf', function (): void {
     $derive = app(ProductTaxonomyDerivationService::class);
 

@@ -13,6 +13,8 @@ final readonly class ShopifyOrderIndexFilters
         public ?string $channel,
         public string $status,
         public string $preorder,
+        public ?string $sku,
+        public string $fulfillment,
         public string $sortBy,
         public string $sortDir,
         public int $perPage,

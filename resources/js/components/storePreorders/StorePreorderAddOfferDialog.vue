@@ -25,6 +25,7 @@ type ListingPreview = {
     suggested_selling_price: string | null;
     estimated_landed_cad: string | null;
     shipping_percent: number | null;
+    po_cost_cad: string | null;
     images: StagedPhoto[];
 };
 
@@ -51,12 +52,14 @@ const sku = ref('');
 const skuTouched = ref(false);
 const descriptionHtml = ref('');
 const sellingPrice = ref('');
+const poCostCad = ref<string | null>(null);
 const estimatedLanded = ref<string | null>(null);
 const shippingPercent = ref<number | null>(null);
 const depositPercent = ref('20');
 const capQty = ref('');
 const windowEndsOn = ref('');
 const etaDate = ref('');
+const etaTouched = ref(false);
 const photos = ref<StagedPhoto[]>([]);
 const fileInput = ref<HTMLInputElement | null>(null);
 const dragFrom = ref<number | null>(null);
@@ -94,11 +97,13 @@ function resetForm(): void {
     skuTouched.value = false;
     descriptionHtml.value = '';
     sellingPrice.value = '';
+    poCostCad.value = null;
     estimatedLanded.value = null;
     shippingPercent.value = null;
     capQty.value = '';
     windowEndsOn.value = '';
     etaDate.value = '';
+    etaTouched.value = false;
     photos.value = [];
 }
 
@@ -168,6 +173,7 @@ async function crawlListing(): Promise<void> {
         errorMessage.value = extractApiError(err);
         crawlNote.value = null;
         retailNote.value = null;
+        poCostCad.value = null;
         estimatedLanded.value = null;
         shippingPercent.value = null;
     } finally {
@@ -183,13 +189,14 @@ function applyPreview(preview: ListingPreview): void {
     if (preview.description_html) {
         descriptionHtml.value = preview.description_html;
     }
-    if (preview.eta_date && etaDate.value === '') {
+    if (preview.eta_date && !etaTouched.value) {
         etaDate.value = preview.eta_date;
     }
     if (preview.window_ends_on && windowEndsOn.value === '') {
         windowEndsOn.value = preview.window_ends_on;
     }
     retailNote.value = preview.retail_price_note;
+    poCostCad.value = preview.po_cost_cad;
     estimatedLanded.value = preview.estimated_landed_cad;
     shippingPercent.value = preview.shipping_percent;
     if (preview.suggested_selling_price) {
@@ -258,6 +265,7 @@ async function save(): Promise<void> {
                 product_name: productName.value,
                 description_html: descriptionHtml.value,
                 selling_price: sellingPrice.value,
+                po_cost_cad: poCostCad.value,
                 deposit_percent: depositPercent.value,
                 cap_qty: capQty.value,
                 window_ends_on: windowEndsOn.value,
@@ -449,6 +457,7 @@ onBeforeUnmount(() => {
                                 v-model="etaDate"
                                 type="date"
                                 class="h-9 rounded-md border border-slate-300 px-2 text-sm font-normal text-slate-800"
+                                @change="etaTouched = true"
                             />
                         </label>
                     </div>

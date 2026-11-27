@@ -126,6 +126,7 @@ const openDialogOpen = ref(false);
 const openBusy = ref(false);
 const openError = ref<string | null>(null);
 const openDefaultDepositPercent = ref('20');
+const openDefaultCapQty = '5';
 const openShippingPercent = ref(5);
 const openPriceBySku = ref<Record<string, string>>({});
 const openDepositBySku = ref<Record<string, string>>({});
@@ -1083,7 +1084,7 @@ function openStorePreorderDialog(): void {
     for (const row of selectedRows()) {
         prices[row.sku] = row.unit_selling_price ?? '';
         deposits[row.sku] = openDefaultDepositPercent.value;
-        caps[row.sku] = '';
+        caps[row.sku] = openDefaultCapQty;
         closings[row.sku] = dayBeforeYmd(row.po_due_date);
     }
     openPriceBySku.value = prices;

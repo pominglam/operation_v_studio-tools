@@ -70,6 +70,8 @@ export type SpecialOrder = {
     shipping_cost_currency: SpecialOrderCurrency | null;
     shipping_cost_input_mode: SpecialOrderShippingCostInputMode | null;
     shipping_weight_kg: string | null;
+    shipping_cost_cad: string | null;
+    shipping_cost_per_kg_cny: string | null;
     shipping_cost_currency_label: string | null;
     landed_cost_cad: string | null;
     product_fx_rate_to_cad: string | null;
@@ -87,6 +89,8 @@ export type SpecialOrder = {
     actual_shipping_cost_currency: SpecialOrderCurrency | null;
     actual_shipping_cost_input_mode: SpecialOrderShippingCostInputMode | null;
     actual_shipping_weight_kg: string | null;
+    actual_shipping_cost_cad: string | null;
+    actual_shipping_cost_per_kg_cny: string | null;
     actual_shipping_cost_currency_label: string | null;
     actual_landed_cost_cad: string | null;
     actual_product_fx_rate_to_cad: string | null;
@@ -126,6 +130,7 @@ export type SpecialOrder = {
     shopify_invoices: SpecialOrderShopifyInvoices;
     pay_merchandiser_cad: string | null;
     merchandiser_ordered_at: string | null;
+    merchandiser_paid_at: string | null;
     estimated_arrival_at: string | null;
     product_received_at: string | null;
     rejected_at: string | null;

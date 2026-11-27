@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\DAL\RuntimeSettings\RuntimeSettingRepository;
 use App\Enums\PlamodPreorderManufacturerFilterDecision;
 use App\Enums\PlamodPreorderManufacturerFilterType;
 use App\Jobs\Plamod\DiscoverPlamodPreorderManufacturerFiltersJob;
@@ -211,6 +212,40 @@ it('updates excluded category settings', function (): void {
 
     $settings = app(PlamodPreorderSettingsService::class)->get();
     expect($settings['excluded_categories'])->toBe(['Shokugan', 'Tools']);
+});
+
+it('keeps hub plastic model kit categories visible when excluded list includes them', function (): void {
+    app(RuntimeSettingRepository::class)->putString(
+        PlamodPreorderSettingsService::RUNTIME_KEY,
+        json_encode(['Plastic Model Kit', 'Nendoroid'], JSON_THROW_ON_ERROR),
+    );
+
+    PlamodPreorder::query()->create([
+        'sku' => 'PMK-VISIBLE',
+        'product_name' => 'Hub PMK kit',
+        'category' => 'Plastic Model Kit',
+        'price_preorder' => '12.00',
+        'image_download_status' => 'pending',
+    ]);
+
+    PlamodPreorder::query()->create([
+        'sku' => 'FIG-HIDDEN',
+        'product_name' => 'Hidden figure',
+        'category' => 'Nendoroid',
+        'price_preorder' => '12.00',
+        'image_download_status' => 'pending',
+    ]);
+
+    $this->getJson('/api/v1/preorders?per_page=50')
+        ->assertOk()
+        ->assertJsonFragment(['sku' => 'PMK-VISIBLE'])
+        ->assertJsonMissing(['sku' => 'FIG-HIDDEN']);
+
+    $this->putJson('/api/v1/preorders/settings', [
+        'excluded_categories' => ['Plastic Model Kit', 'Shokugan'],
+    ])
+        ->assertOk()
+        ->assertJsonPath('data.excluded_categories', ['Shokugan']);
 });
 
 it('searches pasted lines and reports not found', function (): void {

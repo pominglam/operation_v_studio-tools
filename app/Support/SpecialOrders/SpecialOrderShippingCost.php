@@ -53,7 +53,8 @@ final class SpecialOrderShippingCost
      *   shipping_cost_input_mode: string,
      *   shipping_weight_kg: string|null,
      *   shipping_cost_amount: string|null,
-     *   shipping_cost_currency: string|null
+     *   shipping_cost_currency: string|null,
+     *   shipping_cost_per_kg_cny: string|null
      * }
      */
     public static function resolveQuote(
@@ -69,6 +70,7 @@ final class SpecialOrderShippingCost
             is_string($amount) || is_numeric($amount) ? (string) $amount : null,
         );
         $normalizedCurrency = SpecialOrderCurrency::normalize((string) ($currency ?? SpecialOrderCurrency::CNY));
+        $normalizedRate = SpecialOrderCustomerPricing::normalizeMoney($ratePerKgCny);
 
         if ($normalizedMode === self::MODE_WEIGHT) {
             $computedAmount = self::computeAmountFromWeight($normalizedWeight, $ratePerKgCny);
@@ -78,6 +80,7 @@ final class SpecialOrderShippingCost
                 'shipping_weight_kg' => $normalizedWeight,
                 'shipping_cost_amount' => $computedAmount ?? $normalizedAmount,
                 'shipping_cost_currency' => SpecialOrderCurrency::CNY,
+                'shipping_cost_per_kg_cny' => $normalizedRate,
             ];
         }
 
@@ -86,6 +89,7 @@ final class SpecialOrderShippingCost
             'shipping_weight_kg' => null,
             'shipping_cost_amount' => $normalizedAmount,
             'shipping_cost_currency' => $normalizedCurrency,
+            'shipping_cost_per_kg_cny' => null,
         ];
     }
 
@@ -94,7 +98,8 @@ final class SpecialOrderShippingCost
      *   actual_shipping_cost_input_mode: string,
      *   actual_shipping_weight_kg: string|null,
      *   actual_shipping_cost_amount: string|null,
-     *   actual_shipping_cost_currency: string|null
+     *   actual_shipping_cost_currency: string|null,
+     *   actual_shipping_cost_per_kg_cny: string|null
      * }
      */
     public static function resolveActual(
@@ -111,6 +116,7 @@ final class SpecialOrderShippingCost
             'actual_shipping_weight_kg' => $quote['shipping_weight_kg'],
             'actual_shipping_cost_amount' => $quote['shipping_cost_amount'],
             'actual_shipping_cost_currency' => $quote['shipping_cost_currency'],
+            'actual_shipping_cost_per_kg_cny' => $quote['shipping_cost_per_kg_cny'],
         ];
     }
 }

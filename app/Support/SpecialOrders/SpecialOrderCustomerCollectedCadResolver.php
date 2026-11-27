@@ -110,7 +110,7 @@ final class SpecialOrderCustomerCollectedCadResolver
         string $productName,
         ?string $depositDue,
     ): bool {
-        if (! SpecialOrderShopifyInvoicePaymentIndex::hasTag($shopifyOrder, 'special-deposit')) {
+        if (! SpecialOrderShopifyInvoicePaymentIndex::isDepositInvoiceOrder($shopifyOrder)) {
             return false;
         }
 
@@ -126,7 +126,7 @@ final class SpecialOrderCustomerCollectedCadResolver
         string $productName,
         ?string $balanceDue,
     ): bool {
-        if (! SpecialOrderShopifyInvoicePaymentIndex::hasTag($shopifyOrder, 'special-balance')) {
+        if (! SpecialOrderShopifyInvoicePaymentIndex::isBalanceInvoiceOrder($shopifyOrder)) {
             return false;
         }
 
@@ -158,10 +158,21 @@ final class SpecialOrderCustomerCollectedCadResolver
             return false;
         }
 
+        if ($kind === 'deposit') {
+            // New drafts are titled "toys"; legacy drafts used "Deposit — {product}".
+            if (SpecialOrderShopifyInvoiceLineTitle::isDepositLineTitle($lineTitle)) {
+                if (strcasecmp($lineTitle, SpecialOrderShopifyInvoiceLineTitle::DEPOSIT_LINE_TITLE) === 0) {
+                    return true;
+                }
+
+                return str_contains(strtolower($lineTitle), strtolower($productName));
+            }
+
+            return false;
+        }
+
         try {
-            $expected = $kind === 'balance'
-                ? SpecialOrderShopifyInvoiceLineTitle::forBalance($productName)
-                : SpecialOrderShopifyInvoiceLineTitle::forDeposit($productName);
+            $expected = SpecialOrderShopifyInvoiceLineTitle::forBalance($productName);
         } catch (\InvalidArgumentException) {
             return false;
         }

@@ -102,7 +102,7 @@ Stable handles (Shopify Page). Use **`page.<handle>.json`** templates where poss
 | `contact` | `/pages/contact` | Contact | Hours, form, directions fallback | **Theme template exists** | `page.contact` |
 | `preorders` | `/pages/preorders` | Preorders | How store preorders work: deposit, balance, cancellations, supplier limits, split shipments, ETA | **Live**; footer Helpful Info | `page.preorders` |
 | `special-orders` | `/pages/special-orders` | Special Orders | Source from Asia, 5-step process, deposit, 90-day balance, pickup or shipping | **Live**; footer Helpful Info | `page.info` |
-| `pickup-and-shipping` | `/pages/pickup-and-shipping` | Pickup & Shipping | In-store pickup, Canada shipping, tracking, preorder shipments | **Live**; footer Helpful Info | `page.info` |
+| `pickup-and-shipping` | `/pages/pickup-and-shipping` | Pickup & Shipping | In-store pickup; Canada $15 flat; limited-time free ship $100+ automatic (no code); permanent free $200+; tracking; preorder shipments | **Live**; footer Helpful Info | `page.info` |
 | `returns-and-refunds` | `/pages/returns-and-refunds` | Returns & Refunds | Final sale, try-before-you-buy, damage/shipping, consumer rights | **Live**; footer Helpful Info | `page.info` |
 | `new-to-the-shop` | `/pages/new-to-the-shop` | New to Operation V Studio | Ordering, shipping, pickup, account basics | **Not created** | TBD (`page.new-to-the-shop`) |
 | `new-to-gunpla` | `/pages/new-to-gunpla` | New to Gunpla? | Grades (HG-first for adults), tools you need, curated kit links — **not** “Entry Grade for everyone” | **Not created** (404); linked from About draft | TBD |
@@ -157,7 +157,7 @@ Stable handles (Shopify Page). Use **`page.<handle>.json`** templates where poss
 | **Tools & Supplies mega menu — promo slot** (future, optional) | Hand off to airbrush guide | `new-to-airbrushing` |
 | **About page** | Studio + bridge to guides | `new-to-gunpla`, collections |
 | **Footer** | Persistent | About · Contact · guides · policies |
-| **Main navbar (interim)** | **Competition** last (desktop + mobile) | `/pages/model-kit-competition-2026` (event general info). Later this label becomes **Events**. |
+| **Main navbar** | **Upcoming events** last (desktop + mobile) | Mega-menu file-tab (same shell as Model kits / Tools) with a compact content-width panel; label weight matches other top-nav items. **Gunpla Builders Competition & Expo** → `/pages/model-kit-competition-2026`; **Build Weekend - Nov** → `/pages/reserve-your-seats` (`snippets/ovs-header-competition-nav-item.liquid`). |
 | **Announcement bar** | Rare promos | Events, shipping promo — not guides |
 
 **Do not duplicate:** First-time **shop** welcome belongs on homepage or **Getting started**, not inside the Model kits dropdown header.

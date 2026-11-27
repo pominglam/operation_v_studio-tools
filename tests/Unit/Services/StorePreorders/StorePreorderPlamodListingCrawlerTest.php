@@ -14,7 +14,7 @@ it('prefills store closing from plamod preorder offer po due date', function ():
     Carbon::setTestNow(Carbon::parse('2026-10-08 13:05:00', 'America/Toronto'));
 
     $scraper = Mockery::mock(PlamodScraper::class);
-    $scraper->shouldReceive('enrichPreorderPdpFields')
+    $scraper->shouldReceive('enrichPreorderPdpFieldsInteractive')
         ->once()
         ->with(['KOTO-CX037'])
         ->andReturn([
@@ -44,7 +44,7 @@ it('prefills store closing from plamod preorder offer po due date', function ():
 
 it('collects all plamod gallery and description images for store preorder preview', function (): void {
     $scraper = Mockery::mock(PlamodScraper::class);
-    $scraper->shouldReceive('enrichPreorderPdpFields')
+    $scraper->shouldReceive('enrichPreorderPdpFieldsInteractive')
         ->once()
         ->with(['BF24035'])
         ->andReturn([
@@ -75,7 +75,7 @@ it('collects all plamod gallery and description images for store preorder previe
 
 it('upgrades plamod -S thumbnails to full-size urls for staging', function (): void {
     $scraper = Mockery::mock(PlamodScraper::class);
-    $scraper->shouldReceive('enrichPreorderPdpFields')
+    $scraper->shouldReceive('enrichPreorderPdpFieldsInteractive')
         ->once()
         ->with(['BF24035'])
         ->andReturn([

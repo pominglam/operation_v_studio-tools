@@ -29,6 +29,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property \Illuminate\Support\Carbon|null $image_downloaded_at
  * @property \Illuminate\Support\Carbon|null $dropped_at
  * @property \Illuminate\Support\Carbon|null $not_interested_at
+ * @property \Illuminate\Support\Carbon|null $retailer_ordered_at
  * @property \Illuminate\Support\Carbon|null $last_seen_at
  */
 final class PlamodPreorder extends Model
@@ -60,6 +61,7 @@ final class PlamodPreorder extends Model
         'image_downloaded_at',
         'dropped_at',
         'not_interested_at',
+        'retailer_ordered_at',
         'last_seen_at',
     ];
 
@@ -73,6 +75,7 @@ final class PlamodPreorder extends Model
             'image_downloaded_at' => 'datetime',
             'dropped_at' => 'datetime',
             'not_interested_at' => 'datetime',
+            'retailer_ordered_at' => 'datetime',
             'last_seen_at' => 'datetime',
         ];
     }

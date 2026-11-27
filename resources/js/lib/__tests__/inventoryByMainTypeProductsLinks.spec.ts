@@ -20,57 +20,73 @@ describe('inventoryByMainTypeProductsLinks', () => {
         expect(typeToProductsFilter('HG')).toBe('HG');
     });
 
-    it('builds catalog SKU drill-down URLs with main type and type filters', () => {
+    it('builds catalog SKU drill-down URLs with department filters', () => {
         const url = buildInventoryByMainTypeCatalogSkusUrl({
-            mainTypes: ['model kit'],
-            types: ['HG'],
+            departments: ['model kits'],
+            grades: ['HG'],
         });
         expect(url).toContain('/products?');
         expect(url).toContain('filters_from=url');
         expect(url).toContain('archived=active');
-        expect(url).toContain('main_types%5B%5D=model+kit');
-        expect(url).toContain('types%5B%5D=HG');
+        expect(url).not.toContain('store_preorder=');
+        expect(url).toContain('departments%5B%5D=model+kits');
+        expect(url).toContain('grades%5B%5D=HG');
     });
 
-    it('builds drill-down URLs with multiple main types when a type spans buckets', () => {
+    it('builds drill-down URLs with multiple departments when a section spans buckets', () => {
         const url = buildInventoryByMainTypeProductsUrl('catalog_skus', {
-            mainTypes: ['tools', 'supplies', 'paints'],
-            types: ['PAINT'],
+            departments: ['model kits', 'accessories'],
         });
-        expect(url).toContain('main_types%5B%5D=tools');
-        expect(url).toContain('main_types%5B%5D=supplies');
-        expect(url).toContain('main_types%5B%5D=paints');
-        expect(url).toContain('types%5B%5D=PAINT');
+        expect(url).toContain('departments%5B%5D=model+kits');
+        expect(url).toContain('departments%5B%5D=accessories');
+        expect(url).not.toContain('store_preorder=');
     });
 
     it('builds on-hand unique SKU drill-down URLs with available_min=1', () => {
         const url = buildInventoryByMainTypeProductsUrl('skus_on_hand', {
-            mainTypes: ['tools'],
-            types: ['pliers'],
+            departments: ['tools'],
+            workshopShelves: ['pliers'],
         });
         expect(url).toContain('available_min=1');
         expect(url).toContain('archived=active');
-        expect(url).toContain('main_types%5B%5D=tools');
-        expect(url).toContain('types%5B%5D=pliers');
+        expect(url).toContain('departments%5B%5D=tools');
+        expect(url).toContain('workshop_shelves%5B%5D=pliers');
+    });
+
+    it('builds missing-landed drill-down without forcing store_preorder=all', () => {
+        const url = buildInventoryByMainTypeProductsUrl('skus_missing_landed_cost', {
+            departments: ['model kits', 'accessories'],
+        });
+        expect(url).toContain('available_min=1');
+        expect(url).toContain('missing_landed_cost=1');
+        expect(url).not.toContain('store_preorder=');
+        expect(url).toContain('departments%5B%5D=model+kits');
+        expect(url).toContain('departments%5B%5D=accessories');
     });
 
     it('uses merged drill-down filters from report rows', () => {
         const target = drillDownTargetFromReportRow({
             main_type: 'tools',
             type: 'PAINT',
-            drill_down_main_types: ['tools', 'supplies', 'paints'],
+            department: 'tools',
+            drill_down_departments: ['tools', 'supplies', 'paints'],
         });
         expect(target).toEqual({
-            mainTypes: ['tools', 'supplies', 'paints'],
-            types: ['PAINT'],
+            departments: ['tools', 'supplies', 'paints'],
+            productLines: [],
+            workshopShelves: [],
+            grades: [],
+            sublines: [],
+            seriesValues: [],
+            types: [],
         });
     });
 
-    it('builds totals drill-down URLs without main type or type filters', () => {
+    it('builds totals drill-down URLs without department filters', () => {
         const url = buildInventoryByMainTypeCatalogSkusUrl(null);
         expect(url).toContain('filters_from=url');
         expect(url).toContain('archived=active');
-        expect(url).not.toContain('main_types');
+        expect(url).not.toContain('departments');
         expect(url).not.toContain('types');
     });
 });

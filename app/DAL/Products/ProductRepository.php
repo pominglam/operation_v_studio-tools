@@ -240,8 +240,6 @@ interface ProductRepository
      */
     public function updateByUuids(array $uuids, array $updates): int;
 
-    public function flushAll(): void;
-
     /**
      * Override available qty using barcode counts.
      *

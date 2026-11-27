@@ -48,7 +48,9 @@ Polling timer toggles whenever **`selectedId`** active—pauses teardown on rout
 | **Refresh list**                  | `loadList`                                                   |
 | **Cancel batch** cooperative      | `cancel` POST                                                |
 | **Resume** (recrawl batches) | `resume` POST requeues unfinished recrawl items |
-| **Retry failed** (`po_workflow_push_inventory` with failed rows and nothing still running) | Same `resume` POST. Queues a new batch with only the failed products. Images over Shopify's 20MB limit are left out so the rest of that product can finish. |
+| **Retry failed** (`po_workflow_push_inventory`, `push_selected_products_shopify`, `po_workflow_export_shopify_content`, `store_preorder_shopify_push` with failed rows and nothing still running) | Same `resume` POST. Queues a new batch with only the failed products (Shopify push batches reuse the same push scopes as the original batch when possible). PO inventory retries still omit images over Shopify's 20MB limit. |
+| **Retry** (per failed row in **Processed**) | `POST /api/v1/job-batches/{id}/items/{productUuid}/retry` — one SKU/product; opens the new batch when queued. Same batch types as row retry plus `recrawl_selected_products`. |
+| **`push_selected_products_shopify`** (images-only repair from `shopify:media-health-check --repair`, daily `shopify:media-health-daily`, or hourly `shopify:media-repair-from-logs`) | One job per SKU: tunnel lease → clear media → `productSet` files only → wait for READY. |
 
 ## Deep links surfaced elsewhere
 

@@ -530,7 +530,7 @@ const archivedOptions = ref<LabeledFilterOption[]>([
     { value: 'archived', label: 'Archived only' },
 ]);
 const storePreorderOptions = ref<LabeledFilterOption[]>([
-    { value: 'exclude', label: 'Hide open store preorders' },
+    { value: 'exclude', label: 'Hide store preorders (until received)' },
     { value: 'received_once', label: 'Received on PO at least once' },
     { value: 'open', label: 'Open store preorders only' },
     { value: 'all', label: 'All products' },
@@ -1338,6 +1338,23 @@ async function bulkArchive(ids: string[]): Promise<number> {
     });
     await loadFilterOptions();
     return res.data.updated;
+}
+
+type BulkPlamodStockWatchResult = {
+    created: number;
+    skipped_duplicates: string[];
+    skipped_watch_off: string[];
+    skipped_not_plamod: number;
+    skipped_missing_sku: number;
+};
+
+async function bulkPlamodStockWatch(ids: string[]): Promise<BulkPlamodStockWatchResult> {
+    const res = await api.post<BulkPlamodStockWatchResult>(
+        '/api/v1/products/bulk/plamod-stock-watch',
+        { ids },
+    );
+
+    return res.data;
 }
 
 async function bulkUpdate(ids: string[], changes: BulkUpdateProductChanges): Promise<number> {
@@ -2361,12 +2378,14 @@ function applyProductsUrlFilterState(state: ProductsUrlFilterState): void {
     selectedWorkshopShelves.value = [...(state.workshopShelves ?? [])];
     selectedGrades.value = [...(state.grades ?? [])];
     selectedSublines.value = [...(state.sublines ?? [])];
+    selectedSeries.value = [...(state.seriesValues ?? [])];
     archivedFilter.value = state.archived;
     availableMinFilter.value = state.availableMin;
     availableMaxFilter.value = state.availableMax;
     notArrivedFilter.value = state.notArrived;
     notArrivedMinFilter.value = state.notArrivedMin;
     notArrivedIncludeDraftOrders.value = state.notArrivedIncludeDraftOrders;
+    storePreorderFilter.value = state.storePreorder;
     missingLandedCostFilter.value = state.missingLandedCost;
     hasLandedCostFilter.value = state.hasLandedCost;
 }
@@ -3182,6 +3201,7 @@ function resetListState(): void {
                         :on-refresh="load"
                         :on-bulk-delete="bulkDelete"
                         :on-bulk-archive="bulkArchive"
+                        :on-bulk-plamod-stock-watch="bulkPlamodStockWatch"
                         :on-bulk-update="bulkUpdate"
                         :on-bulk-rename-plamod-assets="bulkRenamePlamodAssets"
                         :on-bulk-export-selected="bulkExportSelected"

@@ -23,6 +23,24 @@ final class StorePreorderShopifyShelfPushService
      */
     public function pushOpen(array $uuids = []): StorePreorderShopifyPushResult
     {
+        return $this->pushOpenWithOptions($uuids, $this->optionsWithQuantities());
+    }
+
+    /**
+     * Listing/price/channels sync before auto-close crons — no inventory quantity.
+     *
+     * @param  list<string>  $uuids
+     */
+    public function pushOpenBeforeClose(array $uuids): StorePreorderShopifyPushResult
+    {
+        return $this->pushOpenWithOptions($uuids, ShopifyProductPushOptionsDTO::storePreorderCloseListingPush());
+    }
+
+    /**
+     * @param  list<string>  $uuids
+     */
+    private function pushOpenWithOptions(array $uuids, ShopifyProductPushOptionsDTO $options): StorePreorderShopifyPushResult
+    {
         $offers = $uuids === []
             ? $this->offers->listOpen()
             : $this->offers->findByUuids($uuids);
@@ -41,7 +59,7 @@ final class StorePreorderShopifyShelfPushService
         $pushed = 0;
         $failed = 0;
         $errors = [];
-        foreach ($this->push->push($skus, $this->options()) as $row) {
+        foreach ($this->push->push($skus, $options) as $row) {
             if (($row['action'] ?? '') === 'error') {
                 $failed++;
                 $errors[] = [
@@ -61,7 +79,7 @@ final class StorePreorderShopifyShelfPushService
         return new StorePreorderShopifyPushResult($pushed, $failed, $errors);
     }
 
-    private function options(): ShopifyProductPushOptionsDTO
+    private function optionsWithQuantities(): ShopifyProductPushOptionsDTO
     {
         return new ShopifyProductPushOptionsDTO(
             info: true,

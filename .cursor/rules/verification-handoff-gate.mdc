@@ -17,7 +17,7 @@ alwaysApply: true
 
 If you are about to write completion language and have not re-read this file since the last user message, **stop and read it now.**
 
-The rules already require browser QA, intent contracts, and layout gates (`definition_of_done.mdc`, `intent-and-data-verification.mdc`, `browser-first-mandatory.mdc`, `layout-visual-gate-before-handoff.mdc`). **This file names the recurring failure mode** agents keep falling into despite those rules.
+The rules already require browser QA, intent contracts, layout gates, and visual normalcy (`definition_of_done.mdc`, `intent-and-data-verification.mdc`, `browser-first-mandatory.mdc`, `layout-visual-gate-before-handoff.mdc`, `visual-normalcy-before-handoff.mdc`). **This file names the recurring failure mode** agents keep falling into despite those rules.
 
 **The operator is not QA.** A handoff that passes code/tests/deploy but fails the operator’s stated purpose is **not verified** — it is a process failure.
 
@@ -61,6 +61,8 @@ Before any completion language on user-visible work:
 5. **Negative proof** — Ask: *What would the operator screenshot to show I’m wrong?* If you did not look at that exact thing, you are not done.
 
 6. **Primary action on real data** — Click/type the **same control** the customer uses; compare outcome to the contract (counts, URL, checked state, navigation target).
+
+7. **Visual normalcy** — Full-page (or full affected region) looks **normal** for this site; nothing **new, unexpected, or misplaced** (see **`visual-normalcy-before-handoff.mdc`**). Undiscussed new UI is **flagged to the operator**, not silently shipped.
 
 If any gate is **NO** → fix, re-check, or hand off as **incomplete** with what was not verified. **Do not say verified.**
 

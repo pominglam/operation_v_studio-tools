@@ -159,14 +159,13 @@ async function copyProductNames(): Promise<void> {
                         >, newest within each grade). The storefront collection groups by PO (newest
                         first; multi-PO products use their newest PO), then the same grade order
                         within each received PO (unreceived POs are ignored on the storefront).
-                        Syncs title, description, images, tags, price, status, sales channels (all
-                        publications when published), and available inventory for
+                        Syncs title, description, images, tags, price, status, and sales channels (all
+                        publications when published) for
                         <span class="font-semibold text-slate-900">{{ preview.push_count }}</span>
-                        product(s) at
-                        <span class="font-semibold text-slate-900">{{
-                            preview.location_name ?? preview.location_gid
-                        }}</span
-                        >.
+                        product(s). Model kits only (tools, action bases, and other accessories are
+                        omitted; push those from Products). Shopify inventory quantity is updated only
+                        via
+                        <span class="font-semibold text-slate-900">Apply received</span> on this PO.
                     </div>
                 </div>
 

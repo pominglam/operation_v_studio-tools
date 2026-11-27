@@ -155,6 +155,13 @@ function hasContact(order: ShopifyOrder): boolean {
                                 </a>
                                 <span v-else class="font-medium">{{ order.name ?? '—' }}</span>
                                 <span
+                                    v-if="order.is_customer_first_order"
+                                    class="ml-2 rounded bg-sky-100 px-1.5 py-0.5 text-xs text-sky-900"
+                                    title="Earliest eligible order for this customer in the ERP mirror"
+                                >
+                                    First order
+                                </span>
+                                <span
                                     v-if="order.has_store_preorder"
                                     class="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-900"
                                 >

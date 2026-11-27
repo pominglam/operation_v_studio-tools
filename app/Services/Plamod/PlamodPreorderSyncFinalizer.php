@@ -16,6 +16,7 @@ final class PlamodPreorderSyncFinalizer
         private readonly PlamodPreorderImageService $images,
         private readonly PlamodPreorderMissingImageEnrichService $missingImageEnrich,
         private readonly PlamodPreorderOfferSidecarImportService $offerSidecar,
+        private readonly PlamodRetailerOrderedTabSidecarImportService $retailerOrderedSidecar,
         private readonly PlamodPreorderOfferEnrichService $offerEnrich,
         private readonly PlamodPreorderSyncLogger $logger,
     ) {}
@@ -49,6 +50,11 @@ final class PlamodPreorderSyncFinalizer
         $offersImport = $this->offerSidecar->importFromStoragePath(
             isset($counts['checkpoint_offers_path']) && is_string($counts['checkpoint_offers_path'])
                 ? $counts['checkpoint_offers_path']
+                : null,
+        );
+        $orderedTabImport = $this->retailerOrderedSidecar->importFromStoragePath(
+            isset($counts['checkpoint_ordered_tab_path']) && is_string($counts['checkpoint_ordered_tab_path'])
+                ? $counts['checkpoint_ordered_tab_path']
                 : null,
         );
         $log = $this->logger->updateCounts($log, ['phase' => 'pdp_enrich']);
@@ -86,6 +92,7 @@ final class PlamodPreorderSyncFinalizer
             'images_url_enrich_failed' => $imageEnrich['failed'],
             'offers_imported' => $offersImport['skus'] + $offerEnrich['skus'],
             'offers_sidecar_skus' => $offersImport['skus'],
+            'ordered_tab_sidecar_skus' => $orderedTabImport['skus'],
             'offers_pdp_attempted' => $offerEnrich['attempted'],
             'offers_pdp_skus' => $offerEnrich['skus'],
             'offers_pdp_failed' => $offerEnrich['failed'],

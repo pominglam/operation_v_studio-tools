@@ -78,7 +78,7 @@ final class PurchaseOrderProductMetricsService
             $totalOrdered = max(0, (int) ($row->total_ordered ?? 0));
             $reorderBase = ($maintain ?? 0) - ($available ?? 0) - $notArrived;
             $reorder = max(0, $reorderBase);
-            $totalSold = $totalOrdered - ($available ?? 0);
+            $totalSold = max(0, $totalOrdered - ($available ?? 0));
 
             $latestLanded = $this->money2($row->latest_landed_unit_cost);
             $selling = $this->money2($row->selling_price);

@@ -25,7 +25,16 @@ return [
         /** Relative to storage/app — served atomically after successful generation. */
         'storage_relative_path' => 'feeds/merchant-center.xml',
 
-        'channel_title' => 'Operation V Studio — Google Merchant Center initial batch',
+        'channel_title' => env(
+            'MERCHANT_CENTER_DIRECT_FEED_CHANNEL_TITLE',
+            'Operation V Studio — Google Merchant Center model kits',
+        ),
+
+        /** When true, membership = initial 100 CSV + all additional eligible model kits. */
+        'expand_model_kits' => filter_var(
+            env('MERCHANT_CENTER_DIRECT_FEED_EXPAND_MODEL_KITS', false),
+            FILTER_VALIDATE_BOOL,
+        ),
         'schedule_time' => env('MERCHANT_CENTER_DIRECT_FEED_SCHEDULE_TIME', '04:00'),
 
         /** Google image limits — feed-only CDN transforms; storefront media unchanged. */

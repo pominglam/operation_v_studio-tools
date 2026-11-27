@@ -17,6 +17,9 @@ use Illuminate\Database\Eloquent\Model;
  * @property string|null $manufacturer
  * @property string|null $category
  * @property string|null $price_stock
+ * @property bool|null $pdp_orderable
+ * @property int|null $pdp_available_qty
+ * @property \Illuminate\Support\Carbon|null $pdp_checked_at
  * @property string|null $source_image_url
  * @property string|null $plamod_pdp_url
  * @property \Illuminate\Support\Carbon|null $last_seen_at
@@ -35,6 +38,9 @@ final class PlamodInstockItem extends Model
         'manufacturer',
         'category',
         'price_stock',
+        'pdp_orderable',
+        'pdp_available_qty',
+        'pdp_checked_at',
         'source_image_url',
         'plamod_pdp_url',
         'last_seen_at',
@@ -45,6 +51,9 @@ final class PlamodInstockItem extends Model
     protected $casts = [
         'release_date' => 'date',
         'price_stock' => 'decimal:2',
+        'pdp_orderable' => 'boolean',
+        'pdp_available_qty' => 'integer',
+        'pdp_checked_at' => 'datetime',
         'last_seen_at' => 'datetime',
         'sync_log_id' => 'integer',
     ];

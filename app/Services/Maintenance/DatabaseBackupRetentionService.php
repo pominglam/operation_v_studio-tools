@@ -63,11 +63,34 @@ final class DatabaseBackupRetentionService
 
         $keep = [];
 
+        $dedupeRecentByDay = filter_var(
+            config('database_backup.retention.recent_deduplicate_by_day', true),
+            FILTER_VALIDATE_BOOL,
+        );
+
+        /** @var array<string, DatabaseBackup> $newestRecentPerDay */
+        $newestRecentPerDay = [];
         foreach ($backups as $backup) {
             $created = Carbon::parse($backup->created_at);
-            if ($created->greaterThanOrEqualTo($recentCutoff)) {
-                $keep[$backup->uuid] = true;
+            if ($created->lessThan($recentCutoff)) {
+                continue;
             }
+
+            if (! $dedupeRecentByDay) {
+                $keep[$backup->uuid] = true;
+
+                continue;
+            }
+
+            $dayKey = $created->toDateString();
+            if (! isset($newestRecentPerDay[$dayKey])
+                || $created->greaterThan(Carbon::parse($newestRecentPerDay[$dayKey]->created_at))) {
+                $newestRecentPerDay[$dayKey] = $backup;
+            }
+        }
+
+        foreach ($newestRecentPerDay as $backup) {
+            $keep[$backup->uuid] = true;
         }
 
         $older = $backups->filter(function (DatabaseBackup $backup) use ($recentCutoff, $weeklyCutoff): bool {

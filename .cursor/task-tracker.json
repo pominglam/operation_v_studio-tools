@@ -50,6 +50,11 @@
             "last_completed": null,
             "interval_days": null,
             "description": "Phase 9.4 deferred: add top-level Getting started placeholder nav + content pages when ready. See docs/requirements/tools-supplies-classification.md §1 and Phase 10."
+        },
+        "legacy_taxonomy_cleanup_main_type_type_brand": {
+            "last_completed": null,
+            "interval_days": null,
+            "description": "Planned cleanup: drop products.main_type, products.type, products.brand after canonical taxonomy owns all consumers. Scope excludes vendor and grade/series/scale. Plan: docs/requirements/legacy-taxonomy-cleanup-main-type-type-brand.md. Resume: personal store legacy-taxonomy-cleanup-resume.md"
         }
     }
 }

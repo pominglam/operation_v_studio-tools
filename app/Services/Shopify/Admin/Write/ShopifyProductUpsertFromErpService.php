@@ -15,9 +15,12 @@ use App\Services\Products\ShopifyContentExportService;
 use App\Services\Shopify\Admin\GraphQl\ShopifyAdminGraphQlMutations;
 use App\Services\Storefront\ModelKitStorefrontIndexPokeService;
 use App\Services\StorePreorders\StorePreorderShopifyPushOverride;
+use App\Services\StorePreorders\StorePreorderStorefrontEligibility;
 use App\Support\Products\ProductHoldQty;
 use App\Support\Shopify\ShopifyProductCatalogMetafields;
+use App\Support\Shopify\ShopifyProductPublicationContract;
 use App\Support\Shopify\ShopifyProductTaxonomyMetafields;
+use App\Support\Shopify\ShopifyPublicVendorResolver;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -72,7 +75,7 @@ final class ShopifyProductUpsertFromErpService
         $mirror = $this->upsertableMirror($product);
         $storedHandle = is_string($product->handle) ? trim($product->handle) : '';
         $isUpdate = $mirror !== null;
-        if (! $isUpdate && $storedHandle !== '') {
+        if (! $isUpdate && $storedHandle !== '' && $this->mirrorRefresh->hasLiveProductByHandle($storedHandle)) {
             throw new \InvalidArgumentException(sprintf(
                 'Product %s has handle %s but no Shopify mirror (ACTIVE/DRAFT). Run product sync or pull handles first.',
                 (string) $product->sku,
@@ -123,14 +126,43 @@ final class ShopifyProductUpsertFromErpService
      */
     private function upsertableMirror(Product $product): ?array
     {
-        $mirror = $this->mirrorBySku->resolve((string) $product->sku);
-        $storedHandle = is_string($product->handle) ? trim($product->handle) : '';
-        if (($mirror === null || ! $this->mirrorBySku->isUpsertableMirror($mirror)) && $storedHandle !== '') {
-            $this->mirrorRefresh->tryLinkBySku((string) $product->sku);
-            $mirror = $this->mirrorBySku->resolve((string) $product->sku);
+        $mirror = $this->resolveMirrorWithAutoLink($product);
+
+        return $mirror !== null && $this->mirrorBySku->isUpsertableMirror($mirror) ? $mirror : null;
+    }
+
+    /**
+     * @return array{
+     *   product_gid: string,
+     *   variant_gid: string,
+     *   inventory_item_gid: string|null,
+     *   shopify_handle: string|null,
+     *   shopify_status: string|null
+     * }|null
+     */
+    private function resolveMirrorWithAutoLink(Product $product): ?array
+    {
+        $sku = (string) $product->sku;
+        $mirror = $this->mirrorBySku->resolve($sku);
+        if ($mirror !== null && $this->mirrorBySku->isUpsertableMirror($mirror)) {
+            return $mirror;
         }
-        if ($mirror === null || ! $this->mirrorBySku->isUpsertableMirror($mirror)) {
-            return null;
+
+        $storedHandle = is_string($product->handle) ? trim($product->handle) : '';
+        if ($storedHandle === '') {
+            return $mirror;
+        }
+
+        $this->mirrorRefresh->tryLinkBySku($sku);
+        $mirror = $this->mirrorBySku->resolve($sku);
+        if ($mirror !== null && $this->mirrorBySku->isUpsertableMirror($mirror)) {
+            return $mirror;
+        }
+
+        $this->mirrorRefresh->tryLinkByHandle($storedHandle);
+        $mirror = $this->mirrorBySku->resolve($sku);
+        if ($mirror !== null && $this->mirrorBySku->isUpsertableMirror($mirror)) {
+            return $mirror;
         }
 
         return $mirror;
@@ -164,14 +196,10 @@ final class ShopifyProductUpsertFromErpService
             $this->scopeGuard->assertWriteInventoryScope();
         }
 
-        $mirror = $this->mirrorBySku->resolve((string) $product->sku);
-        $storedHandle = is_string($product->handle) ? trim($product->handle) : '';
-        if (($mirror === null || ! $this->mirrorBySku->isUpsertableMirror($mirror)) && $storedHandle !== '') {
-            $this->mirrorRefresh->tryLinkBySku((string) $product->sku);
-            $mirror = $this->mirrorBySku->resolve((string) $product->sku);
-        }
+        $mirror = $this->resolveMirrorWithAutoLink($product);
 
         $isUpdate = $mirror !== null && $this->mirrorBySku->isUpsertableMirror($mirror);
+        $storedHandle = is_string($product->handle) ? trim($product->handle) : '';
         $forgotStaleMirror = false;
 
         if ($isUpdate && $mirror !== null) {
@@ -184,7 +212,7 @@ final class ShopifyProductUpsertFromErpService
             $forgotStaleMirror = true;
         }
 
-        if ($storedHandle !== '' && ! $forgotStaleMirror) {
+        if ($storedHandle !== '' && ! $forgotStaleMirror && $this->mirrorRefresh->hasLiveProductByHandle($storedHandle)) {
             throw new \InvalidArgumentException(sprintf(
                 'Product %s has handle %s but no Shopify mirror (ACTIVE/DRAFT). Run product sync or pull handles first.',
                 (string) $product->sku,
@@ -342,6 +370,7 @@ final class ShopifyProductUpsertFromErpService
             'handle' => $handle,
             'mode' => $mode,
             'images' => count(is_array($productSet['files'] ?? null) ? $productSet['files'] : []),
+            'quantities' => $options->quantities,
         ]);
 
         ShopifyProductSetPayloadValidator::assertValid($productSet);
@@ -470,7 +499,13 @@ final class ShopifyProductUpsertFromErpService
                 ],
             ];
         } elseif (! $isUpdate) {
-            $variant['inventoryItem'] = ['tracked' => false];
+            // Content-only create still tracks stocked catalog SKUs; qty follows via Apply received.
+            // Store preorders keep uncapped = untracked even when quantities are skipped.
+            if ($storePreorder !== null) {
+                $storePreorder->applyInventory($variant, $locationGid);
+            } else {
+                $variant['inventoryItem'] = ['tracked' => true];
+            }
         }
 
         if ($options->images && $files !== []) {
@@ -494,11 +529,26 @@ final class ShopifyProductUpsertFromErpService
             $productSet['title'] = $shopifyTitle;
             $prefix = $storePreorder?->descriptionPrefixHtml() ?? '';
             $productSet['descriptionHtml'] = $prefix.$this->contentExport->bodyHtmlForProduct($product);
-            $productType = $storePreorder !== null
+            // Open / never-received shells use Pre-order. Graduated (closed + PO-received) kits
+            // must not keep a stale Pre-order type or listings stay on Preorder closed.
+            $exposeStorePreorder = app(StorePreorderStorefrontEligibility::class)
+                ->shouldExposeAsStorePreorder($product);
+            $productType = $exposeStorePreorder
                 ? 'Pre-order'
                 : trim((string) ($product->type ?? ''));
+            if ($productType !== '' && strcasecmp($productType, 'Pre-order') === 0 && ! $exposeStorePreorder) {
+                $productType = '';
+            }
             if ($productType !== '') {
                 $productSet['productType'] = $productType;
+            } elseif ($isUpdate && ! $exposeStorePreorder) {
+                $productSet['productType'] = trim((string) ($product->department ?? 'Model Kit'));
+            }
+
+            $publicVendor = ShopifyPublicVendorResolver::forProduct($product);
+            if ($publicVendor !== null) {
+                ShopifyProductPublicationContract::assertPublicVendor($publicVendor, 'productSet.vendor');
+                $productSet['vendor'] = $publicVendor;
             }
         }
 
@@ -517,9 +567,13 @@ final class ShopifyProductUpsertFromErpService
         if ($options->info || ! $isUpdate) {
             $metafields = ShopifyProductTaxonomyMetafields::forProductSet($product);
             $metafields = [...$metafields, ...$this->catalogMetafields->forProductSet($product)];
-            $offerMetafields = StorePreorderShopifyPushOverride::forAnyProduct($product);
-            if ($offerMetafields !== null) {
-                $metafields = [...$metafields, ...$offerMetafields->metafields()];
+            // Open offers (and closed never-received shells) keep deposit metafields.
+            // Closed + PO-received kits graduate to retail; do not rewrite preorder metafields.
+            if (app(StorePreorderStorefrontEligibility::class)->shouldExposeAsStorePreorder($product)) {
+                $offerMetafields = StorePreorderShopifyPushOverride::forAnyProduct($product);
+                if ($offerMetafields !== null) {
+                    $metafields = [...$metafields, ...$offerMetafields->metafields()];
+                }
             }
             if ($metafields !== []) {
                 $productSet['metafields'] = $metafields;

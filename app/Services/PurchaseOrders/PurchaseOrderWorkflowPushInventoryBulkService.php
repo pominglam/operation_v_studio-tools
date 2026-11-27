@@ -40,7 +40,7 @@ final class PurchaseOrderWorkflowPushInventoryBulkService
             return;
         }
 
-        $options = ShopifyProductPushOptionsDTO::allEnabled();
+        $options = ShopifyProductPushOptionsDTO::poWorkflowLatestArrivalsPush();
         $locationGid = is_string($context['location_gid'] ?? null) ? $context['location_gid'] : '';
         /** @var list<string> $uuids */
         $uuids = is_array($context['product_uuids'] ?? null) ? array_values($context['product_uuids']) : [];

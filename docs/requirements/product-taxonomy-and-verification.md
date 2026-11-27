@@ -18,7 +18,7 @@ All taxonomy fields are nullable unless noted.
 
 | Field | Meaning | Examples |
 | --- | --- | --- |
-| `department` | Broad store department; replaces `main_type` | `model kits`, `tools`, `supplies`, `figures`, `accessories`, `misc` |
+| `department` | Broad store department; replaces `main_type` | `model kits`, `tools`, `supplies`, `figures`, `accessories`, `misc`, `tcg` |
 | `manufacturer` | Company that made the product | `Bandai Spirits`, `Kotobukiya`, `Good Smile Company` |
 | `franchise` | Customer-recognized IP or world | `Gundam`, `Pokémon`, `Evangelion` |
 | `product_line` | Official commercial product line | `Gunpla`, `Pokémon Plamo Collection`, `30 Minutes Missions`, `MODEROID` |
@@ -34,8 +34,21 @@ All taxonomy fields are nullable unless noted.
 - **`figures`** — pre-assembled, non-kit collectibles (e.g. CCS Toys). No grade/subline; optional franchise and scale.
 - **`misc` + `product_line: Keychains`** — rubber mascot / keychain merchandise under storefront **Miscellaneous** (not model kits). Includes CHARZAKU-KUN / GUNPLA-KUN / ZAKUPLA-KUN **3D rubber mascot keychains**. The buildable **1/1 …-KUN DX SET** kits stay `model kits` / Gunpla-kun.
 - **`accessories`** — buildable model kit add-ons (action bases, option parts, detail parts). Distinct from figures and T&S supplies.
+- **`tcg`** — trading card games (e.g. Bandai Gundam Card Game). Manufacturer may still be `Bandai Spirits`; not model kits and not POS kit mix-and-match.
+- **Gundam Assemble** — tabletop / assemble game line. Do **not** auto-classify as `model kits` (leave alone until a dedicated tabletop rule exists).
 
-`vendor` remains the supplier and is not taxonomy.
+### Bandai catalog classifier (ongoing)
+
+`ProductBandaiCatalogClassifier` + `products:apply-bandai-catalog-taxonomy` fill **empty** `manufacturer` / `department` (and Action Base `accessory_kind`) from title/SKU rules:
+
+| Signal | manufacturer | department |
+| --- | --- | --- |
+| Gunpla / Bandai grade kits, 30 Minutes Label, Pokémon Model Kit | `Bandai Spirits` | `model kits` |
+| Action Base | `Bandai Spirits` | `accessories` (`display_stand`) |
+| Gundam Card Game (`GUNDAM CG`, `GN-BJP*`) | `Bandai Spirits` | `tcg` |
+| Gundam Assemble | skipped | unchanged |
+
+`vendor` remains the supplier and is not taxonomy. Never copy supplier into manufacturer.
 
 ### Semantics
 

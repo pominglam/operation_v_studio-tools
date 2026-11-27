@@ -12,6 +12,8 @@ const {
   searchRetailerPreorders,
   resetPlamodScraperSessions,
   enrichPreorderPdpFields,
+  checkPlamodWatchPdps,
+  listPlamodFutureArrivals,
   ensureLoggedInQuick,
   ensureOnRetailerPdp,
 } = require('./src/plamod');
@@ -20,6 +22,7 @@ const {
   restockVerifyCart,
   readRestockCartProgress,
 } = require('./src/plamod-restock-cart');
+const { reconcileRetailerPurchaseOrders } = require('./src/plamod-retailer-orders');
 
 function readJson(req) {
   return new Promise((resolve, reject) => {
@@ -64,6 +67,10 @@ async function withTimeout(promise, timeoutMs) {
 
 const port = Number.parseInt(process.env.PORT || '3001', 10);
 const requestTimeoutMs = Number.parseInt(process.env.PLAMOD_REQUEST_TIMEOUT_MS || '360000', 10);
+const interactiveEnrichTimeoutMs = Number.parseInt(
+  process.env.PLAMOD_INTERACTIVE_ENRICH_TIMEOUT_MS || '120000',
+  10,
+);
 const preorderHubTimeoutMs = Number.parseInt(process.env.PLAMOD_PREORDER_HUB_TIMEOUT_MS || '900000', 10);
 const instockMergedTimeoutMs = Number.parseInt(process.env.PLAMOD_INSTOCK_MERGED_TIMEOUT_MS || '10800000', 10);
 const restockCartTimeoutMs = Number.parseInt(process.env.PLAMOD_RESTOCK_CART_TIMEOUT_MS || '7200000', 10);
@@ -86,9 +93,12 @@ const server = http.createServer(async (req, res) => {
           'POST /search-retailer-preorders',
           'POST /reset-scraper-sessions',
           'POST /enrich-preorder-pdp-fields',
+          'POST /check-watch-pdps',
+          'POST /list-future-arrivals',
           'POST /restock-add-to-cart',
           'POST /restock-verify-cart',
           'GET /restock-cart-progress',
+          'POST /reconcile-retailer-purchase-orders',
         ],
       });
     }
@@ -292,21 +302,73 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && req.url === '/enrich-preorder-pdp-fields') {
       const payload = await readJson(req);
       const skus = Array.isArray(payload.skus) ? payload.skus : [];
+      const interactive = payload.interactive === true;
       const started = Date.now();
       // eslint-disable-next-line no-console
-      console.log(`[plamod] enrich-preorder-pdp-fields start count=${skus.length}`);
+      console.log(
+        `[plamod] enrich-preorder-pdp-fields start count=${skus.length} interactive=${interactive}`,
+      );
 
       try {
-        const out = await withTimeout(enrichPreorderPdpFields(skus), requestTimeoutMs);
+        const out = await withTimeout(
+          enrichPreorderPdpFields(skus, { bypassQueue: interactive }),
+          interactive ? interactiveEnrichTimeoutMs : requestTimeoutMs,
+        );
         // eslint-disable-next-line no-console
         console.log(
-          `[plamod] enrich-preorder-pdp-fields end ok=${Boolean(out?.ok)} enriched=${out?.enriched ?? 0} ms=${Date.now() - started}`,
+          `[plamod] enrich-preorder-pdp-fields end ok=${Boolean(out?.ok)} enriched=${out?.enriched ?? 0} bypass=${Boolean(out?.bypass_queue)} ms=${Date.now() - started}`,
         );
         return sendJson(res, 200, out);
       } catch (e) {
         // eslint-disable-next-line no-console
         console.log(`[plamod] enrich-preorder-pdp-fields error msg=${String(e?.message || 'Unknown error')} ms=${Date.now() - started}`);
         return sendJson(res, 200, { ok: false, error_message: String(e?.message || 'Unknown error'), duration_ms: Date.now() - started });
+      }
+    }
+
+    if (req.method === 'POST' && req.url === '/check-watch-pdps') {
+      const payload = await readJson(req);
+      const pdpUrls = Array.isArray(payload.pdp_urls) ? payload.pdp_urls : [];
+      const started = Date.now();
+      // eslint-disable-next-line no-console
+      console.log(`[plamod] check-watch-pdps start count=${pdpUrls.length}`);
+
+      try {
+        const out = await withTimeout(checkPlamodWatchPdps(pdpUrls), requestTimeoutMs);
+        // eslint-disable-next-line no-console
+        console.log(
+          `[plamod] check-watch-pdps end ok=${Boolean(out?.ok)} checked=${out?.checked ?? 0} ms=${Date.now() - started}`,
+        );
+        return sendJson(res, 200, out);
+      } catch (e) {
+        // eslint-disable-next-line no-console
+        console.log(`[plamod] check-watch-pdps error msg=${String(e?.message || 'Unknown error')} ms=${Date.now() - started}`);
+        return sendJson(res, 200, { ok: false, error_message: String(e?.message || 'Unknown error'), duration_ms: Date.now() - started });
+      }
+    }
+
+    if (req.method === 'POST' && req.url === '/list-future-arrivals') {
+      const started = Date.now();
+      // eslint-disable-next-line no-console
+      console.log('[plamod] list-future-arrivals start');
+
+      try {
+        const out = await withTimeout(listPlamodFutureArrivals(), requestTimeoutMs);
+        // eslint-disable-next-line no-console
+        console.log(
+          `[plamod] list-future-arrivals end ok=${Boolean(out?.ok)} batches=${out?.batches?.length ?? 0} ms=${Date.now() - started}`,
+        );
+        return sendJson(res, 200, out);
+      } catch (e) {
+        // eslint-disable-next-line no-console
+        console.log(
+          `[plamod] list-future-arrivals error msg=${String(e?.message || 'Unknown error')} ms=${Date.now() - started}`,
+        );
+        return sendJson(res, 200, {
+          ok: false,
+          error_message: String(e?.message || 'Unknown error'),
+          duration_ms: Date.now() - started,
+        });
       }
     }
 
@@ -364,6 +426,36 @@ const server = http.createServer(async (req, res) => {
       } catch (e) {
         // eslint-disable-next-line no-console
         console.log(`[plamod] restock-verify-cart error msg=${String(e?.message || 'Unknown error')} ms=${Date.now() - started}`);
+        return sendJson(res, 200, {
+          ok: false,
+          error_message: String(e?.message || 'Unknown error'),
+          duration_ms: Date.now() - started,
+        });
+      }
+    }
+
+    if (req.method === 'POST' && req.url === '/reconcile-retailer-purchase-orders') {
+      const payload = await readJson(req);
+      const probeOrderIds = Array.isArray(payload.probe_order_ids) ? payload.probe_order_ids : [];
+      const started = Date.now();
+      // eslint-disable-next-line no-console
+      console.log(`[plamod] reconcile-retailer-purchase-orders start probe=${probeOrderIds.length}`);
+
+      try {
+        const out = await withTimeout(
+          reconcileRetailerPurchaseOrders({ probe_order_ids: probeOrderIds }),
+          Number.parseInt(process.env.PLAMOD_PO_RECONCILE_TIMEOUT_MS || '900000', 10),
+        );
+        // eslint-disable-next-line no-console
+        console.log(
+          `[plamod] reconcile-retailer-purchase-orders end ok=${Boolean(out?.ok)} ms=${Date.now() - started}`,
+        );
+        return sendJson(res, 200, out);
+      } catch (e) {
+        // eslint-disable-next-line no-console
+        console.log(
+          `[plamod] reconcile-retailer-purchase-orders error msg=${String(e?.message || 'Unknown error')} ms=${Date.now() - started}`,
+        );
         return sendJson(res, 200, {
           ok: false,
           error_message: String(e?.message || 'Unknown error'),

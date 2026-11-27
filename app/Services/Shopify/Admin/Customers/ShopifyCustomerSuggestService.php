@@ -4,66 +4,96 @@ declare(strict_types=1);
 
 namespace App\Services\Shopify\Admin\Customers;
 
-use App\Models\Shopify\ShopifyCustomer;
-use App\Services\Shopify\Admin\Sync\ShopifyCustomerMirrorFreshnessService;
-use App\Services\Shopify\Admin\Sync\ShopifyErpSyncCoordinator;
-use Illuminate\Support\Collection;
+use App\Contracts\Shopify\ShopifyAdminGraphQlClientInterface;
+use App\Exceptions\Shopify\ShopifyGraphQlException;
+use App\Services\Shopify\Admin\GraphQl\ShopifyAdminGraphQlQueries;
+use App\Services\Shopify\Admin\Support\ShopifyGraphQlNodeParser;
 
 final class ShopifyCustomerSuggestService
 {
     public function __construct(
-        private readonly ShopifyCustomerMirrorFreshnessService $freshness,
-        private readonly ShopifyErpSyncCoordinator $syncCoordinator,
+        private readonly ShopifyAdminGraphQlClientInterface $client,
     ) {}
 
     /**
+     * Live Shopify Admin search (no local customer mirror refresh).
+     *
      * @return list<array{gid: string, display_name: string|null, email: string|null, legacy_numeric_id: string|null}>
      */
     public function suggest(string $query, int $limit = 8): array
     {
-        $this->ensureMirrorFresh();
-
         $query = trim($query);
         if ($query === '') {
             return [];
         }
 
         $limit = max(1, min(20, $limit));
-        $terms = preg_split('/\s+/', mb_strtolower($query)) ?: [];
-        $terms = array_values(array_filter($terms, static fn (string $term): bool => $term !== ''));
+        $shopifyQuery = $this->shopifySearchQuery($query);
 
-        /** @var Collection<int, ShopifyCustomer> $rows */
-        $rows = ShopifyCustomer::query()
-            ->where(static function ($builder) use ($query, $terms): void {
-                $builder->where('email', 'like', '%'.$query.'%')
-                    ->orWhere('display_name', 'like', '%'.$query.'%');
+        $response = $this->client->query(ShopifyAdminGraphQlQueries::CUSTOMERS_SEARCH, [
+            'first' => $limit,
+            'query' => $shopifyQuery,
+        ]);
 
-                foreach ($terms as $term) {
-                    $builder->orWhere('email', 'like', '%'.$term.'%')
-                        ->orWhere('display_name', 'like', '%'.$term.'%');
-                }
-            })
-            ->orderByDesc('customer_created_at')
-            ->limit($limit)
-            ->get();
+        $nodes = $response['data']['customers']['nodes'] ?? null;
+        if (! is_array($nodes)) {
+            throw new ShopifyGraphQlException('Shopify customers search response missing nodes.');
+        }
 
-        return $rows->map(static fn (ShopifyCustomer $customer): array => [
-            'gid' => (string) $customer->gid,
-            'display_name' => $customer->display_name,
-            'email' => $customer->email,
-            'legacy_numeric_id' => $customer->legacy_numeric_id,
-        ])->all();
+        $items = [];
+        foreach ($nodes as $node) {
+            if (! is_array($node)) {
+                continue;
+            }
+
+            $mapped = $this->mapNode($node);
+            if ($mapped !== null) {
+                $items[] = $mapped;
+            }
+        }
+
+        return $items;
     }
 
-    private function ensureMirrorFresh(): void
+    private function shopifySearchQuery(string $query): string
     {
-        if ($this->freshness->isFresh()) {
-            return;
+        if (str_contains($query, '@')) {
+            return 'email:'.str_replace('"', '\\"', $query);
         }
 
-        $log = $this->syncCoordinator->sync('customers');
-        if ($log->status !== 'completed') {
-            throw new \RuntimeException('Shopify customer sync failed. Try again from Maintenance.');
+        $parts = preg_split('/\s+/', $query) ?: [];
+        $parts = array_values(array_filter(array_map('trim', $parts), static fn (string $p): bool => $p !== ''));
+        if (count($parts) === 1) {
+            return $parts[0];
         }
+
+        return implode(' ', array_map(static fn (string $p): string => str_replace('"', '\\"', $p), $parts));
+    }
+
+    /**
+     * @param  array<string, mixed>  $node
+     * @return array{gid: string, display_name: string|null, email: string|null, legacy_numeric_id: string|null}|null
+     */
+    private function mapNode(array $node): ?array
+    {
+        $gid = isset($node['id']) && is_string($node['id']) ? trim($node['id']) : '';
+        if ($gid === '') {
+            return null;
+        }
+
+        $email = null;
+        $dea = $node['defaultEmailAddress'] ?? null;
+        if (is_array($dea) && isset($dea['emailAddress']) && is_string($dea['emailAddress'])) {
+            $email = trim($dea['emailAddress']);
+        }
+
+        return [
+            'gid' => $gid,
+            'display_name' => isset($node['displayName']) && is_string($node['displayName'])
+                ? trim($node['displayName'])
+                : null,
+            'email' => $email !== '' ? $email : null,
+            'legacy_numeric_id' => ShopifyGraphQlNodeParser::legacyString($node['legacyResourceId'] ?? null),
+        ];
     }
 }

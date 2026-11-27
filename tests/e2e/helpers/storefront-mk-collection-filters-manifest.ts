@@ -143,6 +143,9 @@ export type MkPrefilterStabilityCase = {
 
     expectOnPhotoBadgeMin?: number;
 
+    /** Visible cards with a non-empty .card__media img src (blank photo box regression). */
+    expectProductImagesMin?: number;
+
     requireFullIndex?: boolean;
 
     requireIndexFromCache?: boolean;
@@ -191,6 +194,8 @@ export type MkFiltersManifest = {
 
         expectNoVisibleText?: string[];
 
+        needsPreorderFullFixture?: boolean;
+
         expectCardCtas?: Array<{
 
             titleContains: string;
@@ -208,6 +213,44 @@ export type MkFiltersManifest = {
         path: string;
 
         cta: string;
+
+        expectClickWorks?: boolean;
+
+        expectDisabled?: boolean;
+
+        needsPreorderFullFixture?: boolean;
+
+    }>;
+
+    listingCtaMatrixCases?: Array<{
+
+        id: string;
+
+        surface: 'plp' | 'pdp' | 'search';
+
+        state: 'add_to_cart' | 'sold_out' | 'preorder' | 'preorder_full' | 'preorder_closed';
+
+        name: string;
+
+        path: string;
+
+        gridSelector?: string;
+
+        waitForMkFilters?: boolean;
+
+        requireFullIndex?: boolean;
+
+        titleContains?: string;
+
+        cta: string;
+
+        expectClickWorks?: boolean;
+
+        expectDisabled?: boolean;
+
+        needsPreorderFullFixture?: boolean;
+
+        expectOnPhotoBadgeSelector?: string;
 
     }>;
 
@@ -238,6 +281,8 @@ export type MkFiltersManifest = {
         expectOpenMgsdCta: string;
 
         expectOpenMgsdOnPhotoBadgeSelector: string;
+
+        expectOpenMgsdNeedsFixture?: boolean;
 
         expectMinVisibleProducts: number;
 

@@ -15,11 +15,11 @@ final class AirbrushProductResolver
             return false;
         }
 
-        if (in_array($sku, ['PT-AB', 'AB-D03', 'AB-D05', 'MS-B50', 'PM-001'], true)) {
+        if (in_array($sku, ['PT-AB', 'AB-D03', 'AB-D05', 'MS-B50', 'PM-001', '40867'], true)) {
             return true;
         }
 
-        if (preg_match('/^GHAD-/', $sku) === 1) {
+        if (preg_match('/^GHAD-/', $sku) === 1 || preg_match('/^GHPM-/', $sku) === 1) {
             return true;
         }
 
@@ -37,7 +37,7 @@ final class AirbrushProductResolver
 
         $sku = strtoupper(trim((string) $product->sku));
 
-        if ($sku === 'PT-AB' || preg_match('/^GHAD-/', $sku) === 1) {
+        if ($sku === 'PT-AB' || $sku === '40867' || preg_match('/^GHAD-/', $sku) === 1 || preg_match('/^GHPM-/', $sku) === 1) {
             return 'tool';
         }
 

@@ -31,6 +31,14 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
         description:
             'Identified Shopify customers: month-by-month New vs returning (chart + table), AOV, store-rhythm cadence, and store-quintile RFM.',
     },
+    {
+        id: 'taxonomy-census',
+        routeName: 'reports-taxonomy-census',
+        path: '/reports/taxonomy-census',
+        label: 'Taxonomy census',
+        description:
+            'Canonical taxonomy value counts for published catalogue (department, manufacturer, franchise, lines, grades, T&S facets). Excludes vendor and legacy fields.',
+    },
 ];
 
 export function reportDefinitionForRouteName(

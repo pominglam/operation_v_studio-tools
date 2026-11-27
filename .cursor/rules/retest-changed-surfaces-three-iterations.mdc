@@ -1,0 +1,45 @@
+---
+description: After finishing changes, retest every changed surface for at least 3 fix/retest iterations; never hand off pretending quality when bugs remain.
+alwaysApply: true
+---
+
+# Retest changed surfaces — 3 iterations (mandatory)
+
+**Do not pretend everything is good.** After implementation is “done”, you must go back and retest **everything you changed** (and every case the operator reported in this task). If a bug is found, fix it and retest again. Repeat for **at least 3 iterations**.
+
+## When this applies
+
+Any task that changes user-visible behavior, storefront/theme, SPA UI, APIs the SPA reads, or regressions the operator reported with screenshots/URLs.
+
+## Required loop (minimum 3)
+
+After the first implementation pass:
+
+1. **Iteration 1** — Retest the full set of changed / reported cases on the real path (browser for UI/storefront; e2e/manifest when required). Record pass/fail per case.
+2. **If any fail** — Fix, push/deploy as needed, then **Iteration 2** retest of the **full set** again (not only the failing case).
+3. **Iteration 3** — Full-set retest again after Iteration 2 fixes (or after a clean Iteration 1/2 if nothing failed).
+4. If bugs remain after 3 iterations — **stop and tell the operator**. List remaining fails with URL/evidence. Do **not** say verified / done / fixed as if clean.
+
+## What “full set” means
+
+- Every URL / query / control the operator showed or named in this task
+- Every new or changed manifest / e2e case added for this task
+- Sibling surfaces touched by the same change (e.g. product-token search: images **and** CTAs **and** pagination **and** count purity)
+
+## Forbidden
+
+- One green e2e case as proof the whole search/UI area is fine
+- Skipping visual checks (images, layout, CTAs) when the bug report was visual
+- Handoff language (`verified`, `fixed`, `looks good`) while known fails remain
+- Stopping after fixing one bug without re-running the rest of the regression set
+
+## Handoff
+
+Include a short **Retest iterations** note: how many loops ran, which cases passed, and any **remaining bugs** (honest). UI work still requires **`### Layout verification`** per `layout-visual-gate-before-handoff.mdc`.
+
+## Related
+
+- `rigorous-qa-before-handoff.mdc`
+- `verification-handoff-gate.mdc`
+- `bug-check-before-return.mdc`
+- `visual-normalcy-before-handoff.mdc`

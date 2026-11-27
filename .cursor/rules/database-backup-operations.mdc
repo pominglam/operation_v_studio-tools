@@ -26,11 +26,11 @@ Lean prod may be a **single Docker MySQL** on the developer machine. App backups
 
 Configured in `config/database_backup.php` (override via `.env`):
 
-- **Recent window**: keep **every** backup from the last **14 days** (`DB_BACKUP_RETENTION_RECENT_DAYS`).
-- **Weekly history**: for backups older than the recent window but within **180 days** (`DB_BACKUP_RETENTION_WEEKLY_DAYS`), keep **one backup per ISO week** (newest in each week).
-- **Safety floor**: never purge below the **5** most recent backups (`DB_BACKUP_RETENTION_MINIMUM`), even if older than 180 days.
+- **Recent window**: keep the **newest backup per calendar day** for the last **3 days** (`DB_BACKUP_RETENTION_RECENT_DAYS`, default **3**; dedupe on by default).
+- **Weekly history**: when `DB_BACKUP_RETENTION_WEEKLY_DAYS` equals recent days (default **3**), no separate weekly archive beyond the recent window.
+- **Safety floor**: never purge below the **3** most recent backups (`DB_BACKUP_RETENTION_MINIMUM`, default **3**).
 
-Purged backups: delete ZIP under `storage/backups/` and the `database_backups` row.
+Purged backups: delete ZIP under `storage/backups/` and the `database_backups` row. Orphan `.part` / leftover `.sql`+`-images.tar` from failed bundles are not in the table — delete those manually when reclaiming disk.
 
 ## Before destructive operations
 

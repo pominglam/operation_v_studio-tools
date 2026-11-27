@@ -44,6 +44,7 @@ final class SpecialOrderLockOfferService
 
         $attributes = array_merge(
             $pricingAttributes,
+            $this->updates->finalizeQuoteShippingStamps($order),
             $this->updates->seedReconciliationFromQuoteAttributes($order),
             [
                 'customer_offer_locked_at' => Carbon::now('America/Toronto'),

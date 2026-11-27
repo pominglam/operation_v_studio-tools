@@ -8,6 +8,7 @@ import {
     formatPlamodRestockOrderVerifyHeadline,
     isCartReportLineRetryable,
     isOrderVerifyLineMismatch,
+    plamodRestockRequestErrorMessage,
     type PlamodRestockCartReportLine,
     type PlamodRestockNewRow,
 } from '../plamodRestock';
@@ -119,6 +120,27 @@ describe('new product filters', () => {
                 series: '',
             }).map((row) => row.sku),
         ).toEqual(['DISMISSED']);
+    });
+});
+
+describe('plamodRestockRequestErrorMessage', () => {
+    it('surfaces nested API error_message instead of generic 422 text', () => {
+        const err = {
+            isAxiosError: true,
+            message: 'Request failed with status code 422',
+            response: {
+                data: {
+                    data: {
+                        error_message:
+                            'Some selected SKUs are not eligible for PLAMOD cart automation: BAD-1',
+                    },
+                },
+            },
+        };
+
+        expect(
+            plamodRestockRequestErrorMessage(err, 'Failed to queue PLAMOD cart automation.'),
+        ).toBe('Some selected SKUs are not eligible for PLAMOD cart automation: BAD-1');
     });
 });
 

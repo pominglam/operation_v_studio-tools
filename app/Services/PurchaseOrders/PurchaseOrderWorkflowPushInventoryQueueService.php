@@ -9,6 +9,7 @@ use App\DAL\Products\ProductRepository;
 use App\Exceptions\Shopify\ShopifyAdminConfigurationException;
 use App\Jobs\PurchaseOrderWorkflowPushInventoryBulkJob;
 use App\Jobs\PurchaseOrderWorkflowPushInventoryFinalizeJob;
+use App\Jobs\PushSelectedProductToShopifyJob;
 use App\Services\PurchaseOrders\Exceptions\PurchaseOrderWorkflowPushInventoryException;
 use App\Services\Shopify\Admin\Write\ShopifyWriteScopeGuard;
 use Illuminate\Bus\Batch;
@@ -68,7 +69,10 @@ final class PurchaseOrderWorkflowPushInventoryQueueService
      *
      * @return array{resumed: bool, new_batch_id: string|null, queued: int, reason: string|null}
      */
-    public function retryFailed(string $batchId): array
+    /**
+     * @param  list<string>  $onlyProductUuids  When non-empty, retry only these UUIDs among failed items.
+     */
+    public function retryFailed(string $batchId, array $onlyProductUuids = []): array
     {
         $batch = Bus::findBatch($batchId);
         if ($batch === null) {
@@ -83,6 +87,10 @@ final class PurchaseOrderWorkflowPushInventoryQueueService
         }
 
         $failed = $this->batchItems->listProductUuidsByStatus($batchId, ['failed']);
+        if ($onlyProductUuids !== []) {
+            $allowed = array_fill_keys(array_values(array_unique(array_map('strval', $onlyProductUuids))), true);
+            $failed = array_values(array_filter($failed, static fn (string $uuid): bool => isset($allowed[$uuid])));
+        }
         if ($failed === []) {
             return $this->retryResult(false, null, 0, 'nothing_to_resume');
         }
@@ -183,7 +191,6 @@ final class PurchaseOrderWorkflowPushInventoryQueueService
     {
         try {
             $this->scopeGuard->assertWriteProductsScope();
-            $this->scopeGuard->assertWriteInventoryScope();
         } catch (ShopifyAdminConfigurationException $e) {
             throw new PurchaseOrderWorkflowPushInventoryException($e->getMessage());
         }
@@ -203,9 +210,12 @@ final class PurchaseOrderWorkflowPushInventoryQueueService
 
         $batch = Bus::batch([new PurchaseOrderWorkflowPushInventoryBulkJob($contextId)])
             ->name(self::BATCH_NAME)
+            // Database queue driver uses the batch queue for jobs.queue; job onQueue() alone is ignored.
+            ->onQueue(PushSelectedProductToShopifyJob::QUEUE)
             ->allowFailures()
             ->finally(function (Batch $batch) use ($purchaseOrderUuid): void {
-                PurchaseOrderWorkflowPushInventoryFinalizeJob::dispatch($purchaseOrderUuid, $batch->id);
+                PurchaseOrderWorkflowPushInventoryFinalizeJob::dispatch($purchaseOrderUuid, $batch->id)
+                    ->onQueue(PushSelectedProductToShopifyJob::QUEUE);
             })
             ->dispatch();
 
@@ -232,7 +242,7 @@ final class PurchaseOrderWorkflowPushInventoryQueueService
      */
     private function queuedItems(array $uuids): array
     {
-        $optionsLine = '[job] push_options=info,images,quantities,price,publish_status,sales_channels bulk=productSet';
+        $optionsLine = '[job] push_options=info,images,price,publish_status,sales_channels bulk=productSet';
         $itemProducts = [];
         $productUuids = [];
         $existing = $this->products->findByUuids($uuids)->keyBy('uuid');

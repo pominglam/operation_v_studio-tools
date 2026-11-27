@@ -109,6 +109,16 @@ final class ShopifyContentExportService
     }
 
     /**
+     * Readable Shopify image assets for push/export (excludes oversize / missing files).
+     *
+     * @return array<int, ProductExternalAsset>
+     */
+    public function pushableShopifyImageAssets(Product $product): array
+    {
+        return $this->imagesForProduct($product);
+    }
+
+    /**
      * @return array{
      *   export_id: string,
      *   storage_path: string,

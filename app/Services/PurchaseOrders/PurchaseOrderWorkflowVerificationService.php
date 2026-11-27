@@ -34,6 +34,7 @@ final class PurchaseOrderWorkflowVerificationService
             'ensure_all_products_have_barcode' => $this->stepBarcode($allProducts),
             'export_to_shopify_get_handles' => $this->stepHandlesImported($allProducts),
             'import_handle_only' => $this->stepHandlesImported($newProducts),
+            'check_received_quantity' => $this->stepManualChecklist($po, 'check_received_quantity'),
             'update_product_available_with_shopify_current_inventory_quantity' => [
                 'done' => (bool) (($po->workflow_checklist_json['update_product_available_with_shopify_current_inventory_quantity'] ?? false)),
                 'detail' => 'checked_after_apply_received',

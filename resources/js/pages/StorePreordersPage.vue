@@ -6,6 +6,7 @@ import StorePreordersBulkEditDialog from '../components/storePreorders/StorePreo
 import StorePreordersTable from '../components/storePreorders/StorePreordersTable.vue';
 import StorePreordersToolbar from '../components/storePreorders/StorePreordersToolbar.vue';
 import { api, extractApiError } from '../lib/api';
+import { mergeStorePreorderRowPatch } from '../lib/mergeStorePreorderRowPatch';
 import type {
     StorePreorderBulkChanges,
     StorePreorderOrderTotals,
@@ -35,7 +36,8 @@ const status = ref<'all' | 'open' | 'closed'>('open');
 const closesOn = ref('');
 const closingDates = ref<string[]>([]);
 const hasUnits = ref(false);
-const sortBy = ref<'closing' | 'opened' | 'name'>('closing');
+const showCosts = ref(false);
+const shippingPercent = ref(5);
 const page = ref(1);
 const perPage = 50;
 const selectedIds = ref<string[]>([]);
@@ -51,6 +53,8 @@ const capDraftById = ref<Record<string, string>>({});
 const savingCapId = ref<string | null>(null);
 const orderedDraftById = ref<Record<string, string>>({});
 const savingOrderedId = ref<string | null>(null);
+const etaDraftById = ref<Record<string, string>>({});
+const savingEtaId = ref<string | null>(null);
 const pushOpen = ref(false);
 const pushing = ref(false);
 const addOpen = ref(false);
@@ -114,8 +118,8 @@ async function fetchRows(): Promise<void> {
                 status: status.value,
                 closes_on: closesOn.value || undefined,
                 has_units: hasUnits.value ? 1 : undefined,
-                sort_by: sortBy.value,
-                sort_dir: sortBy.value === 'opened' ? 'desc' : 'asc',
+                sort_by: 'closing',
+                sort_dir: 'asc',
             },
         });
         rows.value = res.data.data;
@@ -127,12 +131,15 @@ async function fetchRows(): Promise<void> {
         }
         const capDrafts: Record<string, string> = {};
         const orderedDrafts: Record<string, string> = {};
+        const etaDrafts: Record<string, string> = {};
         for (const row of rows.value) {
             capDrafts[row.id] = row.cap_qty === null ? '' : String(row.cap_qty);
             orderedDrafts[row.id] = String(row.already_ordered_qty ?? 0);
+            etaDrafts[row.id] = row.eta_date ?? '';
         }
         capDraftById.value = capDrafts;
         orderedDraftById.value = orderedDrafts;
+        etaDraftById.value = etaDrafts;
     } catch (err) {
         errorMessage.value = extractApiError(err);
     } finally {
@@ -304,13 +311,7 @@ async function saveCap(row: StorePreorderRow): Promise<void> {
         );
         const updated = res.data.data;
         rows.value = rows.value.map((item) =>
-            item.id === row.id
-                ? {
-                      ...updated,
-                      order_count: updated.order_count ?? item.order_count,
-                      unit_qty: updated.unit_qty ?? item.unit_qty,
-                  }
-                : item,
+            item.id === row.id ? mergeStorePreorderRowPatch(item, updated) : item,
         );
         setCapDraft(updated, updated.cap_qty === null ? '' : String(updated.cap_qty));
     } catch (err) {
@@ -338,6 +339,44 @@ function parseOrderedDraft(row: StorePreorderRow): { ok: boolean; value: number 
     return { ok: true, value: n };
 }
 
+function setEtaDraft(row: StorePreorderRow, value: string): void {
+    etaDraftById.value = { ...etaDraftById.value, [row.id]: value };
+}
+
+async function saveEta(row: StorePreorderRow): Promise<void> {
+    if (row.status !== 'open' || savingEtaId.value === row.id) {
+        return;
+    }
+    const raw = (etaDraftById.value[row.id] ?? '').trim();
+    const next = raw === '' ? null : raw;
+    if (next === (row.eta_date ?? null)) {
+        return;
+    }
+    if (next !== null && !/^\d{4}-\d{2}-\d{2}$/.test(next)) {
+        errorMessage.value = 'ETA must be a valid date, or empty.';
+        setEtaDraft(row, row.eta_date ?? '');
+        return;
+    }
+    savingEtaId.value = row.id;
+    errorMessage.value = null;
+    try {
+        const res = await api.patch<{ data: StorePreorderRow }>(
+            `/api/v1/store-preorders/${row.id}/eta`,
+            { eta_date: next },
+        );
+        const updated = res.data.data;
+        rows.value = rows.value.map((item) =>
+            item.id === row.id ? mergeStorePreorderRowPatch(item, updated) : item,
+        );
+        setEtaDraft(updated, updated.eta_date ?? '');
+    } catch (err) {
+        errorMessage.value = extractApiError(err);
+        setEtaDraft(row, row.eta_date ?? '');
+    } finally {
+        savingEtaId.value = null;
+    }
+}
+
 async function saveOrdered(row: StorePreorderRow): Promise<void> {
     if (savingOrderedId.value === row.id) {
         return;
@@ -360,13 +399,7 @@ async function saveOrdered(row: StorePreorderRow): Promise<void> {
         );
         const updated = res.data.data;
         rows.value = rows.value.map((item) =>
-            item.id === row.id
-                ? {
-                      ...updated,
-                      order_count: updated.order_count ?? item.order_count,
-                      unit_qty: updated.unit_qty ?? item.unit_qty,
-                  }
-                : item,
+            item.id === row.id ? mergeStorePreorderRowPatch(item, updated) : item,
         );
         setOrderedDraft(updated, String(updated.already_ordered_qty ?? 0));
     } catch (err) {
@@ -377,13 +410,25 @@ async function saveOrdered(row: StorePreorderRow): Promise<void> {
     }
 }
 
-watch([status, sortBy, closesOn, hasUnits], async () => {
+async function loadShippingPercent(): Promise<void> {
+    try {
+        const res = await api.get<{ data: { shipping_percent: number } }>(
+            '/api/v1/plamod/restock/settings',
+        );
+        const value = Number(res.data.data.shipping_percent);
+        shippingPercent.value = Number.isFinite(value) ? value : 5;
+    } catch {
+        shippingPercent.value = 5;
+    }
+}
+
+watch([status, closesOn, hasUnits], async () => {
     page.value = 1;
     await fetchRows();
 });
 
 onMounted(async () => {
-    await fetchRows();
+    await Promise.all([fetchRows(), loadShippingPercent()]);
 });
 </script>
 
@@ -392,10 +437,10 @@ onMounted(async () => {
         <StorePreordersToolbar
             :search="search"
             :status="status"
-            :sort-by="sortBy"
             :closes-on="closesOn"
             :closing-dates="closingDates"
             :has-units="hasUnits"
+            :show-costs="showCosts"
             :loading="loading"
             :selected-count="selectedCount"
             :bulk-busy="bulkUpdating || bulkDeleting"
@@ -403,9 +448,9 @@ onMounted(async () => {
             :order-totals="orderTotals"
             @update:search="search = $event"
             @update:status="status = $event"
-            @update:sort-by="sortBy = $event"
             @update:closes-on="closesOn = $event"
             @update:has-units="hasUnits = $event"
+            @update:show-costs="showCosts = $event"
             @search="
                 page = 1;
                 fetchRows();
@@ -428,12 +473,18 @@ onMounted(async () => {
             :saving-cap-id="savingCapId"
             :ordered-draft-by-id="orderedDraftById"
             :saving-ordered-id="savingOrderedId"
+            :eta-draft-by-id="etaDraftById"
+            :saving-eta-id="savingEtaId"
+            :show-costs="showCosts"
+            :shipping-percent="shippingPercent"
             @toggle-page="togglePage"
             @toggle-row="toggleRow"
             @update-cap-draft="setCapDraft"
             @save-cap="saveCap"
             @update-ordered-draft="setOrderedDraft"
             @save-ordered="saveOrdered"
+            @update-eta-draft="setEtaDraft"
+            @save-eta="saveEta"
             @close-row="closeTarget = $event"
             @delete-row="deleteTarget = $event"
         />

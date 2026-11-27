@@ -92,7 +92,7 @@ final class ProductListFilterCatalog
     public static function storePreorder(): array
     {
         return [
-            ['value' => 'exclude', 'label' => 'Hide open store preorders'],
+            ['value' => 'exclude', 'label' => 'Hide store preorders (until received)'],
             ['value' => 'received_once', 'label' => 'Received on PO at least once'],
             ['value' => 'open', 'label' => 'Open store preorders only'],
             ['value' => 'all', 'label' => 'All products'],

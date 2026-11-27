@@ -41,7 +41,7 @@ final class StorePreorderPlamodListingCrawler implements StorePreorderListingCra
         $sku = $this->skuFromUrl($url, $host);
         set_time_limit(180);
         try {
-            $payload = $this->scraper->enrichPreorderPdpFields([$sku]);
+            $payload = $this->scraper->enrichPreorderPdpFieldsInteractive([$sku]);
         } catch (Throwable $exception) {
             throw StorePreorderListingCrawlException::failed(
                 'Could not fetch the Plamod page: '.$exception->getMessage(),

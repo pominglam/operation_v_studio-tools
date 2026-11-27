@@ -62,7 +62,7 @@ final class PlamodInstockCsvImportService
 
                     PlamodInstockItem::query()->updateOrCreate(
                         ['sku' => $sku],
-                        $this->overlayExistingListingFields($sku, [
+                        $this->overlayExistingListingFields($sku, $map, [
                             'barcode' => $this->nullableCell($row, $map, 'Barcode'),
                             'product_name' => $this->cell($row, $map, 'Product Name') ?: $sku,
                             'series' => $this->nullableCell($row, $map, 'Series'),
@@ -71,6 +71,11 @@ final class PlamodInstockCsvImportService
                             'manufacturer' => $this->nullableCell($row, $map, 'Manufacturer'),
                             'category' => $this->nullableCell($row, $map, 'Category'),
                             'price_stock' => $this->parseMoney($this->cell($row, $map, 'Price Stock')),
+                            'pdp_orderable' => $this->parseOptionalBool($row, $map, 'PDP Orderable'),
+                            'pdp_available_qty' => $this->parseOptionalUInt($row, $map, 'PDP Available Qty'),
+                            'pdp_checked_at' => $this->parseOptionalBool($row, $map, 'PDP Orderable') === null
+                                ? null
+                                : $now,
                             'source_image_url' => $this->nullableCell($row, $map, 'Image URL'),
                             'plamod_pdp_url' => "{$baseUrl}/retailer/products/{$sku}",
                             'last_seen_at' => $now,
@@ -186,10 +191,55 @@ final class PlamodInstockCsvImportService
     }
 
     /**
+     * @param  array<int, string|null>  $row
+     * @param  array<string, int>  $map
+     */
+    private function parseOptionalBool(array $row, array $map, string $column): ?bool
+    {
+        if (! isset($map[$column])) {
+            return null;
+        }
+
+        $raw = strtolower(trim($this->cell($row, $map, $column)));
+        if ($raw === '') {
+            return null;
+        }
+
+        if (in_array($raw, ['1', 'true', 'yes', 'y'], true)) {
+            return true;
+        }
+
+        if (in_array($raw, ['0', 'false', 'no', 'n'], true)) {
+            return false;
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<int, string|null>  $row
+     * @param  array<string, int>  $map
+     */
+    private function parseOptionalUInt(array $row, array $map, string $column): ?int
+    {
+        if (! isset($map[$column])) {
+            return null;
+        }
+
+        $raw = trim($this->cell($row, $map, $column));
+        if ($raw === '' || ! ctype_digit($raw)) {
+            return null;
+        }
+
+        return (int) $raw;
+    }
+
+    /**
+     * @param  array<string, int>  $map
      * @param  array<string, mixed>  $incoming
      * @return array<string, mixed>
      */
-    private function overlayExistingListingFields(string $sku, array $incoming): array
+    private function overlayExistingListingFields(string $sku, array $map, array $incoming): array
     {
         $existing = PlamodInstockItem::query()->where('sku', $sku)->first();
         if ($existing === null) {
@@ -208,6 +258,14 @@ final class PlamodInstockCsvImportService
             if ($incomingValue === '' && $existingValue !== '') {
                 $incoming[$column] = $existingValue;
             }
+        }
+
+        if (! isset($map['PDP Orderable'])) {
+            unset($incoming['pdp_orderable'], $incoming['pdp_available_qty'], $incoming['pdp_checked_at']);
+        } elseif (($incoming['pdp_orderable'] ?? null) === null && $existing->pdp_orderable !== null) {
+            $incoming['pdp_orderable'] = $existing->pdp_orderable;
+            $incoming['pdp_available_qty'] = $existing->pdp_available_qty;
+            $incoming['pdp_checked_at'] = $existing->pdp_checked_at;
         }
 
         return $incoming;

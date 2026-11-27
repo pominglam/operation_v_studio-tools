@@ -1,7 +1,7 @@
 import { parseMoney } from './money';
 
 /** Same rounding as `PlamodRestockCostCalculator::newLandedBreakdown`. */
-export function estimatedLandedFromCost(
+export function estimatedShippingFromCost(
     productCost: string | number | null | undefined,
     shippingPercent: number,
 ): string | null {
@@ -12,7 +12,27 @@ export function estimatedLandedFromCost(
 
     const percent = Number.isFinite(shippingPercent) ? Math.max(0, shippingPercent) : 5;
     const shipping = Math.round(product * (percent / 100) * 100) / 100;
-    const landed = Math.round((product + shipping) * 100) / 100;
+
+    return shipping.toFixed(2);
+}
+
+/** Same rounding as `PlamodRestockCostCalculator::newLandedBreakdown`. */
+export function estimatedLandedFromCost(
+    productCost: string | number | null | undefined,
+    shippingPercent: number,
+): string | null {
+    const product = parseMoney(productCost);
+    if (product === null || product <= 0) {
+        return null;
+    }
+
+    const shipping = estimatedShippingFromCost(productCost, shippingPercent);
+    const ship = parseMoney(shipping);
+    if (ship === null) {
+        return null;
+    }
+
+    const landed = Math.round((product + ship) * 100) / 100;
 
     return landed.toFixed(2);
 }

@@ -42,3 +42,20 @@ it('leaves regular sold-out kits unavailable without a closed preorder badge', f
         'openPreorder' => false,
     ]);
 });
+
+it('treats graduated closed offers as retail sold out when index drops offer flags', function (): void {
+    // Builder omits closed+PO-received offers (eligibility); remaining flags are offer=false.
+    expect(ModelKitStorefrontIndexPurchaseState::from(['closed' => false, 'offer' => false], 0))->toBe([
+        'available' => false,
+        'preorderClosed' => false,
+        'openPreorder' => false,
+    ]);
+});
+
+it('ignores a closed flag when the offer was not exposed (graduated retail)', function (): void {
+    expect(ModelKitStorefrontIndexPurchaseState::from(['closed' => true, 'offer' => false], 1))->toBe([
+        'available' => true,
+        'preorderClosed' => false,
+        'openPreorder' => false,
+    ]);
+});

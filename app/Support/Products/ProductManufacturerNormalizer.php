@@ -61,6 +61,11 @@ final class ProductManufacturerNormalizer
         'TAMASHII NATIONS' => 'Tamashii Nations',
         'KADOKAWA' => 'Kadokawa',
         'MEGAHOUSE' => 'MegaHouse',
+        '52TOYS' => '52TOYS',
+        'DODOWO' => 'DODOWO',
+        'S-FIRE' => 'S-FIRE',
+        'BELLFINE' => 'BellFine',
+        'MOSHOWTOYS' => 'MOSHOWTOYS',
     ];
 
     public static function normalize(?string $manufacturer): ?string

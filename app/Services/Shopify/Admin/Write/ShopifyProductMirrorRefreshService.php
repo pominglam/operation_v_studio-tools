@@ -61,6 +61,38 @@ final class ShopifyProductMirrorRefreshService
         return true;
     }
 
+    public function hasLiveProductByHandle(string $handle): bool
+    {
+        $handle = trim($handle);
+        if ($handle === '') {
+            return false;
+        }
+
+        return $this->fetchProductMirrorNodeBySearch('handle:'.str_replace('"', '\\"', $handle)) !== null;
+    }
+
+    public function tryLinkByHandle(string $handle): bool
+    {
+        $handle = trim($handle);
+        if ($handle === '') {
+            return false;
+        }
+
+        $node = $this->fetchProductMirrorNodeBySearch('handle:'.str_replace('"', '\\"', $handle));
+        if ($node === null) {
+            return false;
+        }
+
+        $this->mirrorUpsert->upsertProductNode($node);
+
+        Log::channel('shopify')->info('shopify.write.product_mirror.linked_by_handle', [
+            'handle' => $handle,
+            'product_gid' => is_string($node['id'] ?? null) ? $node['id'] : null,
+        ]);
+
+        return true;
+    }
+
     /**
      * @return array<string, mixed>
      */

@@ -94,6 +94,8 @@ final class StorePreorderShopifyQueueService
 
         $batch = Bus::batch($jobs)
             ->name('store_preorder_shopify_push')
+            // Database queue driver uses the batch queue for jobs.queue; job onQueue() alone is ignored.
+            ->onQueue(PushSelectedProductToShopifyJob::QUEUE)
             ->allowFailures()
             ->finally(static function (): void {
                 ReorderStorePreordersCollectionJob::dispatch();

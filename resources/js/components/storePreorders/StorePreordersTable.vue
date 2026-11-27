@@ -1,19 +1,52 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { RouterLink } from 'vue-router';
+import SortableColumnHeader from '../ui/SortableColumnHeader.vue';
+import { useClientTableSort } from '../../composables/useClientTableSort';
 import { formatTorontoDate, formatTorontoDateTime } from '../../lib/datetime';
-import { formatMoney2OrEmpty } from '../../lib/money';
+import { formatMoney2, formatMoney2OrEmpty, parseMoney } from '../../lib/money';
 import { buildPlamodPdpUrl } from '../../lib/pdpSources';
+import { shopifyStorePreorderOrdersHref } from '../../lib/shopifyOrders';
+import {
+    estimatedLandedFromCost,
+    estimatedShippingFromCost,
+    formatShippingPercentLabel,
+} from '../../lib/storePreorderPricing';
 import type { StorePreorderRow } from '../../types/storePreorder';
 
-const props = defineProps<{
-    rows: StorePreorderRow[];
-    loading: boolean;
-    selectedIds: string[];
-    capDraftById: Record<string, string>;
-    savingCapId: string | null;
-    orderedDraftById: Record<string, string>;
-    savingOrderedId: string | null;
-}>();
+type SortKey =
+    | 'product'
+    | 'status'
+    | 'units'
+    | 'ordered'
+    | 'cap'
+    | 'deposit'
+    | 'sell'
+    | 'ship'
+    | 'landed'
+    | 'opened'
+    | 'closing'
+    | 'eta';
+
+const props = withDefaults(
+    defineProps<{
+        rows: StorePreorderRow[];
+        loading: boolean;
+        selectedIds: string[];
+        capDraftById: Record<string, string>;
+        savingCapId: string | null;
+        orderedDraftById: Record<string, string>;
+        savingOrderedId: string | null;
+        etaDraftById: Record<string, string>;
+        savingEtaId: string | null;
+        showCosts?: boolean;
+        shippingPercent?: number;
+    }>(),
+    {
+        showCosts: false,
+        shippingPercent: 5,
+    },
+);
 
 const emit = defineEmits<{
     (e: 'toggle-page', checked: boolean): void;
@@ -22,9 +55,16 @@ const emit = defineEmits<{
     (e: 'save-cap', row: StorePreorderRow): void;
     (e: 'update-ordered-draft', row: StorePreorderRow, value: string): void;
     (e: 'save-ordered', row: StorePreorderRow): void;
+    (e: 'update-eta-draft', row: StorePreorderRow, value: string): void;
+    (e: 'save-eta', row: StorePreorderRow): void;
     (e: 'close-row', row: StorePreorderRow): void;
     (e: 'delete-row', row: StorePreorderRow): void;
 }>();
+
+const { sortBy, toggleSort, sortIndicator, sortItems } = useClientTableSort<SortKey>(
+    'closing',
+    'asc',
+);
 
 const allPageSelected = computed(
     () => props.rows.length > 0 && props.rows.every((row) => props.selectedIds.includes(row.id)),
@@ -32,6 +72,59 @@ const allPageSelected = computed(
 const somePageSelected = computed(
     () => props.rows.some((row) => props.selectedIds.includes(row.id)) && !allPageSelected.value,
 );
+
+const shipHeaderLabel = computed(
+    () => `Ship (${formatShippingPercentLabel(props.shippingPercent)})`,
+);
+
+const colCount = computed(() => (props.showCosts ? 15 : 13));
+
+const sortedRows = computed(() => sortItems(props.rows, (row, column) => sortValue(row, column)));
+
+function shipEst(row: StorePreorderRow): string | null {
+    return estimatedShippingFromCost(row.po_cost_cad, props.shippingPercent);
+}
+
+function landedEst(row: StorePreorderRow): string | null {
+    return estimatedLandedFromCost(row.po_cost_cad, props.shippingPercent);
+}
+
+function sortValue(
+    row: StorePreorderRow,
+    column: SortKey,
+): string | number | boolean | null | undefined {
+    switch (column) {
+        case 'product':
+            return (row.product_name ?? row.sku ?? '').toLowerCase();
+        case 'status':
+            return row.status;
+        case 'units':
+            return row.unit_qty;
+        case 'ordered':
+            return row.already_ordered_qty ?? 0;
+        case 'cap':
+            return row.cap_qty ?? Number.POSITIVE_INFINITY;
+        case 'deposit':
+            return parseMoney(row.deposit_percent) ?? 0;
+        case 'sell':
+            return parseMoney(row.selling_price_cad);
+        case 'ship':
+            return parseMoney(shipEst(row));
+        case 'landed':
+            return parseMoney(landedEst(row));
+        case 'opened':
+            return row.opened_at ?? '';
+        case 'closing':
+            if (row.close_mode === 'until_sold') {
+                return '9999-12-31';
+            }
+            return row.window_ends_on ?? '9999-12-30';
+        case 'eta':
+            return row.eta_date ?? '';
+        default:
+            return null;
+    }
+}
 
 function remainingLabel(row: StorePreorderRow): string {
     if (row.cap_qty === null) {
@@ -49,6 +142,10 @@ function orderedDraft(row: StorePreorderRow): string {
     return props.orderedDraftById[row.id] ?? String(row.already_ordered_qty ?? 0);
 }
 
+function etaDraft(row: StorePreorderRow): string {
+    return props.etaDraftById[row.id] ?? row.eta_date ?? '';
+}
+
 function isSelected(id: string): boolean {
     return props.selectedIds.includes(id);
 }
@@ -58,13 +155,19 @@ function isPlamodRow(row: StorePreorderRow): boolean {
     if (vendor === 'plamod') {
         return true;
     }
-    // Explicit non-Plamod vendors (e.g. Other/multi) never link.
     if (vendor !== '') {
         return false;
     }
-    // Missing vendor: Plamod pick-list SKUs are never OVS-* manual offers.
     const sku = (row.sku || row.plamod_sku || '').trim();
     return sku !== '' && !sku.toUpperCase().startsWith('OVS-');
+}
+
+function isSortActive(column: SortKey): boolean {
+    return sortBy.value === column;
+}
+
+function headerIndicator(column: SortKey): string {
+    return sortIndicator(column);
 }
 </script>
 
@@ -94,21 +197,88 @@ function isPlamodRow(row: StorePreorderRow): boolean {
                         />
                     </th>
                     <th class="px-3 py-2">Image</th>
-                    <th class="px-3 py-2">Product</th>
-                    <th class="px-3 py-2">Status</th>
-                    <th class="px-3 py-2">Units</th>
-                    <th class="px-3 py-2">Ordered</th>
-                    <th class="px-3 py-2">Cap</th>
-                    <th class="px-3 py-2">Deposit</th>
-                    <th class="px-3 py-2">Sell $</th>
-                    <th class="px-3 py-2">Closing</th>
-                    <th class="px-3 py-2">ETA</th>
+                    <SortableColumnHeader
+                        label="Product"
+                        :indicator="headerIndicator('product')"
+                        :active="isSortActive('product')"
+                        @sort="toggleSort('product')"
+                    />
+                    <SortableColumnHeader
+                        label="Status"
+                        :indicator="headerIndicator('status')"
+                        :active="isSortActive('status')"
+                        @sort="toggleSort('status')"
+                    />
+                    <SortableColumnHeader
+                        label="Units"
+                        :indicator="headerIndicator('units')"
+                        :active="isSortActive('units')"
+                        @sort="toggleSort('units')"
+                    />
+                    <SortableColumnHeader
+                        label="Ordered"
+                        :indicator="headerIndicator('ordered')"
+                        :active="isSortActive('ordered')"
+                        @sort="toggleSort('ordered')"
+                    />
+                    <SortableColumnHeader
+                        label="Cap"
+                        :indicator="headerIndicator('cap')"
+                        :active="isSortActive('cap')"
+                        @sort="toggleSort('cap')"
+                    />
+                    <SortableColumnHeader
+                        label="Deposit"
+                        :indicator="headerIndicator('deposit')"
+                        :active="isSortActive('deposit')"
+                        @sort="toggleSort('deposit')"
+                    />
+                    <SortableColumnHeader
+                        label="Sell $"
+                        :indicator="headerIndicator('sell')"
+                        :active="isSortActive('sell')"
+                        @sort="toggleSort('sell')"
+                    />
+                    <SortableColumnHeader
+                        v-if="showCosts"
+                        :label="shipHeaderLabel"
+                        :indicator="headerIndicator('ship')"
+                        :active="isSortActive('ship')"
+                        data-testid="store-preorders-col-ship"
+                        @sort="toggleSort('ship')"
+                    />
+                    <SortableColumnHeader
+                        v-if="showCosts"
+                        label="Landed"
+                        :indicator="headerIndicator('landed')"
+                        :active="isSortActive('landed')"
+                        data-testid="store-preorders-col-landed"
+                        @sort="toggleSort('landed')"
+                    />
+                    <SortableColumnHeader
+                        label="On store"
+                        :indicator="headerIndicator('opened')"
+                        :active="isSortActive('opened')"
+                        @sort="toggleSort('opened')"
+                    />
+                    <SortableColumnHeader
+                        label="Closing"
+                        :indicator="headerIndicator('closing')"
+                        :active="isSortActive('closing')"
+                        @sort="toggleSort('closing')"
+                    />
+                    <SortableColumnHeader
+                        label="ETA"
+                        :indicator="headerIndicator('eta')"
+                        :active="isSortActive('eta')"
+                        @sort="toggleSort('eta')"
+                    />
                     <th class="px-3 py-2"></th>
                 </tr>
             </thead>
             <tbody>
                 <tr
-                    v-for="row in rows"
+                    v-for="row in sortedRows"
                     :key="row.id"
                     class="border-b border-slate-100 hover:bg-slate-50"
                 >
@@ -173,8 +343,20 @@ function isPlamodRow(row: StorePreorderRow): boolean {
                             {{ row.unit_qty }} {{ row.unit_qty === 1 ? 'unit' : 'units' }}
                         </div>
                         <div class="text-xs text-slate-500">
-                            {{ row.order_count }}
-                            {{ row.order_count === 1 ? 'order' : 'orders' }}
+                            <RouterLink
+                                v-if="row.order_count > 0"
+                                :to="shopifyStorePreorderOrdersHref(row.sku)"
+                                class="text-slate-600 underline decoration-slate-300 underline-offset-2 hover:text-slate-900 hover:decoration-slate-600"
+                                :title="`View preorder orders for ${row.sku}`"
+                                :data-testid="`store-preorder-orders-link-${row.plamod_sku}`"
+                            >
+                                {{ row.order_count }}
+                                {{ row.order_count === 1 ? 'order' : 'orders' }}
+                            </RouterLink>
+                            <span v-else>
+                                {{ row.order_count }}
+                                {{ row.order_count === 1 ? 'order' : 'orders' }}
+                            </span>
                         </div>
                     </td>
                     <td class="px-3 py-2 align-middle">
@@ -237,17 +419,56 @@ function isPlamodRow(row: StorePreorderRow): boolean {
                     <td class="px-3 py-2 align-middle">
                         {{ formatMoney2OrEmpty(row.selling_price_cad) }}
                     </td>
+                    <td
+                        v-if="showCosts"
+                        class="px-3 py-2 align-middle tabular-nums"
+                        :data-testid="`store-preorder-ship-${row.plamod_sku}`"
+                    >
+                        {{ formatMoney2(shipEst(row)) }}
+                    </td>
+                    <td
+                        v-if="showCosts"
+                        class="px-3 py-2 align-middle tabular-nums"
+                        :data-testid="`store-preorder-landed-${row.plamod_sku}`"
+                    >
+                        {{ formatMoney2(landedEst(row)) }}
+                    </td>
+                    <td
+                        class="px-3 py-2 whitespace-nowrap align-middle"
+                        :title="row.opened_at ? formatTorontoDateTime(row.opened_at) : undefined"
+                    >
+                        {{ row.opened_at ? formatTorontoDate(row.opened_at) : '—' }}
+                    </td>
                     <td class="px-3 py-2 whitespace-nowrap align-middle">
                         <span v-if="row.close_mode === 'until_sold'">Until sold</span>
                         <span v-else>{{
                             row.window_ends_on ? formatTorontoDate(row.window_ends_on) : '—'
                         }}</span>
-                        <div v-if="row.opened_at" class="text-xs text-slate-500">
-                            Opened {{ formatTorontoDateTime(row.opened_at) }}
-                        </div>
                     </td>
                     <td class="px-3 py-2 whitespace-nowrap align-middle">
-                        {{ row.eta_date ? formatTorontoDate(row.eta_date) : '—' }}
+                        <label v-if="row.status === 'open'" class="block">
+                            <span class="sr-only">ETA for {{ row.sku }}</span>
+                            <input
+                                :value="etaDraft(row)"
+                                type="date"
+                                :aria-label="`ETA for ${row.sku}`"
+                                class="h-8 rounded-md border border-slate-300 bg-white px-2 text-sm text-slate-900 disabled:opacity-60"
+                                :disabled="savingEtaId === row.id"
+                                :data-testid="`store-preorder-eta-${row.plamod_sku}`"
+                                @input="
+                                    emit(
+                                        'update-eta-draft',
+                                        row,
+                                        ($event.target as HTMLInputElement).value,
+                                    )
+                                "
+                                @keydown.enter.prevent="emit('save-eta', row)"
+                                @change="emit('save-eta', row)"
+                            />
+                        </label>
+                        <span v-else>{{
+                            row.eta_date ? formatTorontoDate(row.eta_date) : '—'
+                        }}</span>
                     </td>
                     <td class="px-3 py-2 align-middle">
                         <div class="flex flex-wrap gap-1">
@@ -272,7 +493,7 @@ function isPlamodRow(row: StorePreorderRow): boolean {
                     </td>
                 </tr>
                 <tr v-if="!loading && rows.length === 0">
-                    <td colspan="12" class="px-3 py-8 text-center text-slate-500">
+                    <td :colspan="colCount" class="px-3 py-8 text-center text-slate-500">
                         No store preorders yet.
                     </td>
                 </tr>

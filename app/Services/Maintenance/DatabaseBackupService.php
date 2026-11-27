@@ -31,6 +31,8 @@ final class DatabaseBackupService
         $dir = storage_path('backups');
         File::ensureDirectoryExists($dir);
 
+        $this->assertDiskSpaceBeforeBackup($dir);
+
         if ($driver === 'sqlite') {
             $db = $this->backupSqlite($timestamp, $prefix);
 
@@ -55,17 +57,42 @@ final class DatabaseBackupService
         $bundleFilename = "{$prefix}-{$timestamp}.zip";
         $bundleDest = storage_path("backups/{$bundleFilename}");
 
+        $sqlBytes = File::exists($dbBackup['path']) ? (int) File::size($dbBackup['path']) : 0;
+        $this->assertDiskSpaceForBundle(dirname($bundleDest), $sqlBytes, $this->estimateExternalAssetImageBytes());
+
         $zip = new \ZipArchive;
         $ok = $zip->open($bundleDest, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
         if ($ok !== true) {
             throw new \RuntimeException('Failed to create backup archive.');
         }
 
+        $imageTarPath = $this->createExternalAssetImagesTar($timestamp, $prefix);
+
+        $closed = false;
         try {
             $zip->addFile($dbBackup['path'], 'db/'.$dbBackup['filename']);
-            $this->addExternalAssetImagesToZip($zip);
+            if ($imageTarPath !== null) {
+                $zip->addFile($imageTarPath, 'storage-app-external-assets.tar');
+            }
         } finally {
-            $zip->close();
+            $closed = $zip->close();
+            if ($imageTarPath !== null) {
+                try {
+                    File::delete($imageTarPath);
+                } catch (\Throwable) {
+                    // ignore
+                }
+            }
+        }
+
+        if (! $closed) {
+            try {
+                File::delete($bundleDest);
+            } catch (\Throwable) {
+                // ignore
+            }
+
+            throw new \RuntimeException($this->zipCloseFailureMessage(dirname($bundleDest)));
         }
 
         // Best-effort cleanup: the bundle is the canonical backup artifact.
@@ -82,9 +109,81 @@ final class DatabaseBackupService
         ];
     }
 
-    private function addExternalAssetImagesToZip(\ZipArchive $zip): void
+    /**
+     * Pack external asset images into a single tar (avoids ZipArchive failures with tens of thousands of addFile entries).
+     */
+    private function createExternalAssetImagesTar(string $timestamp, string $prefix): ?string
     {
-        $paths = [];
+        $paths = $this->listExternalAssetImageStoragePaths();
+        if ($paths === []) {
+            return null;
+        }
+
+        $listFile = storage_path("backups/{$prefix}-{$timestamp}-images.list");
+        $tarPath = storage_path("backups/{$prefix}-{$timestamp}-images.tar");
+        $storageRoot = Storage::disk('local')->path('');
+
+        $lines = [];
+        foreach ($paths as $p) {
+            $lines[] = str_replace('\\', '/', $p);
+        }
+        File::put($listFile, implode("\n", $lines)."\n");
+
+        $process = new Process([
+            'tar',
+            '--create',
+            '--file='.$tarPath,
+            '--directory='.$storageRoot,
+            '--files-from='.$listFile,
+            '--ignore-failed-read',
+        ]);
+        $process->setTimeout(null);
+        $process->run();
+
+        try {
+            File::delete($listFile);
+        } catch (\Throwable) {
+            // ignore
+        }
+
+        if (! $process->isSuccessful()) {
+            try {
+                File::delete($tarPath);
+            } catch (\Throwable) {
+                // ignore
+            }
+
+            throw new ProcessFailedException($process);
+        }
+
+        if (! File::isFile($tarPath)) {
+            throw new \RuntimeException('Image tar for backup was not created.');
+        }
+
+        $tarBytes = (int) File::size($tarPath);
+        $expectedBytes = $this->sumExternalAssetImageFileBytes($paths);
+        if ($expectedBytes > 1_048_576 && $tarBytes < (int) ($expectedBytes * 0.5)) {
+            try {
+                File::delete($tarPath);
+            } catch (\Throwable) {
+                // ignore
+            }
+
+            throw new \RuntimeException(sprintf(
+                'Image tar for backup is unexpectedly small (%s vs ~%s source). Check storage paths and disk space.',
+                $this->formatBytes($tarBytes),
+                $this->formatBytes($expectedBytes),
+            ));
+        }
+
+        return $tarPath;
+    }
+
+    /**
+     * @return list<string> paths relative to storage/app
+     */
+    private function listExternalAssetImageStoragePaths(): array
+    {
         $rawPaths = DB::table('product_external_assets')
             ->where(function ($q): void {
                 $q->where('kind', '=', 'image')
@@ -93,19 +192,34 @@ final class DatabaseBackupService
             ->pluck('storage_path')
             ->all();
 
+        $paths = [];
+        $disk = Storage::disk('local');
+
         foreach ($rawPaths as $p) {
             $safe = $this->sanitizeStorageRelativePath(is_string($p) ? $p : '');
-            if ($safe !== null) {
+            if ($safe === null || ! $disk->exists($safe)) {
+                continue;
+            }
+
+            $abs = $disk->path($safe);
+            if (is_string($abs) && $abs !== '' && File::isFile($abs)) {
                 $paths[] = $safe;
             }
         }
 
         $paths = array_values(array_unique($paths));
-        if (count($paths) === 0) {
-            return;
-        }
+        sort($paths, SORT_STRING);
 
+        return $paths;
+    }
+
+    /**
+     * @param  list<string>  $paths  relative to the local disk root
+     */
+    private function sumExternalAssetImageFileBytes(array $paths): int
+    {
         $disk = Storage::disk('local');
+        $total = 0;
 
         foreach ($paths as $p) {
             if (! $disk->exists($p)) {
@@ -113,13 +227,121 @@ final class DatabaseBackupService
             }
 
             $abs = $disk->path($p);
-            if (! is_string($abs) || $abs === '' || ! File::exists($abs)) {
+            if (is_string($abs) && File::isFile($abs)) {
+                $total += (int) File::size($abs);
+            }
+        }
+
+        return $total;
+    }
+
+    private function assertDiskSpaceBeforeBackup(string $targetDir): void
+    {
+        $this->assertDiskSpaceForBundle(
+            $targetDir,
+            $this->estimateSqlDumpBytes(),
+            $this->estimateExternalAssetImageBytes(),
+        );
+    }
+
+    private function assertDiskSpaceForBundle(string $targetDir, int $sqlBytes, int $imageBytes = 0): void
+    {
+        $free = disk_free_space($targetDir);
+        if ($free === false) {
+            return;
+        }
+
+        $configuredMin = max(0, (int) config('database_backup.min_free_bytes', 12_000_000_000));
+        $bundleEstimate = $sqlBytes + $imageBytes;
+        $required = max(
+            $configuredMin,
+            $bundleEstimate + (int) ($bundleEstimate * 0.15) + (512 * 1024 * 1024),
+        );
+
+        if ($free < $required) {
+            throw new \RuntimeException(sprintf(
+                'Insufficient disk space for backup bundle in %s: %s free, need at least %s (estimated SQL %s + images %s + margin). Purge old backups (db:backup:purge) or free space on the storage volume.',
+                $targetDir,
+                $this->formatBytes((int) $free),
+                $this->formatBytes((int) $required),
+                $this->formatBytes($sqlBytes),
+                $this->formatBytes($imageBytes),
+            ));
+        }
+    }
+
+    private function estimateSqlDumpBytes(): int
+    {
+        $configured = (int) config('database_backup.estimated_sql_bytes', 0);
+        if ($configured > 0) {
+            return $configured;
+        }
+
+        $dir = storage_path('backups');
+        $newest = 0;
+        foreach (glob($dir.'/*.sql') ?: [] as $path) {
+            if (! is_string($path) || ! File::isFile($path)) {
+                continue;
+            }
+            $newest = max($newest, (int) File::size($path));
+        }
+
+        if ($newest > 0) {
+            return $newest;
+        }
+
+        return 128 * 1024 * 1024;
+    }
+
+    private function estimateExternalAssetImageBytes(): int
+    {
+        $paths = DB::table('product_external_assets')
+            ->where(function ($q): void {
+                $q->where('kind', '=', 'image')
+                    ->orWhere('mime_type', 'like', 'image/%');
+            })
+            ->pluck('storage_path');
+
+        $disk = Storage::disk('local');
+        $total = 0;
+
+        foreach ($paths as $p) {
+            if (! is_string($p) || $p === '') {
+                continue;
+            }
+            if (! $disk->exists($p)) {
                 continue;
             }
 
-            // Preserve the on-disk layout (relative to storage/app) for restores.
-            $zip->addFile($abs, 'storage/app/'.str_replace('\\', '/', $p));
+            $abs = $disk->path($p);
+            if (! is_string($abs) || $abs === '' || ! File::isFile($abs)) {
+                continue;
+            }
+
+            $total += (int) File::size($abs);
         }
+
+        return $total;
+    }
+
+    private function zipCloseFailureMessage(string $targetDir): string
+    {
+        $free = disk_free_space($targetDir);
+        $freeText = $free === false ? 'unknown' : $this->formatBytes((int) $free);
+
+        return "Failed to finalize backup archive (ZipArchive::close I/O error). Disk free on backup volume: {$freeText}. Partial ZIP was removed; purge old backups or free disk and retry.";
+    }
+
+    private function formatBytes(int $bytes): string
+    {
+        if ($bytes >= 1_073_741_824) {
+            return sprintf('%.2f GiB', $bytes / 1_073_741_824);
+        }
+        if ($bytes >= 1_048_576) {
+            return sprintf('%.2f MiB', $bytes / 1_048_576);
+        }
+
+        return $bytes.' B';
     }
 
     private function sanitizeStorageRelativePath(string $path): ?string

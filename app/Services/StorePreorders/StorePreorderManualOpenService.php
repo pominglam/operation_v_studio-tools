@@ -44,7 +44,7 @@ final class StorePreorderManualOpenService
     ) {}
 
     /**
-     * @param  array{sku: string, product_name: string, description_html: string|null, selling_price: string, deposit_percent: string, cap_qty: int|null, window_ends_on: string|null, eta_date: string|null, photo_ids: list<string>}  $input
+     * @param  array{sku: string, product_name: string, description_html: string|null, selling_price: string, po_cost_cad: string|null, deposit_percent: string, cap_qty: int|null, window_ends_on: string|null, eta_date: string|null, photo_ids: list<string>}  $input
      */
     public function open(array $input): StorePreorderOpenResult
     {
@@ -64,7 +64,7 @@ final class StorePreorderManualOpenService
     }
 
     /**
-     * @param  array{sku: string, product_name: string, description_html: string|null, selling_price: string, deposit_percent: string, cap_qty: int|null, window_ends_on: ?Carbon, eta_date: ?Carbon, photo_ids: list<string>}  $input
+     * @param  array{sku: string, product_name: string, description_html: string|null, selling_price: string, po_cost_cad: string|null, deposit_percent: string, cap_qty: int|null, window_ends_on: ?Carbon, eta_date: ?Carbon, photo_ids: list<string>}  $input
      */
     private function createProduct(array $input): Product
     {
@@ -76,6 +76,9 @@ final class StorePreorderManualOpenService
             'available' => 0,
         ]);
         $product->published_on_shopify = true;
+        if ($input['po_cost_cad'] !== null) {
+            $product->latest_unit_cost = $input['po_cost_cad'];
+        }
         $this->products->save($product);
 
         return $product;
@@ -151,7 +154,7 @@ final class StorePreorderManualOpenService
     }
 
     /**
-     * @param  array{sku: string, product_name: string, description_html: string|null, selling_price: string, deposit_percent: string, cap_qty: int|null, window_ends_on: ?Carbon, eta_date: ?Carbon, photo_ids: list<string>}  $input
+     * @param  array{sku: string, product_name: string, description_html: string|null, selling_price: string, po_cost_cad: string|null, deposit_percent: string, cap_qty: int|null, window_ends_on: ?Carbon, eta_date: ?Carbon, photo_ids: list<string>}  $input
      */
     private function createOffer(Product $product, array $input): StorePreorder
     {
@@ -163,7 +166,7 @@ final class StorePreorderManualOpenService
             'deposit_percent' => $input['deposit_percent'],
             'cap_qty' => $input['cap_qty'],
             'selling_price_cad' => $input['selling_price'],
-            'po_cost_cad' => null,
+            'po_cost_cad' => $input['po_cost_cad'],
             'window_ends_on' => $input['window_ends_on'],
             'eta_date' => $input['eta_date'],
             'opened_at' => now(),
@@ -182,8 +185,8 @@ final class StorePreorderManualOpenService
     }
 
     /**
-     * @param  array{sku: string, product_name: string, description_html: string|null, selling_price: string, deposit_percent: string, cap_qty: int|null, window_ends_on: string|null, eta_date: string|null, photo_ids: list<string>}  $input
-     * @return array{sku: string, product_name: string, description_html: string|null, selling_price: string, deposit_percent: string, cap_qty: int|null, window_ends_on: ?Carbon, eta_date: ?Carbon, photo_ids: list<string>}
+     * @param  array{sku: string, product_name: string, description_html: string|null, selling_price: string, po_cost_cad?: string|null, deposit_percent: string, cap_qty: int|null, window_ends_on: string|null, eta_date: string|null, photo_ids: list<string>}  $input
+     * @return array{sku: string, product_name: string, description_html: string|null, selling_price: string, po_cost_cad: string|null, deposit_percent: string, cap_qty: int|null, window_ends_on: ?Carbon, eta_date: ?Carbon, photo_ids: list<string>}
      */
     private function normalize(array $input): array
     {
@@ -202,12 +205,29 @@ final class StorePreorderManualOpenService
             'product_name' => $name,
             'description_html' => $this->nullableTrim($input['description_html']),
             'selling_price' => $price,
+            'po_cost_cad' => $this->normalizePoCost($input['po_cost_cad'] ?? null),
             'deposit_percent' => $this->normalizeDeposit($input['deposit_percent']),
             'cap_qty' => $input['cap_qty'],
             'window_ends_on' => $this->normalizeDay($input['window_ends_on'], 'Closing date is invalid.'),
             'eta_date' => $this->normalizeEtaDay($input['eta_date']),
             'photo_ids' => $input['photo_ids'],
         ];
+    }
+
+    private function normalizePoCost(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if (! is_numeric($value)) {
+            throw new StorePreorderOpenException('PO cost is invalid.');
+        }
+        $amount = (float) $value;
+        if ($amount < 0.01 || $amount > 99999.99) {
+            throw new StorePreorderOpenException('PO cost is invalid.');
+        }
+
+        return number_format($amount, 2, '.', '');
     }
 
     private function normalizeDeposit(string $value): string

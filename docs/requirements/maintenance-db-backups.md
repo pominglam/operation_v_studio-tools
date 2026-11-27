@@ -77,13 +77,27 @@ Disable in-container daily backup when using host orchestrator: `DB_BACKUP_HOST_
 
 | Tier | Default | Behavior |
 | --- | --- | --- |
-| Recent | 14 days (`DB_BACKUP_RETENTION_RECENT_DAYS`) | Keep every backup |
-| Weekly history | 180 days (`DB_BACKUP_RETENTION_WEEKLY_DAYS`) | Keep one backup per ISO week |
-| Safety floor | 5 (`DB_BACKUP_RETENTION_MINIMUM`) | Never purge below N newest backups |
+| Recent | 3 days (`DB_BACKUP_RETENTION_RECENT_DAYS`, default **3**) | Keep the **newest backup per calendar day** within the window when `DB_BACKUP_RETENTION_RECENT_DEDUPE_BY_DAY=true` (default); set false to keep every run |
+| Weekly history | 3 days (`DB_BACKUP_RETENTION_WEEKLY_DAYS`, default **3**) | When equal to recent days, no extra weekly archive beyond the recent window |
+| Safety floor | 3 (`DB_BACKUP_RETENTION_MINIMUM`, default **3**) | Never purge below N newest backups |
 
 Manual preview: `php artisan db:backup:purge --dry-run`.
 
 Purged artifacts: ZIP file under `storage/backups/` plus `database_backups` row.
+
+### Disk preflight
+
+Before `mysqldump` runs, `DatabaseBackupService` estimates required free space from the latest SQL dump size (or 128 MiB) plus on-disk external asset image bytes, plus margin (`config/database_backup.php` → `min_free_bytes`, default 12 GiB). If the volume is too full, the command fails immediately instead of running a long dump and failing at ZIP finalize.
+
+### Bundle layout
+
+ZIP archives contain:
+
+- `db/*.sql` (or `.sqlite`)
+- **New format:** `storage-app-external-assets.tar` — GNU tar of `storage/app/…` image paths (avoids tens of thousands of ZipArchive entries)
+- **Legacy format:** individual `storage/app/…` entries (still restorable)
+
+Restore extracts the tar into a temp `storage/app` tree when present, then copies files into live `storage/app` (legacy per-file entries still supported).
 
 ### Before migrations (lean prod)
 

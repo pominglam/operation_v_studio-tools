@@ -114,6 +114,16 @@ return [
             static fn (string $id): string => trim($id),
             explode(',', (string) env('SHOPIFY_MK_INDEX_THEME_IDS', '190542250065,196218716241')),
         ))),
+        /** Rebuild → image check → rebuild again; email System admin alerts if still unhealthy. */
+        'health_max_attempts' => max(1, min(10, (int) env('SHOPIFY_MK_INDEX_HEALTH_MAX_ATTEMPTS', 5))),
+    ],
+
+    'search_query_aliases' => [
+        'filename' => env('SHOPIFY_SEARCH_ALIAS_FILENAME', 'assets/ovs-search-query-aliases.js'),
+        'theme_ids' => array_values(array_filter(array_map(
+            static fn (string $id): string => trim($id),
+            explode(',', (string) env('SHOPIFY_SEARCH_ALIAS_THEME_IDS', '190542250065,196218716241')),
+        ))),
     ],
 
     /*
@@ -154,6 +164,19 @@ return [
             static fn (string $email): string => strtolower(trim($email)),
             explode(',', (string) env('SHOPIFY_CUSTOMER_EMAIL_DENYLIST', '')),
         ))),
+    ],
+
+    /*
+    | Shopify product media health (failed async image processing, e.g. tunnel 429).
+    */
+    'media_health' => [
+        'hourly_log_repair_enabled' => (bool) env('SHOPIFY_MEDIA_HEALTH_HOURLY_ENABLED', true),
+        'daily_catalog_repair_enabled' => (bool) env('SHOPIFY_MEDIA_HEALTH_DAILY_ENABLED', true),
+        'daily_catalog_repair_time' => (string) env('SHOPIFY_MEDIA_HEALTH_DAILY_TIME', '04:30'),
+        'log_lookback_minutes' => max(15, min(180, (int) env('SHOPIFY_MEDIA_HEALTH_LOG_LOOKBACK_MINUTES', 75))),
+        'repair_cooldown_hours' => max(1, min(168, (int) env('SHOPIFY_MEDIA_HEALTH_REPAIR_COOLDOWN_HOURS', 6))),
+        'hourly_repair_cap' => max(1, min(500, (int) env('SHOPIFY_MEDIA_HEALTH_HOURLY_REPAIR_CAP', 25))),
+        'daily_repair_cap' => max(1, min(1000, (int) env('SHOPIFY_MEDIA_HEALTH_DAILY_REPAIR_CAP', 100))),
     ],
 
 ];

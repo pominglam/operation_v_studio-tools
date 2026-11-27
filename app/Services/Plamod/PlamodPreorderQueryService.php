@@ -242,7 +242,12 @@ final class PlamodPreorderQueryService
             $this->liveWindow->constrainToLivePickList($query);
         }
         if ($futureReleasesOnly) {
-            $this->liveWindow->constrainToFutureReleases($query);
+            $query->where(function (Builder $outer): void {
+                $outer->whereNotNull('retailer_ordered_at')
+                    ->orWhere(function (Builder $future): void {
+                        $this->liveWindow->constrainToFutureReleases($future);
+                    });
+            });
         }
         $this->applyInterestFilter($query, $interest);
     }
@@ -286,7 +291,10 @@ final class PlamodPreorderQueryService
     private function applyCategoryVisibility(Builder $query, array $excluded, array $categoryFilter): void
     {
         if ($categoryFilter !== []) {
-            $query->whereIn('category', $categoryFilter);
+            $query->where(function (Builder $sub) use ($categoryFilter): void {
+                $sub->whereIn('category', $categoryFilter)
+                    ->orWhereNotNull('retailer_ordered_at');
+            });
 
             return;
         }
@@ -296,7 +304,9 @@ final class PlamodPreorderQueryService
         }
 
         $query->where(function (Builder $sub) use ($excluded): void {
-            $sub->whereNull('category')->orWhereNotIn('category', $excluded);
+            $sub->whereNull('category')
+                ->orWhereNotIn('category', $excluded)
+                ->orWhereNotNull('retailer_ordered_at');
         });
     }
 

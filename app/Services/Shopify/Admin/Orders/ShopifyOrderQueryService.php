@@ -11,6 +11,7 @@ use App\Support\Shopify\Admin\Orders\ShopifyOrderIndexFilters;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 
 final class ShopifyOrderQueryService
 {
@@ -18,6 +19,7 @@ final class ShopifyOrderQueryService
         private readonly ShopifyOrderChannelPresenter $channels,
         private readonly ShopifySyncStateRepository $syncState,
         private readonly ShopifyOrderDemandEligibility $eligibility,
+        private readonly ShopifyOrderFirstPurchaseFlagger $firstPurchase,
     ) {}
 
     /**
@@ -33,6 +35,7 @@ final class ShopifyOrderQueryService
 
         /** @var LengthAwarePaginator<int, ShopifyOrder> $paginator */
         $paginator = $query->paginate(perPage: $filters->perPage);
+        $this->attachFirstPurchaseFlags($paginator->getCollection());
 
         return [
             'paginator' => $paginator,
@@ -49,7 +52,22 @@ final class ShopifyOrderQueryService
             ->withExists('storePreorderLines as has_store_preorder')
             ->find($id);
 
+        if ($order !== null) {
+            $this->attachFirstPurchaseFlags(collect([$order]));
+        }
+
         return $order;
+    }
+
+    /**
+     * @param  Collection<int, ShopifyOrder>  $orders
+     */
+    private function attachFirstPurchaseFlags(Collection $orders): void
+    {
+        $flags = $this->firstPurchase->flagsByOrderId($orders);
+        foreach ($orders as $order) {
+            $order->is_customer_first_order = $flags[(int) $order->id] ?? false;
+        }
     }
 
     /**
@@ -61,6 +79,8 @@ final class ShopifyOrderQueryService
         $this->applyDateRange($query, $filters->fromDate, $filters->untilDate);
         $this->applyStatus($query, $filters->status);
         $this->applyPreorder($query, $filters->preorder);
+        $this->applySku($query, $filters->sku, $filters->preorder);
+        $this->applyFulfillment($query, $filters->fulfillment);
         $this->applySearch($query, $filters->search);
         $this->applyChannel($query, $filters->channel);
 
@@ -133,6 +153,45 @@ final class ShopifyOrderQueryService
         }
 
         $query->whereHas('storePreorderLines');
+    }
+
+    /**
+     * @param  Builder<ShopifyOrder>  $query
+     */
+    private function applySku(Builder $query, ?string $sku, string $preorder): void
+    {
+        $trimmed = is_string($sku) ? trim($sku) : '';
+        if ($trimmed === '') {
+            return;
+        }
+
+        if ($preorder === 'only') {
+            $query->whereHas('storePreorderLines', function (Builder $lines) use ($trimmed): void {
+                $lines->where('sku', $trimmed);
+            });
+
+            return;
+        }
+
+        $query->whereHas('lineItems', function (Builder $lines) use ($trimmed): void {
+            $lines->where('sku', $trimmed);
+        });
+    }
+
+    /**
+     * @param  Builder<ShopifyOrder>  $query
+     */
+    private function applyFulfillment(Builder $query, string $fulfillment): void
+    {
+        if ($fulfillment !== 'unfulfilled') {
+            return;
+        }
+
+        $query->where(function (Builder $inner): void {
+            $inner
+                ->whereNull('display_fulfillment_status')
+                ->orWhereRaw('UPPER(display_fulfillment_status) != ?', ['FULFILLED']);
+        });
     }
 
     /**

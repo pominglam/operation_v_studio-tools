@@ -21,6 +21,7 @@ export type InventoryTaxonomyDrillDown = {
     workshopShelves: string[];
     grades: string[];
     sublines: string[];
+    seriesValues: string[];
     types: string[];
 };
 
@@ -51,8 +52,8 @@ type NodeKind =
     | 'section'
     | 'mk-grade'
     | 'mk-subline'
+    | 'mk-series'
     | 'mk-line'
-    | 'mk-type'
     | 'ts-job'
     | 'ts-shelf'
     | 'misc-line'
@@ -64,7 +65,7 @@ type DrillDownFields = {
     workshop_shelf?: boolean;
     grade?: boolean;
     subline?: boolean;
-    type?: boolean;
+    series?: boolean;
 };
 
 export const DEFAULT_INVENTORY_TREE_EXPANDED = new Set([
@@ -248,10 +249,10 @@ function includeFor(kind: NodeKind): DrillDownFields {
             return { department: true, grade: true };
         case 'mk-subline':
             return { department: true, grade: true, subline: true };
+        case 'mk-series':
+            return { department: true, grade: true, series: true };
         case 'mk-line':
             return { department: true, product_line: true };
-        case 'mk-type':
-            return { department: true, type: true };
         case 'ts-job':
         case 'ts-shelf':
             return { department: true, workshop_shelf: true };
@@ -316,60 +317,57 @@ function placeModelKitRow(row: InventoryByMainTypeReportRow): Placement {
         return mkLine('option-parts', 'Option parts', 70, row);
     }
 
-    const type = typeKey(row);
-    const grade = effectiveMegaGrade(row);
+    const grade = gradeKey(row);
     const subline = sublineKey(row);
     const line = lineKey(row);
 
-    if (grade === 'eg') {
-        return mkGrade('entry-grade', 'Entry Grade', 10, row);
+    if (grade === 'eg' || grade === 'entry grade') {
+        return mkGradeWithSeriesLeaf('entry-grade', 'Entry Grade', 10, row);
     }
 
     if (grade === 'sd') {
-        const sdLeaf = sdLeafFor(subline, type, line);
+        const sdLeaf = sdLeafFor(subline, line);
 
-        return mkGradeWithLeaf('sd-gundam', 'SD Gundam', 20, sdLeaf, row);
+        return mkGradeWithLeaf('sd-gundam', 'SD Gundam', 20, sdLeaf, 'mk-subline', row);
     }
 
-    if (grade === 'hg') {
-        const hgLeaf = hgLeafFor(subline, type);
-
-        return mkGradeWithLeaf('high-grade', 'High Grade', 30, hgLeaf, row);
+    if (grade === 'hg' || grade === 'high grade') {
+        return mkGradeWithSeriesLeaf('high-grade', 'High Grade', 30, row);
     }
 
-    if (grade === 'rg') {
-        return mkGrade('real-grade', 'Real Grade', 40, row);
+    if (grade === 'rg' || grade === 'real grade') {
+        return mkGradeWithSeriesLeaf('real-grade', 'Real Grade', 40, row);
     }
 
     if (grade === 'mg' || grade === 'mgex' || grade === 'mgsd') {
         const mgLeaf = mgLeafFor(grade, subline);
 
-        return mkGradeWithLeaf('master-grade', 'Master Grade', 50, mgLeaf, row);
+        return mkGradeWithLeaf('master-grade', 'Master Grade', 50, mgLeaf, 'mk-subline', row);
     }
 
-    if (grade === 'pg') {
-        return mkGrade('perfect-grade', 'Perfect Grade', 60, row);
+    if (grade === 'pg' || grade === 'perfect grade') {
+        return mkGradeWithSeriesLeaf('perfect-grade', 'Perfect Grade', 60, row);
     }
 
-    const series = seriesPlacement(row);
-    if (series !== null) {
-        return series;
+    const seriesBucket = seriesPlacement(row);
+    if (seriesBucket !== null) {
+        return seriesBucket;
     }
 
-    if (grade === 'fm') {
-        return mkGrade('full-mechanics', 'Full Mechanics', 210, row);
+    if (grade === 'fm' || grade === 'full mechanics') {
+        return mkGradeWithSeriesLeaf('full-mechanics', 'Full Mechanics', 210, row);
     }
-    if (grade === 're') {
-        return mkGrade('re-100', 'RE/100', 211, row);
+    if (grade === 're' || grade === 're/100' || grade === 're_100') {
+        return mkGradeWithSeriesLeaf('re-100', 'RE/100', 211, row);
     }
-    if (grade === 'mega') {
-        return mkGrade('mega-size', 'Mega Size', 212, row);
+    if (grade === 'mega' || grade === 'mega size' || grade === 'mega_size') {
+        return mkGradeWithSeriesLeaf('mega-size', 'Mega Size', 212, row);
     }
-    if (grade === 'ng') {
-        return mkGrade('no-grade', 'No Grade', 213, row);
+    if (grade === 'ng' || grade === 'no grade') {
+        return mkGradeWithSeriesLeaf('no-grade', 'No Grade', 213, row);
     }
-    if (grade === 'fg') {
-        return mkGrade('first-grade', 'First Grade', 214, row);
+    if (grade === 'fg' || grade === 'first grade') {
+        return mkGradeWithSeriesLeaf('first-grade', 'First Grade', 214, row);
     }
 
     const productLine = fieldValue(row, 'product_line');
@@ -377,19 +375,9 @@ function placeModelKitRow(row: InventoryByMainTypeReportRow): Placement {
         return mkLine(`line:${normKey(productLine)}`, productLine, 220, row);
     }
 
-    const leftoverType = fieldValue(row, 'type');
-    if (leftoverType !== '') {
-        return {
-            section: 'model-kits',
-            midKey: `type:${normKey(leftoverType)}`,
-            midLabel: leftoverType,
-            midOrder: 230,
-            leafKey: null,
-            leafLabel: null,
-            leafOrder: 0,
-            midKind: 'mk-type',
-            leafKind: null,
-        };
+    const seriesLabel = fieldValue(row, 'series');
+    if (seriesLabel !== '') {
+        return mkLine(`series:${normKey(seriesLabel)}`, seriesLabel, 230, row);
     }
 
     return {
@@ -407,50 +395,43 @@ function placeModelKitRow(row: InventoryByMainTypeReportRow): Placement {
 
 function seriesPlacement(row: InventoryByMainTypeReportRow): Placement | null {
     const line = lineKey(row);
-    const type = typeKey(row);
     const grade = gradeKey(row);
 
-    if (line.includes('30 minutes missions') || type === '30mm' || grade === '30mm') {
+    if (line.includes('30 minutes missions') || grade === '30mm') {
         return mkLine('30mm', '30 Minutes Missions', 90, row);
     }
-    if (line.includes('30 minutes sisters') || type === '30ms' || grade === '30ms') {
+    if (line.includes('30 minutes sisters') || grade === '30ms') {
         return mkLine('30ms', '30 Minutes Sisters', 91, row);
     }
-    if (line.includes('30 minutes fantasy') || type === '30mf' || grade === '30mf') {
+    if (line.includes('30 minutes fantasy') || grade === '30mf') {
         return mkLine('30mf', '30 Minutes Fantasy', 92, row);
     }
-    if (line.includes('30 minutes preference') || type === '30mp' || grade === '30mp') {
+    if (line.includes('30 minutes preference') || grade === '30mp') {
         return mkLine('30mp', '30 Minutes Preference', 93, row);
     }
-    if (line.includes('pokemon') || type === 'pokemon') {
+    if (line.includes('pokemon') || grade === 'pokemon') {
         return mkLine('pokemon', 'Pokémon', 100, row);
     }
-    if (line === 'moderoid' || type === 'moderoid') {
+    if (line === 'moderoid') {
         return mkLine('moderoid', 'MODEROID', 120, row);
     }
-    if (line.includes('keroro') || type === 'keroro') {
-        return type === 'keroro' && line === ''
-            ? mkType('keroro', 'Keroro', 130, row)
-            : mkLine('keroro', 'Keroro', 130, row);
+    if (line.includes('keroro')) {
+        return mkLine('keroro', 'Keroro', 130, row);
     }
     if (line === 'snaa') {
         return mkLine('snaa', 'SNAA', 140, row);
     }
-    if (line === 'mechatrowego' || type === 'mechatrowego') {
+    if (line === 'mechatrowego') {
         return mkLine('mechatrowego', 'MechatroWeGo', 150, row);
     }
-    if (line === 'plamax' || type === 'plamax' || grade === 'plamax') {
-        return line === ''
-            ? mkType('plamax', 'PLAMAX', 160, row)
-            : mkLine('plamax', 'PLAMAX', 160, row);
+    if (line === 'plamax' || grade === 'plamax') {
+        return mkLine('plamax', 'PLAMAX', 160, row);
     }
-    if (line.includes('evangelion') || type.includes('evangelion')) {
+    if (line.includes('evangelion')) {
         return mkLine('evangelion', 'Evangelion', 170, row);
     }
-    if (line === 'kotobukiya' || (type === 'kotobukiya' && line === '')) {
-        return line === ''
-            ? mkType('kotobukiya', 'Kotobukiya', 110, row)
-            : mkLine('kotobukiya', 'Kotobukiya', 110, row);
+    if (line === 'kotobukiya' || grade === 'kotobukiya') {
+        return mkLine('kotobukiya', 'Kotobukiya', 110, row);
     }
 
     return null;
@@ -563,18 +544,14 @@ function jobShelf(
     return { key, label, order, shelfKey, shelfLabel, shelfOrder };
 }
 
-function sdLeafFor(
-    subline: string,
-    type: string,
-    line: string,
-): { key: string; label: string; order: number } {
-    if (subline === 'ex-standard' || type === 'ex-standard') {
+function sdLeafFor(subline: string, line: string): { key: string; label: string; order: number } {
+    if (subline === 'ex-standard') {
         return { key: 'ex-standard', label: 'EX-Standard', order: 10 };
     }
     if (subline === 'cross silhouette' || subline === 'cross_silhouette') {
         return { key: 'cross-silhouette', label: 'Cross Silhouette', order: 20 };
     }
-    if (subline === 'sdw' || subline === 'sd world heroes' || type === 'sdw') {
+    if (subline === 'sdw' || subline === 'sd world heroes') {
         return { key: 'sdw', label: 'SD World Heroes', order: 30 };
     }
     if (subline === 'bb senshi' || subline === 'bb_senshi' || subline === 'bb') {
@@ -590,43 +567,31 @@ function sdLeafFor(
     ) {
         return { key: 'sangoku', label: 'Sangoku Soketsuden', order: 65 };
     }
-    if (subline === 'sdbf' || type === 'sdbf') {
+    if (subline === 'sdbf' || subline === 'build fighters') {
         return { key: 'sdbf', label: 'Build Fighters', order: 60 };
     }
-    if (
-        subline === 'gunpla-kun' ||
-        subline === 'gunpla_kun' ||
-        line === 'gunpla-kun' ||
-        type === 'kun dx'
-    ) {
+    if (subline === 'gunpla-kun' || subline === 'gunpla_kun' || line === 'gunpla-kun') {
         return { key: 'gunpla-kun', label: 'Gunpla-kun', order: 70 };
     }
 
     return { key: 'other-sd', label: 'Other', order: 90 };
 }
 
-function hgLeafFor(subline: string, type: string): { key: string; label: string; order: number } {
-    const token = subline !== '' ? subline : type;
-    if (token === 'hguc') {
-        return { key: 'hguc', label: 'Universal Century', order: 10 };
-    }
-    if (token === 'hgce') {
-        return { key: 'hgce', label: 'Gundam SEED', order: 20 };
-    }
-    if (token === 'hgac') {
-        return { key: 'hgac', label: 'After Colony', order: 30 };
-    }
-    if (token === 'hgibo') {
-        return { key: 'hgibo', label: 'Iron-Blooded Orphans', order: 40 };
-    }
-    if (token === 'hgbf') {
-        return { key: 'hgbf', label: 'Build Fighters', order: 50 };
-    }
-    if (token === 'hgbd') {
-        return { key: 'hgbd', label: 'Build Divers', order: 60 };
+function seriesLeafFor(row: InventoryByMainTypeReportRow): {
+    key: string;
+    label: string;
+    order: number;
+} {
+    const series = fieldValue(row, 'series');
+    if (series === '') {
+        return { key: 'series-unset', label: '(unset series)', order: 900 };
     }
 
-    return { key: 'other-hg', label: 'Other', order: 90 };
+    return {
+        key: `series:${normKey(series)}`,
+        label: series,
+        order: 100,
+    };
 }
 
 function mgLeafFor(grade: string, subline: string): { key: string; label: string; order: number } {
@@ -643,23 +608,13 @@ function mgLeafFor(grade: string, subline: string): { key: string; label: string
     return { key: 'mg', label: 'MG', order: 10 };
 }
 
-function mkGrade(
+function mkGradeWithSeriesLeaf(
     key: string,
     label: string,
     order: number,
-    _row: InventoryByMainTypeReportRow,
+    row: InventoryByMainTypeReportRow,
 ): Placement {
-    return {
-        section: 'model-kits',
-        midKey: key,
-        midLabel: label,
-        midOrder: order,
-        leafKey: null,
-        leafLabel: null,
-        leafOrder: 0,
-        midKind: 'mk-grade',
-        leafKind: null,
-    };
+    return mkGradeWithLeaf(key, label, order, seriesLeafFor(row), 'mk-series', row);
 }
 
 function mkGradeWithLeaf(
@@ -667,6 +622,7 @@ function mkGradeWithLeaf(
     label: string,
     order: number,
     leaf: { key: string; label: string; order: number },
+    leafKind: 'mk-subline' | 'mk-series',
     _row: InventoryByMainTypeReportRow,
 ): Placement {
     return {
@@ -678,7 +634,7 @@ function mkGradeWithLeaf(
         leafLabel: leaf.label,
         leafOrder: leaf.order,
         midKind: 'mk-grade',
-        leafKind: 'mk-subline',
+        leafKind,
     };
 }
 
@@ -697,25 +653,6 @@ function mkLine(
         leafLabel: null,
         leafOrder: 0,
         midKind: 'mk-line',
-        leafKind: null,
-    };
-}
-
-function mkType(
-    key: string,
-    label: string,
-    order: number,
-    _row: InventoryByMainTypeReportRow,
-): Placement {
-    return {
-        section: 'model-kits',
-        midKey: key,
-        midLabel: label,
-        midOrder: order,
-        leafKey: null,
-        leafLabel: null,
-        leafOrder: 0,
-        midKind: 'mk-type',
         leafKind: null,
     };
 }
@@ -750,15 +687,10 @@ function isModelKitShelf(row: InventoryByMainTypeReportRow): boolean {
 
 function isThirtyMinutes(row: InventoryByMainTypeReportRow): boolean {
     const line = lineKey(row);
-    const type = typeKey(row);
     const grade = gradeKey(row);
 
     return (
         line.includes('30 minutes') ||
-        type === '30mm' ||
-        type === '30ms' ||
-        type === '30mf' ||
-        type === '30mp' ||
         grade === '30mm' ||
         grade === '30ms' ||
         grade === '30mf' ||
@@ -767,18 +699,24 @@ function isThirtyMinutes(row: InventoryByMainTypeReportRow): boolean {
 }
 
 function isActionBase(row: InventoryByMainTypeReportRow): boolean {
-    return lineKey(row) === 'action base' || typeKey(row) === 'action base';
+    const accessory = accessoryKey(row);
+
+    return (
+        lineKey(row) === 'action base' ||
+        accessory === 'display_stand' ||
+        accessory === 'scene_base'
+    );
 }
 
 function isOptionParts(row: InventoryByMainTypeReportRow): boolean {
     const line = lineKey(row);
-    const type = typeKey(row);
+    const accessory = accessoryKey(row);
 
     return (
         line === 'builders parts hd' ||
         line === 'option system' ||
-        type === 'option parts' ||
-        type === 'option parts set'
+        accessory === 'option_parts' ||
+        accessory === 'detail_parts'
     );
 }
 
@@ -787,9 +725,7 @@ function isKeychain(row: InventoryByMainTypeReportRow): boolean {
 }
 
 function isCcsToys(row: InventoryByMainTypeReportRow): boolean {
-    return (
-        lineKey(row) === 'ccs toys' || typeKey(row) === 'ccs toys' || gradeKey(row) === 'ccs_toys'
-    );
+    return lineKey(row) === 'ccs toys' || gradeKey(row) === 'ccs_toys';
 }
 
 function drillDownFromRows(
@@ -806,7 +742,8 @@ function drillDownFromRows(
             : [],
         grades: include.grade ? uniqueKeys(rows.map((row) => row.grade ?? '')) : [],
         sublines: include.subline ? uniqueKeys(rows.map((row) => row.subline ?? '')) : [],
-        types: include.type ? uniqueKeys(rows.map((row) => row.type)) : [],
+        seriesValues: include.series ? uniqueKeys(rows.map((row) => row.series ?? '')) : [],
+        types: [],
     };
 }
 
@@ -818,54 +755,6 @@ function gradeKey(row: InventoryByMainTypeReportRow): string {
     return normKey(row.grade ?? '');
 }
 
-/** Prefer products.type when it is a real Gunpla grade so a mistagged grade column cannot move an HG into RG. */
-function effectiveMegaGrade(row: InventoryByMainTypeReportRow): string {
-    const fromType = gradeFromTypeToken(typeKey(row));
-    if (fromType !== null) {
-        return fromType;
-    }
-
-    return gradeKey(row);
-}
-
-function gradeFromTypeToken(type: string): string | null {
-    return (
-        {
-            eg: 'eg',
-            'entry grade': 'eg',
-            hg: 'hg',
-            hguc: 'hg',
-            hgbf: 'hg',
-            hgce: 'hg',
-            hgac: 'hg',
-            hgfc: 'hg',
-            hgbc: 'hg',
-            hgaw: 'hg',
-            hgbd: 'hg',
-            hgibo: 'hg',
-            'orphans hg': 'hg',
-            rg: 'rg',
-            mg: 'mg',
-            mgex: 'mgex',
-            mgsd: 'mgsd',
-            pg: 'pg',
-            sd: 'sd',
-            bb: 'sd',
-            sdw: 'sd',
-            sdbf: 'sd',
-            'ex-standard': 'sd',
-            fm: 'fm',
-            re: 're',
-            mega: 'mega',
-            ng: 'ng',
-        }[type] ?? null
-    );
-}
-
-function typeKey(row: InventoryByMainTypeReportRow): string {
-    return normKey(row.type);
-}
-
 function lineKey(row: InventoryByMainTypeReportRow): string {
     return normKey(row.product_line ?? '');
 }
@@ -874,13 +763,17 @@ function sublineKey(row: InventoryByMainTypeReportRow): string {
     return normKey(row.subline ?? '');
 }
 
+function accessoryKey(row: InventoryByMainTypeReportRow): string {
+    return normKey(row.accessory_kind ?? '');
+}
+
 function shelfKey(row: InventoryByMainTypeReportRow): string {
     return normKey(row.workshop_shelf ?? '');
 }
 
 function fieldValue(
     row: InventoryByMainTypeReportRow,
-    field: 'product_line' | 'department',
+    field: 'product_line' | 'department' | 'series',
 ): string {
     if (field === 'department') {
         return (row.department || row.main_type).trim();
@@ -936,7 +829,20 @@ function sortLeafNodes(
     sortDir: 'asc' | 'desc',
 ): InventoryTaxonomyTreeNode[] {
     if (sortBy === 'type_label') {
-        return nodes;
+        return [...nodes].sort((left, right) => {
+            const unsetRank = (label: string): number =>
+                label.startsWith('(unset') || label === 'Other' ? 1 : 0;
+            const byUnset = unsetRank(left.label) - unsetRank(right.label);
+            if (byUnset !== 0) {
+                return sortDir === 'asc' ? byUnset : -byUnset;
+            }
+
+            const byLabel = left.label.localeCompare(right.label, undefined, {
+                sensitivity: 'base',
+            });
+
+            return sortDir === 'asc' ? byLabel : -byLabel;
+        });
     }
 
     return sortByTotals(nodes, sortBy, sortDir);

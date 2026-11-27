@@ -28,7 +28,6 @@ type DbBackupRow = {
     created_at: string | null;
 };
 
-const flushing = ref(false);
 const resettingRun = ref(false);
 const recrawlingSites = ref(false);
 const forceRefreshingAll = ref(false);
@@ -40,8 +39,6 @@ const clearStaleLatestArrivalMessage = ref<string | null>(null);
 const clearStaleLatestArrivalError = ref<string | null>(null);
 const notesLoading = ref(false);
 const notesSaving = ref(false);
-const flushMessage = ref<string | null>(null);
-const flushError = ref<string | null>(null);
 const resetMessage = ref<string | null>(null);
 const resetError = ref<string | null>(null);
 const recrawlMessage = ref<string | null>(null);
@@ -107,6 +104,17 @@ const opvCatalogPricingAtDefaults = computed(
         opvCatalogPriceMultiplier.value === opvCatalogDefaultPriceMultiplier.value &&
         opvCatalogDefaultDepositPercent.value === opvCatalogDefaultDefaultDepositPercent.value,
 );
+type StorefrontSearchResolverModeOption = { id: string; label: string };
+const storefrontSearchResolverLoading = ref(false);
+const storefrontSearchResolverSaving = ref(false);
+const storefrontSearchResolverComparing = ref(false);
+const storefrontSearchResolverPublishing = ref(false);
+const storefrontSearchResolverMode = ref('legacy_v2');
+const storefrontSearchResolverModes = ref<StorefrontSearchResolverModeOption[]>([]);
+const storefrontSearchResolverUpdatedAt = ref<string | null>(null);
+const storefrontSearchResolverMessage = ref<string | null>(null);
+const storefrontSearchResolverError = ref<string | null>(null);
+const storefrontSearchResolverCompareSummary = ref<string | null>(null);
 const specialOrderPricingCapsAtDefaults = computed(
     () =>
         specialOrderMerchandiserCommissionCapCad.value ===
@@ -124,6 +132,23 @@ const externalHitsSaving = ref(false);
 const externalHitsPerMinute = ref<number>(10);
 const externalHitsMessage = ref<string | null>(null);
 const externalHitsError = ref<string | null>(null);
+const plamodWatchNotifyLoading = ref(false);
+const plamodWatchNotifySaving = ref(false);
+const plamodWatchNotifyEnabled = ref(true);
+const plamodWatchNotifyEmailsText = ref('');
+const plamodWatchNotifyMessage = ref<string | null>(null);
+const plamodWatchNotifyError = ref<string | null>(null);
+const systemAdminNotifyLoading = ref(false);
+const systemAdminNotifySaving = ref(false);
+const systemAdminNotifyEmailsText = ref('');
+const systemAdminNotifyMessage = ref<string | null>(null);
+const systemAdminNotifyError = ref<string | null>(null);
+const eventRsvpAlertLoading = ref(false);
+const eventRsvpAlertSaving = ref(false);
+const eventRsvpAlertEnabled = ref(true);
+const eventRsvpAlertEmailsText = ref('');
+const eventRsvpAlertMessage = ref<string | null>(null);
+const eventRsvpAlertError = ref<string | null>(null);
 const externalAccessLoading = ref(false);
 const externalAccessBusy = ref(false);
 const externalAccessEnabled = ref(false);
@@ -157,6 +182,55 @@ const selectedVendors = ref<string[]>([]);
 
 const STATE_KEY = 'page_state:maintenance';
 const hydrating = ref(true);
+
+type ScheduledTaskRow = {
+    key: string;
+    label: string;
+    command: string;
+    frequency: string;
+    cron_expression: string;
+    timezone: string;
+    enabled: boolean;
+    in_scheduler: boolean;
+    last_run_at: string | null;
+    last_run_outcome: string | null;
+    next_due_at: string | null;
+};
+const scheduledTasksLoading = ref(false);
+const scheduledTasksError = ref<string | null>(null);
+const scheduledTasksTimezone = ref('America/Toronto');
+const scheduledTasks = ref<ScheduledTaskRow[]>([]);
+
+async function loadScheduledTasks(): Promise<void> {
+    scheduledTasksLoading.value = true;
+    scheduledTasksError.value = null;
+    try {
+        const res = await api.get<{
+            data: { scheduler_timezone: string; tasks: ScheduledTaskRow[] };
+        }>('/api/v1/maintenance/scheduled-tasks');
+        scheduledTasksTimezone.value = res.data.data.scheduler_timezone;
+        scheduledTasks.value = res.data.data.tasks ?? [];
+    } catch (error: unknown) {
+        scheduledTasksError.value =
+            error instanceof Error ? error.message : 'Could not load scheduled tasks.';
+    } finally {
+        scheduledTasksLoading.value = false;
+    }
+}
+
+function scheduledTaskEnabledLabel(row: ScheduledTaskRow): string {
+    if (!row.in_scheduler && row.enabled) {
+        return 'On (host)';
+    }
+    return row.enabled ? 'On' : 'Off';
+}
+
+function scheduledTaskEnabledClass(row: ScheduledTaskRow): string {
+    if (!row.enabled) {
+        return 'bg-slate-100 text-slate-700';
+    }
+    return 'bg-emerald-100 text-emerald-900';
+}
 
 const dbBackupsLoading = ref(false);
 const dbBackups = ref<DbBackupRow[]>([]);
@@ -258,6 +332,15 @@ function shopifyTaskDetail(task: ShopifyTaskStatus): string | null {
         if (typeof counts.matched === 'number') {
             parts.push(`${counts.matched} SKUs matched`);
         }
+        if (typeof counts.scanned === 'number') {
+            parts.push(`scanned ${counts.scanned}`);
+        }
+        if (typeof counts.candidates === 'number') {
+            parts.push(`${counts.candidates} need repair`);
+        }
+        if (typeof counts.queued === 'number' && counts.queued > 0) {
+            parts.push(`queued ${counts.queued}`);
+        }
     }
     return parts.length > 0 ? parts.join(', ') : null;
 }
@@ -275,13 +358,6 @@ const vendorOptions = computed<MultiSelectOption[]>(() => {
 });
 
 type ConfirmState =
-    | {
-          kind: 'flush_products';
-          title: string;
-          message: string;
-          confirmText: string;
-          variant: 'danger' | 'primary';
-      }
     | {
           kind: 'reset_run';
           title: string;
@@ -346,6 +422,13 @@ type ConfirmState =
           variant: 'danger' | 'primary';
       }
     | {
+          kind: 'shopify_media_health_scan';
+          title: string;
+          message: string;
+          confirmText: string;
+          variant: 'danger' | 'primary';
+      }
+    | {
           kind: 'clear_stale_latest_arrival';
           title: string;
           message: string;
@@ -361,16 +444,6 @@ type ConfirmState =
       };
 
 const confirm = ref<ConfirmState | null>(null);
-
-function requestFlush(): void {
-    confirm.value = {
-        kind: 'flush_products',
-        title: 'Flush products table',
-        message: 'This will delete ALL products from the database. Continue?',
-        confirmText: 'Flush',
-        variant: 'danger',
-    };
-}
 
 function requestResetRun(): void {
     confirm.value = {
@@ -467,11 +540,6 @@ async function confirmAction(): Promise<void> {
     const current = confirm.value;
     if (!current) return;
 
-    if (current.kind === 'flush_products') {
-        await flush();
-        return;
-    }
-
     if (current.kind === 'reset_run') {
         await resetPriceResearchRun();
         return;
@@ -519,6 +587,11 @@ async function confirmAction(): Promise<void> {
 
     if (current.kind === 'shopify_inventory_pull') {
         await runShopifyInventoryPull();
+        return;
+    }
+
+    if (current.kind === 'shopify_media_health_scan') {
+        await runShopifyMediaHealthCatalogScan();
         return;
     }
 
@@ -629,22 +702,6 @@ async function regenerateModelKitFilterManifest(): Promise<void> {
 
 function cancelConfirm(): void {
     confirm.value = null;
-}
-
-async function flush(): Promise<void> {
-    flushing.value = true;
-    flushMessage.value = null;
-    flushError.value = null;
-
-    try {
-        await api.delete('/api/v1/products');
-        flushMessage.value = 'All products flushed.';
-    } catch (e: unknown) {
-        flushError.value = 'Failed to flush products.';
-    } finally {
-        flushing.value = false;
-        confirm.value = null;
-    }
 }
 
 async function resetPriceResearchRun(): Promise<void> {
@@ -971,6 +1028,17 @@ function requestShopifyInventoryPull(): void {
     };
 }
 
+function requestShopifyMediaHealthCatalogScan(): void {
+    confirm.value = {
+        kind: 'shopify_media_health_scan',
+        title: 'Run media health full catalog scan',
+        message:
+            'Scan every Shopify product with ERP images (~7 min), then queue images-only repairs for count mismatches and failed media. Tunnel must be up. Watch status below; repairs also appear on Sync Progress.',
+        confirmText: 'Start scan',
+        variant: 'primary',
+    };
+}
+
 async function runShopifyHistoricalBackfill(): Promise<void> {
     shopifyActionBusy.value = true;
     shopifyMessage.value = null;
@@ -1013,6 +1081,23 @@ async function runShopifyInventoryPull(): Promise<void> {
         await loadShopifySettings();
     } catch {
         shopifyError.value = 'Failed to queue inventory pull.';
+    } finally {
+        shopifyActionBusy.value = false;
+        confirm.value = null;
+    }
+}
+
+async function runShopifyMediaHealthCatalogScan(): Promise<void> {
+    shopifyActionBusy.value = true;
+    shopifyMessage.value = null;
+    shopifyError.value = null;
+    try {
+        await api.post('/api/v1/shopify/media-health/catalog-scan');
+        shopifyMessage.value =
+            'Media health full catalog scan queued (~7 min). Status updates below; image repairs show on Sync Progress.';
+        await loadShopifySettings();
+    } catch {
+        shopifyError.value = 'Failed to queue media health catalog scan.';
     } finally {
         shopifyActionBusy.value = false;
         confirm.value = null;
@@ -1124,6 +1209,118 @@ async function saveExternalRateLimit(): Promise<void> {
         externalHitsError.value = 'Failed to save external crawl rate limit.';
     } finally {
         externalHitsSaving.value = false;
+    }
+}
+
+async function loadSystemAdminNotify(): Promise<void> {
+    systemAdminNotifyLoading.value = true;
+    systemAdminNotifyError.value = null;
+    try {
+        const res = await api.get<{
+            notify_emails_text: string;
+        }>('/api/v1/maintenance/system-admin-notify');
+        systemAdminNotifyEmailsText.value = res.data.notify_emails_text ?? '';
+    } catch {
+        systemAdminNotifyError.value = 'Failed to load system admin notification settings.';
+    } finally {
+        systemAdminNotifyLoading.value = false;
+    }
+}
+
+async function saveSystemAdminNotify(): Promise<void> {
+    systemAdminNotifySaving.value = true;
+    systemAdminNotifyError.value = null;
+    systemAdminNotifyMessage.value = null;
+    try {
+        const res = await api.put<{
+            notify_emails_text: string;
+        }>('/api/v1/maintenance/system-admin-notify', {
+            notify_emails_text: systemAdminNotifyEmailsText.value,
+        });
+        systemAdminNotifyEmailsText.value = res.data.notify_emails_text ?? '';
+        systemAdminNotifyMessage.value = 'Saved.';
+    } catch {
+        systemAdminNotifyError.value = 'Failed to save system admin notification settings.';
+    } finally {
+        systemAdminNotifySaving.value = false;
+    }
+}
+
+async function loadPlamodWatchInstockNotify(): Promise<void> {
+    plamodWatchNotifyLoading.value = true;
+    plamodWatchNotifyError.value = null;
+    try {
+        const res = await api.get<{
+            enabled: boolean;
+            notify_emails_text: string;
+        }>('/api/v1/maintenance/plamod-watch-instock-notify');
+        plamodWatchNotifyEnabled.value = !!res.data.enabled;
+        plamodWatchNotifyEmailsText.value = res.data.notify_emails_text ?? '';
+    } catch {
+        plamodWatchNotifyError.value = 'Failed to load Plamod stock watch notification settings.';
+    } finally {
+        plamodWatchNotifyLoading.value = false;
+    }
+}
+
+async function savePlamodWatchInstockNotify(): Promise<void> {
+    plamodWatchNotifySaving.value = true;
+    plamodWatchNotifyError.value = null;
+    plamodWatchNotifyMessage.value = null;
+    try {
+        const res = await api.put<{
+            enabled: boolean;
+            notify_emails_text: string;
+        }>('/api/v1/maintenance/plamod-watch-instock-notify', {
+            enabled: plamodWatchNotifyEnabled.value,
+            notify_emails_text: plamodWatchNotifyEmailsText.value,
+        });
+        plamodWatchNotifyEnabled.value = !!res.data.enabled;
+        plamodWatchNotifyEmailsText.value = res.data.notify_emails_text ?? '';
+        plamodWatchNotifyMessage.value = 'Saved.';
+    } catch {
+        plamodWatchNotifyError.value = 'Failed to save Plamod stock watch notification settings.';
+    } finally {
+        plamodWatchNotifySaving.value = false;
+    }
+}
+
+async function loadEventRsvpReservationAlerts(): Promise<void> {
+    eventRsvpAlertLoading.value = true;
+    eventRsvpAlertError.value = null;
+    try {
+        const res = await api.get<{
+            enabled: boolean;
+            notify_emails_text: string;
+        }>('/api/v1/maintenance/event-rsvp-reservation-alerts');
+        eventRsvpAlertEnabled.value = !!res.data.enabled;
+        eventRsvpAlertEmailsText.value = res.data.notify_emails_text ?? '';
+    } catch {
+        eventRsvpAlertError.value = 'Failed to load table reservation alert settings.';
+    } finally {
+        eventRsvpAlertLoading.value = false;
+    }
+}
+
+async function saveEventRsvpReservationAlerts(): Promise<void> {
+    eventRsvpAlertSaving.value = true;
+    eventRsvpAlertError.value = null;
+    eventRsvpAlertMessage.value = null;
+    try {
+        const res = await api.put<{
+            enabled: boolean;
+            notify_emails_text: string;
+        }>('/api/v1/maintenance/event-rsvp-reservation-alerts', {
+            enabled: eventRsvpAlertEnabled.value,
+            notify_emails_text: eventRsvpAlertEmailsText.value,
+        });
+        eventRsvpAlertEnabled.value = !!res.data.enabled;
+        eventRsvpAlertEmailsText.value = res.data.notify_emails_text ?? '';
+        eventRsvpAlertMessage.value = 'Saved.';
+    } catch {
+        eventRsvpAlertError.value = 'Failed to save table reservation alert settings.';
+    } finally {
+        eventRsvpAlertSaving.value = false;
     }
 }
 
@@ -1334,6 +1531,102 @@ async function resetOpvCatalogPricing(): Promise<void> {
         opvCatalogPricingError.value = 'Failed to reset OPV catalog margin.';
     } finally {
         opvCatalogPricingSaving.value = false;
+    }
+}
+
+async function loadStorefrontSearchResolver(): Promise<void> {
+    storefrontSearchResolverLoading.value = true;
+    storefrontSearchResolverError.value = null;
+    try {
+        const res = await api.get<{
+            data: {
+                active_mode: string;
+                modes: StorefrontSearchResolverModeOption[];
+                updated_at: string | null;
+            };
+        }>('/api/v1/maintenance/storefront-search-resolver', { validateStatus: () => true });
+        if (res.status !== 200) {
+            storefrontSearchResolverError.value = 'Failed to load storefront search resolver.';
+            return;
+        }
+        storefrontSearchResolverMode.value = res.data.data.active_mode;
+        storefrontSearchResolverModes.value = res.data.data.modes ?? [];
+        storefrontSearchResolverUpdatedAt.value = res.data.data.updated_at;
+    } catch {
+        storefrontSearchResolverError.value = 'Failed to load storefront search resolver.';
+    } finally {
+        storefrontSearchResolverLoading.value = false;
+    }
+}
+
+async function saveStorefrontSearchResolver(): Promise<void> {
+    storefrontSearchResolverSaving.value = true;
+    storefrontSearchResolverMessage.value = null;
+    storefrontSearchResolverError.value = null;
+    try {
+        const res = await api.put<{ data: { active_mode: string; updated_at: string | null } }>(
+            '/api/v1/maintenance/storefront-search-resolver',
+            { active_mode: storefrontSearchResolverMode.value },
+            { validateStatus: () => true },
+        );
+        if (res.status !== 200) {
+            storefrontSearchResolverError.value = 'Failed to save storefront search resolver.';
+            return;
+        }
+        storefrontSearchResolverMode.value = res.data.data.active_mode;
+        storefrontSearchResolverUpdatedAt.value = res.data.data.updated_at;
+        storefrontSearchResolverMessage.value = 'Storefront search resolver saved (ERP only).';
+    } catch {
+        storefrontSearchResolverError.value = 'Failed to save storefront search resolver.';
+    } finally {
+        storefrontSearchResolverSaving.value = false;
+    }
+}
+
+async function compareStorefrontSearchResolver(): Promise<void> {
+    storefrontSearchResolverComparing.value = true;
+    storefrontSearchResolverCompareSummary.value = null;
+    storefrontSearchResolverError.value = null;
+    try {
+        const res = await api.post<{
+            data: {
+                legacy: { passed: number; failed: number };
+                taxonomy_v3: { passed: number; failed: number };
+            };
+        }>('/api/v1/maintenance/storefront-search-resolver/compare', {}, { validateStatus: () => true });
+        if (res.status !== 200) {
+            storefrontSearchResolverError.value = 'Compare regression failed.';
+            return;
+        }
+        const { legacy, taxonomy_v3 } = res.data.data;
+        storefrontSearchResolverCompareSummary.value = `legacy v2: ${legacy.passed} pass / ${legacy.failed} fail; taxonomy v3: ${taxonomy_v3.passed} pass / ${taxonomy_v3.failed} fail.`;
+    } catch {
+        storefrontSearchResolverError.value = 'Compare regression failed.';
+    } finally {
+        storefrontSearchResolverComparing.value = false;
+    }
+}
+
+async function publishStorefrontSearchResolver(): Promise<void> {
+    storefrontSearchResolverPublishing.value = true;
+    storefrontSearchResolverMessage.value = null;
+    storefrontSearchResolverError.value = null;
+    try {
+        const res = await api.post<{ data: { published_at: string } }>(
+            '/api/v1/maintenance/storefront-search-resolver/publish',
+            {},
+            { validateStatus: () => true },
+        );
+        if (res.status !== 200) {
+            storefrontSearchResolverError.value =
+                'Publish failed. Check Shopify credentials and Search aliases publish.';
+            return;
+        }
+        storefrontSearchResolverMessage.value = `Published search assets at ${res.data.data.published_at}.`;
+    } catch {
+        storefrontSearchResolverError.value = 'Publish failed.';
+    } finally {
+        storefrontSearchResolverPublishing.value = false;
     }
 }
 
@@ -1618,10 +1911,15 @@ onMounted(() => {
     void loadSpecialOrderMessageTemplate();
     void loadSpecialOrderPricingCaps();
     void loadOpvCatalogPricing();
+    void loadStorefrontSearchResolver();
     void loadDbBackups();
     void loadExternalRateLimit();
+    void loadPlamodWatchInstockNotify();
+    void loadSystemAdminNotify();
+    void loadEventRsvpReservationAlerts();
     void loadExternalAccess();
     void loadShopifySettings();
+    void loadScheduledTasks();
     startShopifyStatusPolling();
 });
 
@@ -1653,6 +1951,87 @@ watch(
             <p class="mt-1 text-sm text-slate-600">
                 Admin utilities for maintaining imported data.
             </p>
+        </div>
+
+        <div class="rounded-lg border border-slate-200 bg-white p-4">
+            <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                <div class="flex-1">
+                    <div class="text-sm font-medium text-slate-900">Scheduled tasks (cron)</div>
+                    <div class="mt-1 text-sm text-slate-600">
+                        Laravel scheduler in Docker (<code class="text-xs">schedule:work</code>),
+                        timezone {{ scheduledTasksTimezone }}. “On” means registered and not disabled
+                        by config; some jobs no-op when nothing is due.
+                    </div>
+                </div>
+                <button
+                    class="inline-flex items-center justify-center rounded-md border border-slate-200 px-4 py-2 text-sm font-medium text-slate-900 transition hover:bg-slate-50 disabled:opacity-50"
+                    type="button"
+                    :disabled="scheduledTasksLoading"
+                    data-testid="maintenance-scheduled-tasks-refresh"
+                    @click="loadScheduledTasks"
+                >
+                    {{ scheduledTasksLoading ? 'Refreshing…' : 'Refresh' }}
+                </button>
+            </div>
+            <div
+                v-if="scheduledTasksError"
+                class="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+            >
+                {{ scheduledTasksError }}
+            </div>
+            <div class="mt-4 overflow-x-auto">
+                <table class="min-w-full text-left text-sm" data-testid="maintenance-scheduled-tasks-table">
+                    <thead class="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+                        <tr>
+                            <th class="px-2 py-2 font-medium">Task</th>
+                            <th class="px-2 py-2 font-medium">Frequency</th>
+                            <th class="px-2 py-2 font-medium">Status</th>
+                            <th class="px-2 py-2 font-medium">Last run</th>
+                            <th class="px-2 py-2 font-medium">Next due</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-if="scheduledTasksLoading && scheduledTasks.length === 0">
+                            <td class="px-2 py-3 text-slate-500" colspan="5">Loading…</td>
+                        </tr>
+                        <tr
+                            v-for="row in scheduledTasks"
+                            :key="row.key"
+                            class="border-b border-slate-100 align-top"
+                        >
+                            <td class="px-2 py-2">
+                                <div class="font-medium text-slate-900">{{ row.label }}</div>
+                                <div class="mt-0.5 font-mono text-xs text-slate-500">{{ row.command }}</div>
+                            </td>
+                            <td class="px-2 py-2 text-slate-700">{{ row.frequency }}</td>
+                            <td class="px-2 py-2">
+                                <span
+                                    class="inline-flex rounded-full px-2 py-0.5 text-xs font-medium"
+                                    :class="scheduledTaskEnabledClass(row)"
+                                >
+                                    {{ scheduledTaskEnabledLabel(row) }}
+                                </span>
+                            </td>
+                            <td class="px-2 py-2 text-slate-700">
+                                <template v-if="row.last_run_at">
+                                    {{ formatLocalDateTime(row.last_run_at) }}
+                                    <span
+                                        v-if="row.last_run_outcome === 'failed'"
+                                        class="ml-1 text-rose-700"
+                                    >failed</span>
+                                </template>
+                                <span v-else class="text-slate-400">—</span>
+                            </td>
+                            <td class="px-2 py-2 text-slate-700">
+                                <template v-if="row.enabled && row.next_due_at">
+                                    {{ formatLocalDateTime(row.next_due_at) }}
+                                </template>
+                                <span v-else class="text-slate-400">—</span>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
         </div>
 
         <div class="rounded-lg border border-slate-200 bg-white p-4">
@@ -1727,6 +2106,15 @@ watch(
                     @click="requestShopifyInventoryPull"
                 >
                     Pull Shopify inventory → available qty
+                </button>
+                <button
+                    type="button"
+                    class="rounded-md border border-slate-200 px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-50"
+                    :disabled="shopifyActionBusy"
+                    data-testid="maintenance-shopify-media-health-scan"
+                    @click="requestShopifyMediaHealthCatalogScan"
+                >
+                    Run media health full catalog scan
                 </button>
             </div>
 
@@ -1870,6 +2258,164 @@ watch(
                 class="mt-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
             >
                 {{ regenerateMkFilterManifestMessage }}
+            </div>
+        </div>
+
+        <div class="rounded-lg border border-slate-200 bg-white p-4">
+            <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                <div class="flex-1">
+                    <div class="text-sm font-medium text-slate-900">System admin alerts</div>
+                    <div class="mt-1 text-sm text-slate-600">
+                        Emails for ERP system issues (for example Plamod stock watch check timeouts or
+                        exceptions). Keep this as admin-only addresses. Uses Mailgun when
+                        <span class="font-mono text-xs">MAIL_MAILER=mailgun</span>.
+                    </div>
+                </div>
+                <button
+                    class="inline-flex items-center justify-center rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+                    type="button"
+                    data-testid="maintenance-system-admin-notify-save"
+                    :disabled="systemAdminNotifySaving || systemAdminNotifyLoading"
+                    @click="saveSystemAdminNotify"
+                >
+                    {{ systemAdminNotifySaving ? 'Saving…' : 'Save' }}
+                </button>
+            </div>
+            <div
+                v-if="systemAdminNotifyError"
+                class="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+            >
+                {{ systemAdminNotifyError }}
+            </div>
+            <div
+                v-if="systemAdminNotifyMessage"
+                class="mt-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
+            >
+                {{ systemAdminNotifyMessage }}
+            </div>
+            <div class="mt-3">
+                <label class="block text-xs font-semibold uppercase tracking-wide text-slate-600"
+                    >Admin emails (one per line)</label
+                >
+                <textarea
+                    v-model="systemAdminNotifyEmailsText"
+                    class="mt-1 min-h-[80px] w-full max-w-xl rounded-md border border-slate-200 px-3 py-2 font-mono text-sm"
+                    data-testid="maintenance-system-admin-notify-emails"
+                    :disabled="systemAdminNotifyLoading"
+                    placeholder="poming.lam@gmail.com"
+                />
+            </div>
+        </div>
+
+        <div class="rounded-lg border border-slate-200 bg-white p-4">
+            <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                <div class="flex-1">
+                    <div class="text-sm font-medium text-slate-900">Plamod stock watch alerts</div>
+                    <div class="mt-1 text-sm text-slate-600">
+                        Email when a watched Plamod PDP becomes in stock, and when a new Plamod Future Arrivals
+                        batch appears (Bandai Hobby emphasized). Manage watches under
+                        <RouterLink class="underline" to="/plamod/stock-watch">Plamod stock watch</RouterLink>.
+                        Uses Mailgun when <span class="font-mono text-xs">MAIL_MAILER=mailgun</span>.
+                        Watch check timeouts go to System admin alerts instead.
+                    </div>
+                </div>
+                <button
+                    class="inline-flex items-center justify-center rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+                    type="button"
+                    :disabled="plamodWatchNotifySaving || plamodWatchNotifyLoading"
+                    @click="savePlamodWatchInstockNotify"
+                >
+                    {{ plamodWatchNotifySaving ? 'Saving…' : 'Save' }}
+                </button>
+            </div>
+            <div
+                v-if="plamodWatchNotifyError"
+                class="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+            >
+                {{ plamodWatchNotifyError }}
+            </div>
+            <div
+                v-if="plamodWatchNotifyMessage"
+                class="mt-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
+            >
+                {{ plamodWatchNotifyMessage }}
+            </div>
+            <label class="mt-3 flex items-center gap-2 text-sm text-slate-800">
+                <input
+                    v-model="plamodWatchNotifyEnabled"
+                    type="checkbox"
+                    class="rounded border-slate-300"
+                    :disabled="plamodWatchNotifyLoading"
+                />
+                Send alert emails (global)
+            </label>
+            <div class="mt-3">
+                <label class="block text-xs font-semibold uppercase tracking-wide text-slate-600"
+                    >Recipient emails (one per line)</label
+                >
+                <textarea
+                    v-model="plamodWatchNotifyEmailsText"
+                    class="mt-1 min-h-[100px] w-full max-w-xl rounded-md border border-slate-200 px-3 py-2 font-mono text-sm"
+                    :disabled="plamodWatchNotifyLoading"
+                    placeholder="you@operationvstudio.com"
+                />
+            </div>
+        </div>
+
+        <div class="rounded-lg border border-slate-200 bg-white p-4">
+            <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                <div class="flex-1">
+                    <div class="text-sm font-medium text-slate-900">Table reservation alerts</div>
+                    <div class="mt-1 text-sm text-slate-600">
+                        Email when a table space reservation is created or cancelled (customer or staff). Manage
+                        openings under
+                        <RouterLink class="underline" to="/event-rsvp/openings">Event RSVP</RouterLink>. Uses
+                        Mailgun when <span class="font-mono text-xs">MAIL_MAILER=mailgun</span>.
+                    </div>
+                </div>
+                <button
+                    class="inline-flex items-center justify-center rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+                    type="button"
+                    data-testid="maintenance-event-rsvp-alerts-save"
+                    :disabled="eventRsvpAlertSaving || eventRsvpAlertLoading"
+                    @click="saveEventRsvpReservationAlerts"
+                >
+                    {{ eventRsvpAlertSaving ? 'Saving…' : 'Save' }}
+                </button>
+            </div>
+            <div
+                v-if="eventRsvpAlertError"
+                class="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+            >
+                {{ eventRsvpAlertError }}
+            </div>
+            <div
+                v-if="eventRsvpAlertMessage"
+                class="mt-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
+            >
+                {{ eventRsvpAlertMessage }}
+            </div>
+            <label class="mt-3 flex items-center gap-2 text-sm text-slate-800">
+                <input
+                    v-model="eventRsvpAlertEnabled"
+                    type="checkbox"
+                    class="rounded border-slate-300"
+                    data-testid="maintenance-event-rsvp-alerts-enabled"
+                    :disabled="eventRsvpAlertLoading"
+                />
+                Send alert emails (global)
+            </label>
+            <div class="mt-3">
+                <label class="block text-xs font-semibold uppercase tracking-wide text-slate-600"
+                    >Recipient emails (one per line)</label
+                >
+                <textarea
+                    v-model="eventRsvpAlertEmailsText"
+                    class="mt-1 min-h-[100px] w-full max-w-xl rounded-md border border-slate-200 px-3 py-2 font-mono text-sm"
+                    data-testid="maintenance-event-rsvp-alerts-emails"
+                    :disabled="eventRsvpAlertLoading"
+                    placeholder="you@operationvstudio.com"
+                />
             </div>
         </div>
 
@@ -2196,6 +2742,88 @@ watch(
         <div class="rounded-lg border border-slate-200 bg-white p-4">
             <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                 <div class="flex-1">
+                    <div class="text-sm font-medium text-slate-900">Storefront search resolver</div>
+                    <div class="mt-1 text-sm text-slate-600">
+                        Choose legacy phrase search or taxonomy index (v3). Save updates ERP
+                        only. Compare runs Tier 1 golden queries for both resolvers. Apply pushes
+                        lexicon, aliases, runtime config, and telemetry to Shopify.
+                    </div>
+                    <p v-if="storefrontSearchResolverUpdatedAt" class="mt-1 text-xs text-slate-500">
+                        Last saved {{ storefrontSearchResolverUpdatedAt }}
+                    </p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <button
+                        class="inline-flex items-center justify-center rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                        type="button"
+                        :disabled="storefrontSearchResolverComparing || storefrontSearchResolverLoading"
+                        data-testid="maintenance-search-resolver-compare"
+                        @click="compareStorefrontSearchResolver"
+                    >
+                        {{ storefrontSearchResolverComparing ? 'Comparing…' : 'Compare regression' }}
+                    </button>
+                    <button
+                        class="inline-flex items-center justify-center rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                        type="button"
+                        :disabled="storefrontSearchResolverPublishing || storefrontSearchResolverLoading"
+                        data-testid="maintenance-search-resolver-publish"
+                        @click="publishStorefrontSearchResolver"
+                    >
+                        {{ storefrontSearchResolverPublishing ? 'Publishing…' : 'Apply to storefront' }}
+                    </button>
+                    <button
+                        class="inline-flex items-center justify-center rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+                        type="button"
+                        :disabled="storefrontSearchResolverSaving || storefrontSearchResolverLoading"
+                        data-testid="maintenance-search-resolver-save"
+                        @click="saveStorefrontSearchResolver"
+                    >
+                        {{ storefrontSearchResolverSaving ? 'Saving…' : 'Save' }}
+                    </button>
+                </div>
+            </div>
+            <div class="mt-4 max-w-xl">
+                <label class="block text-sm text-slate-700">
+                    <span class="font-medium text-slate-900">Active resolver</span>
+                    <select
+                        v-model="storefrontSearchResolverMode"
+                        class="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
+                        :disabled="storefrontSearchResolverLoading"
+                        data-testid="maintenance-search-resolver-mode"
+                    >
+                        <option
+                            v-for="mode in storefrontSearchResolverModes"
+                            :key="mode.id"
+                            :value="mode.id"
+                        >
+                            {{ mode.label }}
+                        </option>
+                    </select>
+                </label>
+            </div>
+            <div
+                v-if="storefrontSearchResolverCompareSummary"
+                class="mt-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800"
+            >
+                {{ storefrontSearchResolverCompareSummary }}
+            </div>
+            <div
+                v-if="storefrontSearchResolverError"
+                class="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+            >
+                {{ storefrontSearchResolverError }}
+            </div>
+            <div
+                v-if="storefrontSearchResolverMessage"
+                class="mt-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
+            >
+                {{ storefrontSearchResolverMessage }}
+            </div>
+        </div>
+
+        <div class="rounded-lg border border-slate-200 bg-white p-4">
+            <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                <div class="flex-1">
                     <div class="text-sm font-medium text-slate-900">
                         Custom Asia order — pricing caps
                     </div>
@@ -2466,40 +3094,6 @@ watch(
                         {{ dbRestoreMessage }}
                     </div>
                 </div>
-            </div>
-        </div>
-
-        <div class="rounded-lg border border-slate-200 bg-white p-4">
-            <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                <div>
-                    <div class="text-sm font-medium text-slate-900">Flush products table</div>
-                    <div class="mt-1 text-sm text-slate-600">
-                        Deletes all products currently stored.
-                    </div>
-                </div>
-
-                <button
-                    class="inline-flex items-center justify-center rounded-md bg-rose-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
-                    type="button"
-                    :disabled="flushing"
-                    @click="requestFlush"
-                >
-                    {{ flushing ? 'Flushing…' : 'Flush' }}
-                </button>
-            </div>
-
-            <div
-                v-if="flushError"
-                class="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
-            >
-                {{ flushError }}
-            </div>
-
-            <div
-                v-if="flushMessage"
-                class="mt-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
-            >
-                {{ flushMessage }}
             </div>
         </div>
 
@@ -2899,7 +3493,6 @@ watch(
             :confirm-text="confirm?.confirmText ?? 'Confirm'"
             :variant="confirm?.variant ?? 'primary'"
             :busy="
-                flushing ||
                 resettingRun ||
                 backfillingTypes ||
                 recomputingTypes ||

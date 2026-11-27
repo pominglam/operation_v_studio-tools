@@ -51,7 +51,7 @@ const needsCustomerPicker = computed(() => {
 });
 const summaryNote = computed(() => {
     if (props.kind === 'deposit') {
-        return `Line item will be invoiced at the deposit amount ($${props.order.deposit_amount_cad ?? '—'} CAD). Total quoted $${props.order.customer_price_cad ?? '—'}; balance $${props.order.balance_cad ?? '—'} is a separate invoice.`;
+        return `Shopify line title is always "toys" (no product name). Invoiced at the deposit amount ($${props.order.deposit_amount_cad ?? '—'} CAD). Total quoted $${props.order.customer_price_cad ?? '—'}; balance $${props.order.balance_cad ?? '—'} is a separate invoice.`;
     }
 
     return `Line item will be invoiced at the balance amount ($${props.order.balance_cad ?? '—'} CAD). Deposit invoice: ${props.order.shopify_invoices?.deposit?.draft_order_name ?? '—'}.`;
@@ -211,6 +211,7 @@ async function submit(): Promise<void> {
                         type="text"
                         class="po-beta__control"
                         maxlength="255"
+                        :readonly="kind === 'deposit'"
                     />
                 </label>
 

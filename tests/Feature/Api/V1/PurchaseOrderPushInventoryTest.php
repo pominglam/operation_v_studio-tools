@@ -216,7 +216,7 @@ it('queues PO push inventory batch and completes via status poll', function (): 
     Bus::assertBatched(function ($batch): bool {
         return $batch->name === 'po_workflow_push_inventory'
             && count($batch->jobs) === 1
-            && $batch->jobs[0] instanceof \App\Jobs\PushSelectedProductToShopifyJob;
+            && $batch->jobs[0] instanceof \App\Jobs\PurchaseOrderWorkflowPushInventoryBulkJob;
     });
 });
 
@@ -673,4 +673,77 @@ it('skips products without selling price on push preview', function (): void {
         ->assertOk()
         ->assertJsonPath('data.push_count', 0)
         ->assertJsonPath('data.products.0.skip_reason', 'missing_selling_price');
+});
+
+it('omits tools and accessories from Latest Arrivals push inventory preview', function (): void {
+    config(['shopify.oauth_scopes' => 'write_products,write_inventory']);
+
+    ShopifyLocation::query()->create([
+        'gid' => 'gid://shopify/Location/9202',
+        'name' => 'Warehouse',
+        'is_active' => true,
+        'fulfills_online_orders' => true,
+    ]);
+
+    $po = PurchaseOrder::query()->create([
+        'uuid' => '00000000-0000-0000-0000-000000114051',
+        'vendor' => 'Plamod',
+        'vendor_currency_code' => 'CAD',
+    ]);
+
+    $kit = Product::query()->create([
+        'uuid' => '00000000-0000-0000-0000-000000114052',
+        'sku' => 'LA-KIT-1',
+        'description' => 'Model kit',
+        'department' => 'model kits',
+        'vendor' => 'Plamod',
+        'handle' => 'la-kit-1',
+        'available_qty' => 2,
+    ]);
+    $tool = Product::query()->create([
+        'uuid' => '00000000-0000-0000-0000-000000114053',
+        'sku' => 'LA-TOOL-1',
+        'description' => 'GodHand nipper',
+        'department' => 'tools',
+        'main_type' => 'tools',
+        'vendor' => 'Plamod',
+        'handle' => 'la-tool-1',
+        'available_qty' => 5,
+    ]);
+    $actionBase = Product::query()->create([
+        'uuid' => '00000000-0000-0000-0000-000000114054',
+        'sku' => 'LA-AB-1',
+        'description' => 'ACTION BASE 6 [CLEAR COLOR]',
+        'department' => 'accessories',
+        'type' => 'ACTION BASE',
+        'accessory_kind' => 'display_stand',
+        'vendor' => 'Plamod',
+        'handle' => 'la-ab-1',
+        'available_qty' => 1,
+    ]);
+
+    foreach ([$kit, $tool, $actionBase] as $product) {
+        ProductSellingPrice::query()->create([
+            'product_id' => $product->id,
+            'product_uuid' => $product->uuid,
+            'selling_price' => '19.99',
+            'currency' => 'CAD',
+        ]);
+        PurchaseOrderItem::query()->create([
+            'purchase_order_id' => $po->id,
+            'product_id' => $product->id,
+            'sku' => (string) $product->sku,
+            'vendor' => 'Plamod',
+            'qty_ordered' => 1,
+        ]);
+    }
+
+    $response = $this->getJson("/api/v1/purchase-orders/{$po->uuid}/workflow-actions/push-inventory/preview")
+        ->assertOk();
+
+    $skus = collect($response->json('data.products'))->pluck('sku')->all();
+    expect($skus)->toBe(['LA-KIT-1'])
+        ->and($skus)->not->toContain('LA-TOOL-1')
+        ->and($skus)->not->toContain('LA-AB-1')
+        ->and($response->json('data.products'))->toHaveCount(1);
 });

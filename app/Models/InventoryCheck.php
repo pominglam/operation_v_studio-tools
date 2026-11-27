@@ -18,6 +18,12 @@ use Illuminate\Support\Str;
  * @property string $workflow_state
  * @property string|null $created_by_role
  * @property \Illuminate\Support\Carbon|null $applied_at
+ * @property int|null $items_count Runtime withCount
+ * @property int|null $matched_count Runtime withCount
+ * @property int|null $unmatched_count Runtime withCount
+ * @property int|null $ambiguous_count Runtime withCount
+ * @property int|null $applied_count Runtime withCount
+ * @property int|float|string|null $units_count Runtime withSum(quantity_in_store)
  */
 final class InventoryCheck extends Model
 {

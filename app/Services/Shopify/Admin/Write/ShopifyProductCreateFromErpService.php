@@ -93,8 +93,11 @@ final class ShopifyProductCreateFromErpService
                     'quantity' => ProductHoldQty::sellableForProduct($product),
                 ],
             ];
+        } elseif ($storePreorder !== null) {
+            $storePreorder->applyInventory($variant, $locationGid);
         } else {
-            $variant['inventoryItem'] = ['tracked' => false];
+            // Content-only create must still enable tracking for stocked catalog SKUs.
+            $variant['inventoryItem'] = ['tracked' => true];
         }
 
         if ($files !== []) {

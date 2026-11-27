@@ -33,7 +33,6 @@ final class ShopifyDraftOrderWriter
         string $amountCad,
         string $note,
         array $customAttributes,
-        string $tag,
         bool $sendInvoice,
     ): array {
         $this->scopeGuard->assertWriteDraftOrdersScope();
@@ -41,7 +40,6 @@ final class ShopifyDraftOrderWriter
         Log::channel('shopify')->info('shopify.draft_order.create.start', [
             'customer_gid' => $customerGid,
             'amount_cad' => $amountCad,
-            'tag' => $tag,
         ]);
 
         $response = $this->client->query(ShopifyAdminGraphQlMutations::DRAFT_ORDER_CREATE, [
@@ -51,7 +49,6 @@ final class ShopifyDraftOrderWriter
                     'customerId' => $customerGid,
                 ],
                 'note' => $note,
-                'tags' => ['special-order', $tag],
                 'customAttributes' => $customAttributes,
                 'lineItems' => [[
                     'title' => $lineTitle,
@@ -97,6 +94,43 @@ final class ShopifyDraftOrderWriter
         ]);
 
         return $this->extractDraftOrderPayload($response['data']['draftOrderInvoiceSend'] ?? null);
+    }
+
+    public function delete(string $draftOrderGid): void
+    {
+        $this->scopeGuard->assertWriteDraftOrdersScope();
+
+        Log::channel('shopify')->info('shopify.draft_order.delete.start', [
+            'gid' => $draftOrderGid,
+        ]);
+
+        $response = $this->client->query(ShopifyAdminGraphQlMutations::DRAFT_ORDER_DELETE, [
+            'input' => [
+                'id' => $draftOrderGid,
+            ],
+        ]);
+
+        $payload = $response['data']['draftOrderDelete'] ?? null;
+        if (! is_array($payload)) {
+            throw new ShopifyGraphQlException('Shopify draft order delete response missing payload.');
+        }
+
+        $errors = $payload['userErrors'] ?? [];
+        if (is_array($errors) && $errors !== []) {
+            $messages = array_values(array_filter(array_map(
+                static fn (mixed $error): ?string => is_array($error) && is_string($error['message'] ?? null)
+                    ? $error['message']
+                    : null,
+                $errors,
+            )));
+
+            throw new ShopifyGraphQlException($messages[0] ?? 'Shopify draft order delete returned userErrors.');
+        }
+
+        Log::channel('shopify')->info('shopify.draft_order.delete.finish', [
+            'gid' => $draftOrderGid,
+            'deleted_id' => $payload['deletedId'] ?? null,
+        ]);
     }
 
     /**

@@ -223,6 +223,7 @@ final class ToolFamilyProductResolver
             'MS-58',
             'GNK-01',
             'GH-E01',
+            'MP-05',
         ], true);
     }
 
@@ -240,7 +241,7 @@ final class ToolFamilyProductResolver
             return true;
         }
 
-        if (in_array($sku, ['MS-81', 'MS-82', 'MS-83'], true)) {
+        if (in_array($sku, ['MS-81', 'MS-82', 'MS-83', 'PT-RDB'], true)) {
             return true;
         }
 

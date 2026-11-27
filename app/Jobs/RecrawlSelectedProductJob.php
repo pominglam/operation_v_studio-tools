@@ -10,6 +10,7 @@ use App\Services\PriceResearch\PriceResearchService;
 use App\Services\Products\Argama\ArgamaContentSyncService;
 use App\Services\Products\Bandai\BandaiContentSyncService;
 use App\Services\Products\CoolDragon\CoolDragonContentSyncService;
+use App\Services\Products\FuwaFuwa\FuwaFuwaContentSyncService;
 use App\Services\Products\GundamHangar\GundamHangarContentSyncService;
 use App\Services\Products\GundamPlanet\GundamPlanetContentSyncService;
 use App\Services\Products\Hlj\HljContentSync;
@@ -163,9 +164,10 @@ final class RecrawlSelectedProductJob implements ShouldQueue
         $wantPrices = $wantAllPrices || $selectedPriceSites !== [];
         $wantArgama = in_array('argama', $sources, true);
         $wantCoolDragon = in_array('cool_dragon', $sources, true);
+        $wantFuwaFuwa = in_array('fuwa_fuwa', $sources, true);
 
         $product = null;
-        if ($wantHlj || $wantGundamPlanet || $wantNewtype || $wantGundamHangar || $wantArgama || $wantCoolDragon) {
+        if ($wantHlj || $wantGundamPlanet || $wantNewtype || $wantGundamHangar || $wantArgama || $wantCoolDragon || $wantFuwaFuwa) {
             $product = $products->findByUuidOrFail($this->productUuid);
         }
 
@@ -239,6 +241,16 @@ final class RecrawlSelectedProductJob implements ShouldQueue
                 /** @var CoolDragonContentSyncService $coolDragon */
                 $coolDragon = app(CoolDragonContentSyncService::class);
                 $coolDragon->syncForProduct($product, $this->syncUuid, $trace);
+
+                return ['result' => 'ok'];
+            });
+        }
+
+        if ($wantFuwaFuwa && $product !== null) {
+            $runSource('fuwa_fuwa', function () use ($product, $trace): array {
+                /** @var FuwaFuwaContentSyncService $fuwa */
+                $fuwa = app(FuwaFuwaContentSyncService::class);
+                $fuwa->syncForProduct($product, $this->syncUuid, $trace);
 
                 return ['result' => 'ok'];
             });

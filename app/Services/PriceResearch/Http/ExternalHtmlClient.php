@@ -234,7 +234,9 @@ final class ExternalHtmlClient
                 ->get($url);
 
             $status = $response->status();
-            if (! in_array($status, [429, 503, 520, 521, 522, 524], true)) {
+            // Cloudflare edge timeouts (52x) compound into our own tunnel 524 if we
+            // retry for tens of seconds. Only back off on explicit rate limits.
+            if (! in_array($status, [429, 503], true)) {
                 return $response;
             }
 

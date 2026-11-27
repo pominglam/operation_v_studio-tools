@@ -88,6 +88,8 @@ final class StorefrontTag
 
     public const string AIRBRUSH_ROLE_PREFIX = 'ts:airbrush:role:';
 
+    public const string MARKER_PRODUCT_PREFIX = 'ts:marker:product:';
+
     public const string MARKER_TYPE_PREFIX = 'ts:marker:type:';
 
     public const string MARKER_TIP_PREFIX = 'ts:marker:tip:';
@@ -115,6 +117,12 @@ final class StorefrontTag
     public const string STORE_PREORDER = 'sp:store-preorder';
 
     public const string MK_DEPT_MODEL_KITS = 'mk:dept:model-kits';
+
+    /** Absolute manufacturer tag for Bandai Spirits model kits (POS / collection eligibility). */
+    public const string MK_MFR_BANDAI_SPIRITS = 'mk:mfr:bandai-spirits';
+
+    /** POS mix-and-match promo eligibility (Bandai model kits only). */
+    public const string POS_BANDAI_MODEL_KIT = 'pos:bandai-mk';
 
     public const string MK_GRADE_PREFIX = 'mk:grade:';
 
@@ -244,6 +252,11 @@ final class StorefrontTag
     public static function panelLinerType(string $type): string
     {
         return self::PANEL_LINER_TYPE_PREFIX.$type;
+    }
+
+    public static function markerProduct(string $product): string
+    {
+        return self::MARKER_PRODUCT_PREFIX.$product;
     }
 
     public static function markerType(string $type): string

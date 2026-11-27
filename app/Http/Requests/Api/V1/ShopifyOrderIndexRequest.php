@@ -29,6 +29,8 @@ final class ShopifyOrderIndexRequest extends FormRequest
             'channel' => ['sometimes', 'nullable', 'string', 'max:64'],
             'status' => ['sometimes', Rule::in(['all', 'eligible', 'cancelled'])],
             'preorder' => ['sometimes', Rule::in(['all', 'only'])],
+            'sku' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'fulfillment' => ['sometimes', Rule::in(['all', 'unfulfilled'])],
             'sort_by' => ['sometimes', Rule::in(ShopifyOrderIndexSort::ALLOWED)],
             'sort_dir' => ['sometimes', Rule::in(['asc', 'desc'])],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
@@ -47,6 +49,7 @@ final class ShopifyOrderIndexRequest extends FormRequest
         $until = is_string($validated['until'] ?? null) ? $validated['until'] : $today;
         $search = isset($validated['search']) ? trim((string) $validated['search']) : '';
         $channel = isset($validated['channel']) ? trim((string) $validated['channel']) : '';
+        $sku = isset($validated['sku']) ? trim((string) $validated['sku']) : '';
 
         return new ShopifyOrderIndexFilters(
             fromDate: $from,
@@ -55,6 +58,8 @@ final class ShopifyOrderIndexRequest extends FormRequest
             channel: $channel !== '' ? $channel : null,
             status: is_string($validated['status'] ?? null) ? $validated['status'] : 'all',
             preorder: is_string($validated['preorder'] ?? null) ? $validated['preorder'] : 'all',
+            sku: $sku !== '' ? $sku : null,
+            fulfillment: is_string($validated['fulfillment'] ?? null) ? $validated['fulfillment'] : 'all',
             sortBy: ShopifyOrderIndexSort::normalize((string) ($validated['sort_by'] ?? ShopifyOrderIndexSort::DEFAULT)),
             sortDir: ShopifyOrderIndexSort::normalizeDir((string) ($validated['sort_dir'] ?? 'desc')),
             perPage: max(1, min((int) ($validated['per_page'] ?? 50), 100)),

@@ -141,7 +141,7 @@ function churnTitle(person: CustomerRetentionPerson): string {
                     </th>
                     <th class="px-3 py-2 text-right">
                         <button type="button" class="font-medium" @click="emit('sort', 'spend')">
-                            Spend{{ sortIndicator('spend') }}
+                            Revenue{{ sortIndicator('spend') }}
                         </button>
                     </th>
                     <th class="px-3 py-2 text-right">
@@ -150,7 +150,7 @@ function churnTitle(person: CustomerRetentionPerson): string {
                                 AOV{{ sortIndicator('aov') }}
                             </button>
                             <ColumnHeaderHelp
-                                label="Average order value for this person. Formula: AOV = spend ÷ orders. Spend is the sum of eligible subtotals before tax and shipping."
+                                label="Average order value for this person. Formula: AOV = revenue ÷ orders. Revenue is the sum of eligible subtotals before tax and shipping."
                             />
                         </span>
                     </th>

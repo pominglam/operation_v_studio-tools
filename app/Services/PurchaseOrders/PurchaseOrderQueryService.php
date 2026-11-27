@@ -7,6 +7,7 @@ namespace App\Services\PurchaseOrders;
 use App\DAL\PurchaseOrders\PurchaseOrderRepository;
 use App\Models\PurchaseOrder;
 use App\Services\Products\LatestArrivalPushProductSortService;
+use App\Services\StorePreorders\StorePreorderUnfulfilledDemandResolver;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 
@@ -16,6 +17,7 @@ final class PurchaseOrderQueryService
         private readonly PurchaseOrderRepository $purchaseOrders,
         private readonly PurchaseOrderProductMetricsService $productMetrics,
         private readonly LatestArrivalPushProductSortService $productSort,
+        private readonly StorePreorderUnfulfilledDemandResolver $storePreorderDemand,
     ) {}
 
     /**
@@ -49,6 +51,7 @@ final class PurchaseOrderQueryService
         $po->loadMissing('items.product');
 
         $this->productMetrics->hydratePurchaseOrderItems($po->items);
+        $this->storePreorderDemand->attachToPurchaseOrderItems($po->items);
 
         $po->setRelation('items', $this->productSort->sortPurchaseOrderItems($po->items));
 

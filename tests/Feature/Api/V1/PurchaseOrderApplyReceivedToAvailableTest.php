@@ -85,7 +85,7 @@ it('adds qty received from PO lines to product available qty by exact linked pro
     expect($c->available_qty)->toBe(7);
 });
 
-it('rejects apply when any PO line is missing qty received', function (): void {
+it('treats blank qty received as zero and applies sellable lines only', function (): void {
     $po = PurchaseOrder::query()->create([
         'uuid' => '00000000-0000-0000-0000-000000120002',
         'vendor' => 'Plamod',
@@ -119,11 +119,11 @@ it('rejects apply when any PO line is missing qty received', function (): void {
 
     $res = $this->postJson("/api/v1/purchase-orders/{$po->uuid}/apply-received-to-available");
 
-    $res->assertUnprocessable();
-    $res->assertJsonPath('ok', false);
-    $res->assertJsonPath('message', 'Every PO line must have a received quantity before adding to available inventory.');
-    expect($res->json('issues'))->toHaveCount(1);
+    $res->assertOk();
+    $res->assertJsonPath('data.apply.total_added', 2);
+    $res->assertJsonPath('data.apply.lines_newly_applied', 1);
+    $res->assertJsonPath('data.apply.skipped_non_positive_qty', 1);
 
     $product->refresh();
-    expect($product->available_qty)->toBe(5);
+    expect($product->available_qty)->toBe(7);
 });

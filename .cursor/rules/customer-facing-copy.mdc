@@ -1,0 +1,31 @@
+---
+description: Customer-facing copy. No em/en dashes in prose; plain punctuation only.
+alwaysApply: true
+---
+
+# Customer-facing copy (storefront + ERP UI)
+
+Applies to any text customers or operators **read as content**: Liquid/theme copy, Vue UI strings, dialogs, emails, feature/requirements prose meant for humans, storefront manifests, etc.
+
+## No dash punctuation in prose
+
+**Do not** use em dashes (`—`) or en dashes (`–`) in customer-facing sentences.
+
+| Avoid | Prefer |
+| --- | --- |
+| `for them — frustrating when` | `for them. That’s frustrating when` |
+| `we hear you — that’s exactly` | `we hear you. That’s exactly` |
+| `Place an order — shop with us` | `Place an order: shop with us` |
+| `your group — same time or` | `your group (same time or …)` |
+
+Use periods, commas, colons, or parentheses instead.
+
+## Allowed exceptions (not prose)
+
+- Code comments and identifiers
+- Time/number ranges in data UI where a short en dash is conventional (e.g. `12:00 – 5:00`, `2–5`) **only** when matching existing adjacent patterns; prefer `to` / `–` already used in that screen, do not invent em dashes
+- Empty/placeholder glyph `—` in tables when the UI already uses that convention for “no value”
+
+## When editing RSVP / storefront copy
+
+Re-read the block for `—` / `–` before push. Prefer short sentences over dash-linked clauses.

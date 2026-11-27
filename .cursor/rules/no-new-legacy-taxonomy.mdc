@@ -1,0 +1,57 @@
+---
+description: Never build new features on legacy taxonomy fields (main_type, type, brand)
+alwaysApply: true
+---
+
+# No new legacy taxonomy
+
+**Do not code anything new** that reads, writes, filters, groups, sorts, or displays legacy product taxonomy fields. Existing legacy usage may be **maintained** (bugfixes, dual-write during migration, explicit cleanup) but must not expand.
+
+## Legacy (forbidden for new work)
+
+| Field | Notes |
+| --- | --- |
+| `products.main_type` | Replaced by `department` |
+| `products.type` | Overloaded Bandai/T&S codes (HG, HGUC, PAINT, …). Not canonical grade/subline |
+| `products.brand` | Replaced by `franchise` / `manufacturer` |
+
+Also forbidden for **new** surfaces: API filters/sorts keyed on `main_types` / legacy `type` / `brand`, UI columns that teach operators those fields, and new reconcile/report/export grouping by legacy `type`.
+
+`vendor` is a separate supplier field (never public). Do not treat it as taxonomy; do not invent new public use of it.
+
+## Canonical (use these)
+
+Prefer `ProductTaxonomyFields::ALL` / feature docs:
+
+- `department`, `manufacturer`, `franchise`
+- `product_line`, `subline`, `grade`, `series`, `scale`
+- `workshop_shelf`, `workshop_facets` (T&S)
+- `accessory_kind` (option parts / bases)
+
+Reference: `docs/requirements/product-taxonomy-and-verification.md`, `docs/requirements/legacy-taxonomy-cleanup-main-type-type-brand.md`. Good example: Inventory-by-type report groups by canonical fields only.
+
+## Allowed maintenance (not greenfield)
+
+- Bugfix / harden an **existing** path that already depends on legacy fields
+- Dual-write or backfill that **moves data toward** canonical
+- Explicit legacy-removal / Phase cleanup work from the cleanup requirements doc
+- Temporary mirror only when the operator/spec says dual-write is required
+
+## Agent checklist
+
+Before shipping product classification logic:
+
+1. Name the semantic (e.g. “Gunpla grade”, “T&S shelf”, “IP franchise”).
+2. Bind to a **canonical** column (or resolver over canonical columns).
+3. If the only existing pattern nearby uses `type` / `main_type` / `brand`, **do not copy it** for new behavior — migrate the design to canonical, or ask before extending legacy.
+4. New inventory / report / reconcile / filter / Shopify classification features must not scope by legacy `type`.
+
+```php
+// ❌ BAD — new feature scopes by legacy type
+->whereIn('type', $scannedLegacyTypes)
+
+// ✅ GOOD — scope by canonical taxonomy the operator means
+->where('department', 'model kits')
+->whereIn('grade', $grades)
+// or product_line / subline / workshop_shelf / accessory_kind as appropriate
+```

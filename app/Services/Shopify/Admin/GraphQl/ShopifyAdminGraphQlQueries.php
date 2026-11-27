@@ -46,6 +46,9 @@ query Products($first: Int!, $after: String) {
       status
       vendor
       updatedAt
+      featuredImage {
+        url
+      }
       variants(first: 100) {
         nodes {
           id
@@ -69,6 +72,24 @@ query Products($first: Int!, $after: String) {
 }
 GQL;
 
+    /** Compact featured-image page for MK index rebuild backfill. */
+    public const PRODUCTS_FEATURED_IMAGES_PAGE = <<<'GQL'
+query ProductsFeaturedImages($first: Int!, $after: String) {
+  products(first: $first, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      id
+      handle
+      status
+      featuredImage { url }
+      variants(first: 25) {
+        nodes { sku }
+      }
+    }
+  }
+}
+GQL;
+
     public const PRODUCT_MIRROR_BY_ID = <<<'GQL'
 query ProductMirrorById($id: ID!) {
   product(id: $id) {
@@ -79,6 +100,9 @@ query ProductMirrorById($id: ID!) {
     status
     vendor
     updatedAt
+    featuredImage {
+      url
+    }
     variants(first: 100) {
       nodes {
         id
@@ -241,6 +265,8 @@ query Orders($first: Int!, $after: String) {
           title
           customAttributes { key value }
           variant { id sku }
+          originalUnitPriceSet { shopMoney { amount currencyCode } }
+          discountedTotalSet { shopMoney { amount currencyCode } }
         }
       }
     }
@@ -282,6 +308,8 @@ query OrdersIncremental($first: Int!, $after: String, $query: String) {
           title
           customAttributes { key value }
           variant { id sku }
+          originalUnitPriceSet { shopMoney { amount currencyCode } }
+          discountedTotalSet { shopMoney { amount currencyCode } }
         }
       }
     }
@@ -321,6 +349,8 @@ query OrderById($id: ID!) {
         title
         customAttributes { key value }
         variant { id sku }
+        originalUnitPriceSet { shopMoney { amount currencyCode } }
+        discountedTotalSet { shopMoney { amount currencyCode } }
       }
     }
   }
@@ -339,6 +369,19 @@ query Customers($first: Int!, $after: String) {
       defaultPhoneNumber { phoneNumber }
       createdAt
       updatedAt
+    }
+  }
+}
+GQL;
+
+    public const CUSTOMERS_SEARCH = <<<'GQL'
+query CustomersSearch($first: Int!, $query: String!) {
+  customers(first: $first, query: $query) {
+    nodes {
+      id
+      legacyResourceId
+      displayName
+      defaultEmailAddress { emailAddress }
     }
   }
 }

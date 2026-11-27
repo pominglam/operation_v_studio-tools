@@ -108,12 +108,25 @@ final class StorePreorderShopifyPushOverride
             return 0;
         }
 
+        $this->ensureSoldUnitsAttached();
+
         return $this->offer->remainingCapQty() ?? 0;
     }
 
     public function isUnlimited(): bool
     {
+        $this->ensureSoldUnitsAttached();
+
         return ! $this->isWindowClosed() && $this->offer->remainingCapQty() === null;
+    }
+
+    private function ensureSoldUnitsAttached(): void
+    {
+        if (array_key_exists('unit_qty', $this->offer->getAttributes())) {
+            return;
+        }
+
+        app(StorePreorderOrderStatsService::class)->attachToOffers([$this->offer]);
     }
 
     public function price(): string

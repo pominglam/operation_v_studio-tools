@@ -57,8 +57,8 @@ onUnmounted(() => {
                 orders in this store.</span
             >
             <span class="mt-1 block"
-                ><span class="font-medium">M</span>onetary — total spend before tax. 5 = highest
-                spend in this store.</span
+                ><span class="font-medium">M</span>onetary — total revenue before tax. 5 = highest
+                revenue in this store.</span
             >
             <span class="mt-1 block text-slate-500"
                 >FM = floor((F + M) / 2). The RFM name is R plus FM. Click a name for that group’s

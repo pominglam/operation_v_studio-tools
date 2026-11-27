@@ -1,0 +1,40 @@
+---
+description: Storefront search engine changes require manifest + Playwright regression
+globs:
+  - config/storefront_search*.php
+  - app/Services/Storefront/SearchIntent/**
+  - app/Support/Storefront/StorefrontSearchIntentTier1Matrix.php
+  - tests/e2e/storefront-search-intent.spec.ts
+  - tests/e2e/helpers/storefront-search-intent-manifest.ts
+alwaysApply: false
+---
+
+# Storefront search intent regression
+
+Complements **`storefront-e2e-regression.mdc`** for the **search engine** (not collection filters).
+
+## Mandatory on search-engine changes
+
+When changing resolver logic, MS synonyms used by search, theme search JS/Liquid, or manifest expectations:
+
+1. Update **`ovs-shopify-theme/docs/storefront-search-intent.manifest.json`** when customer-visible outcomes change (add/extend a row — do not only edit the spec).
+2. Run **`php artisan shopify:storefront-search-intent-manifest-verify`** (or `npm run verify:storefront-search-intent-manifest`).
+3. Run **`php artisan storefront:search-intent-regression`** (+ Tier 1 Pest test when resolver touched).
+4. Run **`npm run test:e2e:storefront-search-intent`** against live Rise before handoff.
+
+Asset list: `config/storefront_search.php` → `intent_regression.theme_assets`.
+
+## Operator flag (do not silently fix tests)
+
+If Playwright fails and the **contract** is disputed:
+
+- **Do not** delete cases, lower `minVisibleProducts`, or remove `expectAbsentVisibleTextAny` to green CI without operator approval.
+- Add **`regressionReview`** to the manifest case (`status: "flagged"`, required `reason`). Playwright skips; verify lists flags.
+- Handoff must say **“Operator flag — search regression:”** + case id + reason.
+
+Clear flags only after operator updates expectations or accepts a behavior change.
+
+## Docs
+
+- `ovs-shopify-theme/docs/storefront-search-intent-regression.md`
+- `docs/requirements/storefront-search-intent.md`

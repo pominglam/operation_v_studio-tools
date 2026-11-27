@@ -78,3 +78,31 @@ it('uses the open cycle for Shopify when closed history exists', function (): vo
         ->and($metafields->get('closes_on'))->toBe('2026-10-05')
         ->and($metafields->get('eta_on'))->toBe('2026-11-20');
 });
+
+it('sets Shopify available qty to remaining cap after sold units', function (): void {
+    $offerId = DB::table('store_preorders')->insertGetId([
+        'product_id' => 1701,
+        'plamod_sku' => 'OVS-snaa-knights-of-the-round-michaels-wings-geraint',
+        'status' => 'open',
+        'close_mode' => 'window',
+        'deposit_percent' => 20,
+        'cap_qty' => 7,
+        'already_ordered_qty' => 0,
+        'selling_price_cad' => 39.99,
+        'window_ends_on' => '2026-11-30',
+        'eta_date' => '2027-02-28',
+        'opened_at' => '2026-11-12 12:00:00',
+        'closed_at' => null,
+    ]);
+
+    $offer = \App\Models\StorePreorder::query()->findOrFail($offerId);
+    $offer->setAttribute('unit_qty', 4);
+
+    $override = new StorePreorderShopifyPushOverride($offer);
+    $variant = [];
+    $override->applyInventory($variant, 'gid://shopify/Location/1');
+
+    expect($override->quantity())->toBe(3)
+        ->and($variant['inventoryQuantities'][0]['quantity'] ?? null)->toBe(3)
+        ->and($variant['inventoryPolicy'] ?? null)->toBe('DENY');
+});

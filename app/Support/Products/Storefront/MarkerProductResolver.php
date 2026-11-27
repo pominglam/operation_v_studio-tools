@@ -17,9 +17,37 @@ final class MarkerProductResolver
             return false;
         }
 
+        if ($type === 'BUNDLES' && str_starts_with($sku, 'OVSM-')) {
+            return true;
+        }
+
         return $type === 'MARKERS'
             || preg_match('/^(?:MK|MKF|MKM|DMM|MA)-/', $sku) === 1
-            || preg_match('/^MS-(?:57|6[0-7]|7[0-7])$/', $sku) === 1;
+            || preg_match('/^MS-(?:57|6[0-7]|7[0-7])$/', $sku) === 1
+            || in_array($sku, ['42328', '45107'], true);
+    }
+
+    /**
+     * @return 'bundle'|null
+     */
+    public function resolveMarkerProduct(Product $product): ?string
+    {
+        if (! $this->belongsToMarkersDepartment($product)) {
+            return null;
+        }
+
+        $sku = strtoupper(trim((string) $product->sku));
+        $description = strtolower(trim((string) $product->description));
+
+        if (str_starts_with($sku, 'OVSM-') || $sku === '42328') {
+            return 'bundle';
+        }
+
+        if (str_contains($description, 'marker set') || str_contains($description, 'markers set')) {
+            return 'bundle';
+        }
+
+        return null;
     }
 
     /**
@@ -85,7 +113,7 @@ final class MarkerProductResolver
     }
 
     /**
-     * @return 'dspiae'|'stedi'|null
+     * @return 'dspiae'|'stedi'|'gaahleri'|null
      */
     public function resolveMarkerBrand(Product $product): ?string
     {
@@ -94,6 +122,10 @@ final class MarkerProductResolver
         }
 
         $sku = strtoupper(trim((string) $product->sku));
+
+        if (in_array($sku, ['42328', '45107'], true)) {
+            return 'gaahleri';
+        }
 
         if (preg_match('/^(?:MK|MKF|MKM)-/', $sku) === 1) {
             return 'dspiae';
@@ -107,12 +139,17 @@ final class MarkerProductResolver
             return 'stedi';
         }
 
+        $manufacturer = strtolower(trim((string) ($product->manufacturer ?? '')));
         $vendor = strtolower(trim((string) ($product->vendor ?? '')));
-        if (str_contains($vendor, 'dspiae')) {
+        if (str_contains($manufacturer, 'gaahleri') || str_contains($vendor, 'gaahleri')) {
+            return 'gaahleri';
+        }
+
+        if (str_contains($vendor, 'dspiae') || str_contains($manufacturer, 'dspiae')) {
             return 'dspiae';
         }
 
-        if (str_contains($vendor, 'stedi')) {
+        if (str_contains($vendor, 'stedi') || str_contains($manufacturer, 'stedi')) {
             return 'stedi';
         }
 

@@ -43,7 +43,8 @@ final class SpecialOrderCompetitorPricesRefreshService
             'competitor_prices_fetched_at' => null,
         ]);
 
-        RefreshSpecialOrderCompetitorPricesJob::dispatch($order->uuid, $normalizedScope);
+        RefreshSpecialOrderCompetitorPricesJob::dispatch($order->uuid, $normalizedScope)
+            ->onQueue(RefreshSpecialOrderCompetitorPricesJob::QUEUE);
 
         return $order->fresh() ?? $order;
     }

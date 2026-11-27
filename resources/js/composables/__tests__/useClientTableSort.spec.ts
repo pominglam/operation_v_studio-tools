@@ -34,4 +34,24 @@ describe('useClientTableSort', () => {
         expect(sorted.value.map((row) => row.sku)).toEqual(['HIGH', 'LOW']);
         expect(sort.sortIndicator('cost')).toBe(' ▼');
     });
+
+    it('keeps legacy sortedRows/headerClass so month retention table can mount', () => {
+        const sort = useClientTableSort<'month'>();
+        sort.sortBy.value = 'month';
+        sort.sortDir.value = 'desc';
+
+        const rows = [
+            { month: '2026-01', buyers: 1 },
+            { month: '2026-02', buyers: 2 },
+        ];
+
+        const sorted = sort.sortedRows(rows, (left, right, column) =>
+            left[column].localeCompare(right[column]),
+        );
+
+        expect(sorted.map((row) => row.month)).toEqual(['2026-02', '2026-01']);
+        expect(sort.headerClass('month')).toBe('text-slate-900');
+        expect(typeof sort.sortedRows).toBe('function');
+        expect(typeof sort.headerClass).toBe('function');
+    });
 });

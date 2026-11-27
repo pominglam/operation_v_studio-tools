@@ -101,6 +101,8 @@ final class PurchaseOrderImportService
         private readonly PmInvoiceImportSkuResolver $pmInvoiceSkuResolver,
         private readonly PurchaseOrderDerivedTotalsService $derivedTotals,
         private readonly PlamodRestockPlannedMaintainService $plamodPlannedMaintain,
+        private readonly GaahleriProformaImportService $gaahleriProformaImport,
+        private readonly UniversalSinvImportService $universalSinvImport,
     ) {}
 
     /**
@@ -136,6 +138,7 @@ final class PurchaseOrderImportService
         }
 
         $parsed = $this->parseUploadedFile($file, $vendor);
+        $meta = $this->mergeVendorAutoImportMeta($meta, $parsed);
         $rows = $parsed['rows'];
         $preambleMeta = $parsed['preambleMeta'];
         $format = $parsed['format'];
@@ -1033,6 +1036,14 @@ final class PurchaseOrderImportService
         $path = $file->getRealPath();
         if ($path === false) {
             throw new PurchaseOrderImportException('Uploaded file is not readable.');
+        }
+
+        if ($this->isGaahleriVendor($vendor) && $this->isGaahleriProformaUpload($file)) {
+            return $this->gaahleriProformaImport->parseFile($path);
+        }
+
+        if ($this->isUniversalVendor($vendor) && $this->isUniversalSinvUpload($file)) {
+            return $this->universalSinvImport->parseFile($path);
         }
 
         $extension = strtolower((string) $file->getClientOriginalExtension());
@@ -2434,5 +2445,82 @@ final class PurchaseOrderImportService
         $collapsed = preg_replace('/\s+/u', ' ', trim($value));
 
         return is_string($collapsed) && $collapsed !== '' ? $collapsed : null;
+    }
+
+    private function isGaahleriVendor(string $vendor): bool
+    {
+        return strcasecmp(trim($vendor), 'Gaahleri') === 0;
+    }
+
+    private function isGaahleriProformaUpload(UploadedFile $file): bool
+    {
+        $extension = strtolower((string) $file->getClientOriginalExtension());
+        $mime = strtolower((string) $file->getMimeType());
+
+        if ($extension === 'pdf' || str_contains($mime, 'pdf')) {
+            return true;
+        }
+
+        if ($extension === 'txt' || $mime === 'text/plain') {
+            return true;
+        }
+
+        return false;
+    }
+
+    private function isUniversalVendor(string $vendor): bool
+    {
+        return strcasecmp(trim($vendor), 'Universal') === 0;
+    }
+
+    private function isUniversalSinvUpload(UploadedFile $file): bool
+    {
+        $extension = strtolower((string) $file->getClientOriginalExtension());
+        $mime = strtolower((string) $file->getMimeType());
+
+        return $extension === 'xlsx'
+            || str_contains($mime, 'spreadsheetml')
+            || str_contains($mime, 'excel');
+    }
+
+    /**
+     * @param  array<string, mixed>  $meta
+     * @param  array<string, mixed>  $parsed
+     * @return array<string, mixed>
+     */
+    private function mergeVendorAutoImportMeta(array $meta, array $parsed): array
+    {
+        $format = (string) ($parsed['format'] ?? '');
+        if (! in_array($format, ['gaahleri_proforma', 'universal_sinv'], true)) {
+            return $meta;
+        }
+
+        $auto = $parsed['auto_meta'] ?? null;
+        if (! is_array($auto)) {
+            return $meta;
+        }
+
+        foreach ([
+            'supplier_order_id',
+            'ordered_date',
+            'product_total',
+            'shipping_total',
+            'surcharge_total',
+            'notes',
+            'shipment_method',
+        ] as $key) {
+            if (! array_key_exists($key, $auto)) {
+                continue;
+            }
+            $incoming = $auto[$key];
+            if ($incoming === null || (is_string($incoming) && trim($incoming) === '')) {
+                continue;
+            }
+            if (! array_key_exists($key, $meta) || $meta[$key] === null || (is_string($meta[$key]) && trim((string) $meta[$key]) === '')) {
+                $meta[$key] = $incoming;
+            }
+        }
+
+        return $meta;
     }
 }

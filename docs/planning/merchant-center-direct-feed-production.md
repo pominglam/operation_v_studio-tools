@@ -21,8 +21,8 @@ Register the **HTTPS** URL in Merchant Center as a **scheduled fetch** primary f
 
 | Source | Rule |
 | --- | --- |
-| `docs/planning/merchant-center-initial-batch.csv` | Exactly **100** SKUs; validated by `MerchantCenterInitialBatchLoader` |
-| Membership | **Fixed** — never substitute SKUs when one sells out |
+| `docs/planning/merchant-center-initial-batch.csv` | Exactly **100** canary SKUs; validated by `MerchantCenterInitialBatchLoader` |
+| Membership | **Initial 100 preserved** + additional eligible model kits when `MERCHANT_CENTER_DIRECT_FEED_EXPAND_MODEL_KITS=true` (`MerchantCenterDirectFeedMembershipService`). Never rotate canary SKUs when one sells out. |
 | Attributes | **Live** — price, availability, image, vendor, title, description from current ERP + Shopify Admin |
 
 Historical CSV `In Stock=yes` is a **batch-time snapshot**, not a live availability gate. Sold-out batch SKUs stay in the feed as `g:availability=out_of_stock`.
@@ -55,9 +55,9 @@ When needed, append `width=3000` (aspect-preserving CDN resize, same asset). Con
 
 ## Safety guards (hard exclude + fail generation)
 
-Generation **fails** (no disk write) unless **100** rows pass:
+Generation **fails** (no disk write) unless **every membership row** passes:
 
-- SKU in approved batch only  
+- SKU in resolved membership (canary batch + eligible model kits when expansion enabled)  
 - No open deposit preorder (`StorePreorder` + deposit price detection)  
 - `descriptionSafe()`  
 - High-confidence public brand  
@@ -71,6 +71,9 @@ On failure, **previous** `storage/app/feeds/merchant-center.xml` is left unchang
 ## Commands
 
 ```powershell
+# Pre-publication expansion report (model kits beyond initial 100)
+php artisan merchant-center:direct-feed-expansion-report
+
 # Validate only (no write)
 php artisan merchant-center:direct-feed --dry-run
 

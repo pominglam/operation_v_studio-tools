@@ -12,7 +12,7 @@ This workspace uses layered rule files located in `.cursor/rules/`. All rules in
 ## Automatic Application
 
 Rules are automatically applied based on their configuration:
-- **Always Apply**: `project.mdc`, `formatting.mdc`, `typesafety.mdc`, `versioning.mdc`, `infra.mdc`, `architecture.mdc`, `workspace.mdc`, `operator-expectations.mdc`, `verification-handoff-gate.mdc`, `related-features-verification.mdc`, `api-resource-enrichment-wiring.mdc`, `features-documentation-catalog.mdc`, `shopify-erp-integration.mdc`, `agent-test-cleanup.mdc`, `always-test-before-done.mdc`, `e2e-primary-action-mandatory.mdc`, `duplicate-then-full-e2e.mdc`, `bug-fix-regression-tests.mdc`, `intent-and-data-verification.mdc`, `bug-check-before-return.mdc`, `rigorous-qa-before-handoff.mdc`, `verify-ui-before-done.mdc`, `browser-first-mandatory.mdc`, `layout-visual-gate-before-handoff.mdc`, `definition_of_done.mdc`, `data-column-discipline.mdc`, `database-backup-operations.mdc`, `spa-list-mutation-performance.mdc`
+- **Always Apply**: `project.mdc`, `formatting.mdc`, `typesafety.mdc`, `versioning.mdc`, `infra.mdc`, `architecture.mdc`, `workspace.mdc`, `operator-expectations.mdc`, `verification-handoff-gate.mdc`, `related-features-verification.mdc`, `api-resource-enrichment-wiring.mdc`, `features-documentation-catalog.mdc`, `shopify-erp-integration.mdc`, `agent-test-cleanup.mdc`, `always-test-before-done.mdc`, `e2e-primary-action-mandatory.mdc`, `duplicate-then-full-e2e.mdc`, `bug-fix-regression-tests.mdc`, `intent-and-data-verification.mdc`, `bug-check-before-return.mdc`, `rigorous-qa-before-handoff.mdc`, `verify-ui-before-done.mdc`, `browser-first-mandatory.mdc`, `layout-visual-gate-before-handoff.mdc`, `visual-normalcy-before-handoff.mdc`, `definition_of_done.mdc`, `data-column-discipline.mdc`, `no-new-legacy-taxonomy.mdc`, `database-backup-operations.mdc`, `spa-list-mutation-performance.mdc`
 - **Targeted**: Rules matching specific file patterns (controllers, services, DAL, frontend, tests, **`migration-data-safety.mdc`** on `database/migrations/**`, **`frontend-long-running-progress.mdc`** on Vue/TS)
 
 ## Key Rules Summary
@@ -32,11 +32,13 @@ Rules are automatically applied based on their configuration:
 - **Duplicate then full E2E**: Live row off-limits → copy it as `E2E-*`, replicate the bug, finish the flow, purge — no shortcuts (`duplicate-then-full-e2e.mdc`)
 - **Verify UI before done**: Real browser, click filters/controls, match customer expectations (`verify-ui-before-done.mdc`)
 - **Layout visual gate**: Mobile + desktop screenshots; literal **`### Layout verification`** heading required before done/verified (`layout-visual-gate-before-handoff.mdc`)
+- **Visual normalcy**: Before done on UI, page looks normal; flag undiscussed new UI to operator (`visual-normalcy-before-handoff.mdc`)
 - **Rigorous QA before handoff**: Agent owns QA — filter combos, full flows, Playwright e2e, real data; user is not QA (`rigorous-qa-before-handoff.mdc`)
 - **Bug check before return**: Reproduce reported bugs, verify on real data/logs, no "should work" handoffs (`bug-check-before-return.mdc`)
 - **API enrichment wiring**: Per-row computed JSON on the row/DTO — not `$request->attributes`; verify HTTP JSON + UI, not tinker alone (`api-resource-enrichment-wiring.mdc`)
 - **Definition of Done**: Full checklist before **WORKING**; concise handoff to user (`definition_of_done.mdc`)
 - **SPA list mutations**: Patch the row from the mutation response; busy state; page large grids (`spa-list-mutation-performance.mdc`)
+- **No new legacy taxonomy**: Do not build new features on `main_type` / `type` / `brand`; use canonical fields (`no-new-legacy-taxonomy.mdc`)
 - **Never commit to `dev`/`main`**: Always use `feature/*` or `hotfix/*` branches
 - **Multi-angle review**: Correctness, Completeness, Consistency
 - **Max iterations**: 10 (respect limit)

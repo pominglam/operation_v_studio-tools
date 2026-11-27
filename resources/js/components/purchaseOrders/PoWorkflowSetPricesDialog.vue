@@ -41,11 +41,15 @@ const props = defineProps<{
 
 const emit = defineEmits<{
     (e: 'cancel'): void;
-    (e: 'confirm', payload: { overrides: PoSetPriceOverride[] }): void;
+    (
+        e: 'confirm',
+        payload: { overrides: PoSetPriceOverride[]; push_to_shopify: boolean },
+    ): void;
 }>();
 
 const overridePrices = reactive<Record<string, string>>({});
 const unchangedHelpOpen = ref(false);
+const pushToShopify = ref(true);
 
 type PoSetPriceSortColumn = 'sku' | 'product' | 'po' | 'landed' | 'current' | 'mult' | 'override';
 type PoSetPriceSkippedSortColumn = 'sku' | 'product' | 'po' | 'override';
@@ -345,13 +349,17 @@ const canApply = computed<boolean>(
 function confirm(): void {
     if (!canApply.value) return;
 
-    emit('confirm', { overrides: overrides.value });
+    emit('confirm', {
+        overrides: overrides.value,
+        push_to_shopify: pushToShopify.value,
+    });
 }
 
 watch(
     () => props.preview,
     () => {
         unchangedHelpOpen.value = false;
+        pushToShopify.value = true;
         resetAllSorts();
         for (const key of Object.keys(overridePrices)) {
             delete overridePrices[key];
@@ -1080,23 +1088,48 @@ watch(
                     <p v-else-if="!error" class="text-sm text-slate-600">Loading preview…</p>
                 </div>
 
-                <div class="flex justify-end gap-2 border-t border-slate-200 px-4 py-3">
-                    <button
-                        type="button"
-                        class="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-                        :disabled="busy"
-                        @click="emit('cancel')"
+                <div
+                    class="flex flex-col gap-3 border-t border-slate-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                    <label
+                        class="inline-flex items-center gap-2 text-sm text-slate-700"
+                        :class="{ 'opacity-60': busy }"
                     >
-                        Cancel
-                    </button>
-                    <button
-                        type="button"
-                        class="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
-                        :disabled="busy || !canApply"
-                        @click="confirm"
-                    >
-                        {{ busy ? 'Applying…' : 'Apply prices' }}
-                    </button>
+                        <input
+                            v-model="pushToShopify"
+                            type="checkbox"
+                            class="rounded border-slate-300 text-slate-900 focus:ring-slate-500"
+                            :disabled="busy"
+                            data-testid="po-set-prices-push-shopify"
+                        />
+                        <span>Push to Shopify</span>
+                        <span class="text-xs text-slate-500">(price only, changed SKUs)</span>
+                    </label>
+                    <div class="flex justify-end gap-2">
+                        <button
+                            type="button"
+                            class="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                            :disabled="busy"
+                            @click="emit('cancel')"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            class="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+                            :disabled="busy || !canApply"
+                            data-testid="po-set-prices-apply"
+                            @click="confirm"
+                        >
+                            {{
+                                preview === null && !error
+                                    ? 'Loading…'
+                                    : busy
+                                      ? 'Applying…'
+                                      : 'Apply prices'
+                            }}
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

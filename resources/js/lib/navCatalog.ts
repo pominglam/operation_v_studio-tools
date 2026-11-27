@@ -108,6 +108,7 @@ export const ADMIN_NAV_ENTRIES: NavEntry[] = [
                 pathStartsWith('/special-orders'),
                 routeIs('preorders'),
                 pathStartsWith('/restocking/plamod'),
+                routeIs('plamod-stock-watch'),
             ]),
         children: [
             {
@@ -134,6 +135,12 @@ export const ADMIN_NAV_ENTRIES: NavEntry[] = [
                 path: '/restocking/plamod',
                 isActive: pathStartsWith('/restocking/plamod'),
             },
+            {
+                id: 'plamod-stock-watch',
+                label: 'Plamod stock watch',
+                path: '/plamod/stock-watch',
+                isActive: routeIs('plamod-stock-watch'),
+            },
         ],
     },
     {
@@ -152,6 +159,11 @@ export const ADMIN_NAV_ENTRIES: NavEntry[] = [
                 routeIs('store-events'),
                 routeIs('marketing-notes'),
                 routeIs('tcg-events'),
+                routeIs('event-rsvp-openings'),
+                routeIs('event-rsvp-defaults'),
+                routeIs('event-rsvp-opening-new'),
+                routeIs('event-rsvp-opening-edit'),
+                routeIs('event-rsvp-opening-detail'),
             ]),
         children: [
             {
@@ -159,6 +171,24 @@ export const ADMIN_NAV_ENTRIES: NavEntry[] = [
                 label: 'Store events',
                 path: '/store-events',
                 isActive: routeIs('store-events'),
+            },
+            {
+                id: 'event-rsvp-openings',
+                label: 'Table space RSVP',
+                path: '/event-rsvp/openings',
+                isActive: (ctx) =>
+                    anyActive(ctx, [
+                        routeIs('event-rsvp-openings'),
+                        routeIs('event-rsvp-opening-new'),
+                        routeIs('event-rsvp-opening-edit'),
+                        routeIs('event-rsvp-opening-detail'),
+                    ]),
+            },
+            {
+                id: 'event-rsvp-defaults',
+                label: 'RSVP defaults',
+                path: '/event-rsvp/defaults',
+                isActive: routeIs('event-rsvp-defaults'),
             },
             {
                 id: 'marketing-notes',
@@ -180,6 +210,20 @@ export const ADMIN_NAV_ENTRIES: NavEntry[] = [
         label: 'Reports',
         path: '/reports/staff-orders',
         isActive: pathStartsWith('/reports'),
+    },
+    {
+        kind: 'group',
+        id: 'storefront',
+        label: 'Storefront',
+        isActive: (ctx) => anyActive(ctx, [routeIs('storefront-search-aliases')]),
+        children: [
+            {
+                id: 'storefront-search-aliases',
+                label: 'Search aliases',
+                path: '/storefront/search-aliases',
+                isActive: routeIs('storefront-search-aliases'),
+            },
+        ],
     },
     {
         kind: 'group',

@@ -25,28 +25,13 @@ final class ModelKitStorefrontIndexRow
     /**
      * Compact keys keep the Shopify theme file small.
      *
-     * @return array{
-     *   h: string,
-     *   t: string,
-     *   i: string,
-     *   c: int,
-     *   a: int,
-     *   la: int,
-     *   ar: string,
-     *   g: string,
-     *   su: string,
-     *   s: string,
-     *   l: string,
-     *   pc: int,
-     *   op: int
-     * }
+     * @return array<string, mixed>
      */
-    public function toCompactArray(): array
+    public function toCompactArray(string $imageCdnBase = ''): array
     {
-        return [
+        $payload = [
             'h' => $this->handle,
             't' => $this->title,
-            'i' => $this->image,
             'c' => $this->priceCents,
             'a' => $this->available ? 1 : 0,
             'la' => $this->latestArrival ? 1 : 0,
@@ -55,8 +40,35 @@ final class ModelKitStorefrontIndexRow
             'su' => $this->sublines,
             's' => $this->series,
             'l' => $this->lines,
-            'pc' => $this->preorderClosed ? 1 : 0,
-            'op' => $this->openPreorder ? 1 : 0,
         ];
+
+        $image = $this->compactImage($imageCdnBase);
+        if ($image !== '') {
+            $payload['i'] = $image;
+        }
+        if ($this->preorderClosed) {
+            $payload['pc'] = 1;
+        }
+        if ($this->openPreorder) {
+            $payload['op'] = 1;
+        }
+
+        return $payload;
+    }
+
+    private function compactImage(string $imageCdnBase): string
+    {
+        $image = trim($this->image);
+        if ($image === '') {
+            return '';
+        }
+        if ($imageCdnBase !== '' && str_starts_with($image, $imageCdnBase)) {
+            $relative = substr($image, strlen($imageCdnBase));
+            $relative = strtok($relative, '?') ?: $relative;
+
+            return $relative !== false && $relative !== '' ? $relative : $image;
+        }
+
+        return $image;
     }
 }

@@ -26,6 +26,8 @@ $files = [
     'snippets/header-mega-menu.liquid',
     'snippets/header-dropdown-menu.liquid',
     'snippets/header-drawer.liquid',
+    'assets/ovs-header-events-nav.css',
+    'assets/base.css',
 ];
 
 $inputs = [];

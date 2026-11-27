@@ -13,7 +13,7 @@ import PoWorkflowSetPricesDialog, {
     type PoSetPriceOverride,
     type PoSetPricePreview,
 } from '../components/purchaseOrders/PoWorkflowSetPricesDialog.vue';
-import { api } from '../lib/api';
+import { api, extractApiError } from '../lib/api';
 import { formatPoMetaDate } from '../lib/datetime';
 import { formatMoney2 } from '../lib/money';
 import {
@@ -156,11 +156,11 @@ async function openSetPrices(): Promise<void> {
             { validateStatus: () => true },
         );
         if (res.status !== 200) {
-            throw new Error('Failed to load price preview.');
+            throw new Error(extractApiError({ response: res }));
         }
         setPricesPreview.value = res.data.data;
     } catch (e: unknown) {
-        setPricesError.value = e instanceof Error ? e.message : 'Failed to load price preview.';
+        setPricesError.value = extractApiError(e);
     } finally {
         setPricesLoading.value = false;
     }

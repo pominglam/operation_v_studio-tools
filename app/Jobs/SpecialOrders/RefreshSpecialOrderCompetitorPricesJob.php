@@ -18,12 +18,17 @@ final class RefreshSpecialOrderCompetitorPricesJob implements ShouldQueue
     use Queueable;
     use SerializesModels;
 
+    public const string QUEUE = 'special_orders';
+
     public int $timeout = 600;
 
     public function __construct(
         public string $orderUuid,
         public string $scope,
-    ) {}
+    ) {
+        // Long competitor crawls must not block default (reconcile, media health, …).
+        $this->onQueue(self::QUEUE);
+    }
 
     public function handle(SpecialOrderCompetitorPricesRefreshService $refresh): void
     {

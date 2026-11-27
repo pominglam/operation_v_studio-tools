@@ -619,16 +619,37 @@ function commissionAbove(landed: string | null | undefined, price: string): stri
     return Math.max(0, priceValue - landedValue).toFixed(2);
 }
 
+const quoteShippingRatePerKgCny = computed(() => {
+    if (isOfferLocked.value && order.value?.shipping_cost_per_kg_cny) {
+        return order.value.shipping_cost_per_kg_cny;
+    }
+
+    return pricingCaps.value.shippingCostPerKgCny;
+});
+
+const actualShippingRatePerKgCny = computed(
+    () => order.value?.actual_shipping_cost_per_kg_cny ?? pricingCaps.value.shippingCostPerKgCny,
+);
+
 const quoteShippingWeightPreview = computed(() =>
-    shippingCostAmountFromWeightKg(shippingWeightKg.value, pricingCaps.value.shippingCostPerKgCny),
+    shippingCostAmountFromWeightKg(shippingWeightKg.value, quoteShippingRatePerKgCny.value),
 );
 
 const actualShippingWeightPreview = computed(() =>
-    shippingCostAmountFromWeightKg(
-        actualShippingWeightKg.value,
-        pricingCaps.value.shippingCostPerKgCny,
-    ),
+    shippingCostAmountFromWeightKg(actualShippingWeightKg.value, actualShippingRatePerKgCny.value),
 );
+
+const shippingCadVarianceNote = computed(() => {
+    const quote = order.value?.shipping_cost_cad?.trim() ?? '';
+    const actual = order.value?.actual_shipping_cost_cad?.trim() ?? '';
+    if (quote === '' || actual === '') {
+        return null;
+    }
+    const delta = (Number(actual) - Number(quote)).toFixed(2);
+    const sign = Number(delta) > 0 ? '+' : '';
+
+    return `Shipping CAD (per unit): quote ${quote} → actual ${actual} (${sign}${delta})`;
+});
 
 const landedCostCad = computed(() => order.value?.landed_cost_cad ?? null);
 
@@ -815,7 +836,6 @@ const reconciliationSummaryRows = computed(() =>
         shippingCostCurrencyLabel: currencyLabelFor(actualShippingCostCurrency.value),
         shippingFxRateToCad: order.value?.actual_shipping_fx_rate_to_cad ?? null,
         landedCostCad: actualLandedCostCad.value,
-        merchandiserMultiplier: String(merchandiserPriceMultiplier.value),
         merchandiserCommissionCad: actualMerchandiserCommissionCad.value,
         payMerchandiserCad: actualPayMerchandiserCad.value,
         customerPriceCad: effectiveCustomerPriceCad.value,
@@ -1513,12 +1533,21 @@ async function commitMerchandiser(): Promise<void> {
     if (!merchandiserQuoteIsDirty()) return;
 
     const snapshot = currentMerchandiserQuoteSnapshot();
+    const payload = isOfferLocked.value
+        ? {
+              vendor: snapshot.vendor,
+              product_cost_amount: snapshot.product_cost_amount,
+              product_cost_currency: snapshot.product_cost_currency,
+              receive_delay_amount: snapshot.receive_delay_amount,
+              receive_delay_unit: snapshot.receive_delay_unit,
+          }
+        : snapshot;
     merchandiserSaveState.value = 'saving';
     errorMessage.value = null;
     try {
         const res = await api.patch<{ data: SpecialOrder }>(
             `/api/v1/special-orders/${orderId.value}`,
-            snapshot,
+            payload,
         );
         if (res.data.data) {
             order.value = res.data.data;
@@ -1893,7 +1922,7 @@ function applyQuoteShippingFromWeight(): void {
     const synced = syncShippingCostAmountFromWeight({
         mode: shippingCostInputMode.value,
         weightKg: shippingWeightKg.value,
-        ratePerKgCny: pricingCaps.value.shippingCostPerKgCny,
+        ratePerKgCny: quoteShippingRatePerKgCny.value,
         currentAmount: shippingCostAmount.value,
     });
     shippingCostAmount.value = synced.amount;
@@ -1908,7 +1937,7 @@ function applyActualShippingFromWeight(): void {
     const synced = syncShippingCostAmountFromWeight({
         mode: actualShippingCostInputMode.value,
         weightKg: actualShippingWeightKg.value,
-        ratePerKgCny: pricingCaps.value.shippingCostPerKgCny,
+        ratePerKgCny: actualShippingRatePerKgCny.value,
         currentAmount: actualShippingCostAmount.value,
     });
     actualShippingCostAmount.value = synced.amount;
@@ -1976,13 +2005,11 @@ async function reconcileFormulaCustomerPriceIfStale(persist: boolean): Promise<v
 
     const dbPrice = String(order.value?.customer_price_cad ?? '').trim();
     const needsDbFix =
-        dbPrice !== '' &&
-        !customerPriceMatchesFormulaSelling(dbPrice, pricingMathInput.value);
+        dbPrice !== '' && !customerPriceMatchesFormulaSelling(dbPrice, pricingMathInput.value);
 
     const stored = String(customerPriceCad.value).trim();
     const needsStoredClear =
-        stored !== '' &&
-        !customerPriceMatchesFormulaSelling(stored, pricingMathInput.value);
+        stored !== '' && !customerPriceMatchesFormulaSelling(stored, pricingMathInput.value);
 
     if (!needsDbFix && !needsStoredClear) {
         return;
@@ -2169,6 +2196,47 @@ function onMerchandiserCommissionBlur(): void {
     })();
 }
 
+/** Settlement CAD override — persists merchandiser_commission_override_cad; does not rewrite quote multiplier. */
+function onReconciliationCommissionBlur(): void {
+    void (async (): Promise<void> => {
+        clearPricingFieldEditing('merchandiserCommission');
+        const commissionRaw = String(merchandiserCommissionOverrideCad.value).trim();
+        if (commissionRaw !== '') {
+            const commission = Number(commissionRaw);
+            if (!Number.isFinite(commission) || commission < 0) {
+                reconciliationSaveState.value = 'error';
+                return;
+            }
+            merchandiserCommissionOverrideCad.value = commission.toFixed(2);
+        }
+
+        if (!merchandiserPricingIsDirty()) {
+            return;
+        }
+
+        reconciliationSaveState.value = 'saving';
+        errorMessage.value = null;
+        try {
+            const res = await api.patch<{ data: SpecialOrder }>(
+                `/api/v1/special-orders/${orderId.value}`,
+                currentMerchandiserPricingSnapshot(),
+            );
+            order.value = res.data.data;
+            applyOrderToForm(res.data.data);
+            reconciliationSaveState.value = 'saved';
+            window.setTimeout(() => {
+                if (reconciliationSaveState.value === 'saved') {
+                    reconciliationSaveState.value = 'idle';
+                }
+            }, 2000);
+            flashSaveState(pricingSaveState, 'pricing');
+        } catch (err) {
+            reconciliationSaveState.value = 'error';
+            errorMessage.value = err instanceof Error ? err.message : String(err);
+        }
+    })();
+}
+
 function onCustomerPriceBlur(): void {
     void (async (): Promise<void> => {
         clearPricingFieldEditing('customerPrice');
@@ -2316,11 +2384,7 @@ async function onOurMultiplierBlur(): Promise<void> {
         return;
     }
 
-    const margin = opvMarginFromOurMultiplier(
-        spread,
-        ourMultiplier,
-        scaledOpvMarginCapCad.value,
-    );
+    const margin = opvMarginFromOurMultiplier(spread, ourMultiplier, scaledOpvMarginCapCad.value);
     ourCommissionOverrideCad.value = '';
     await nextTick();
 
@@ -3206,7 +3270,7 @@ onBeforeUnmount(() => {
                                                         type="radio"
                                                         name="cao-quote-shipping-mode"
                                                         value="amount"
-                                                        :disabled="isNew"
+                                                        :disabled="isNew || isOfferLocked"
                                                         @change="onQuoteShippingModeChange"
                                                     />
                                                     Amount
@@ -3217,7 +3281,7 @@ onBeforeUnmount(() => {
                                                         type="radio"
                                                         name="cao-quote-shipping-mode"
                                                         value="weight"
-                                                        :disabled="isNew"
+                                                        :disabled="isNew || isOfferLocked"
                                                         @change="onQuoteShippingModeChange"
                                                     />
                                                     Weight × rate
@@ -3233,13 +3297,13 @@ onBeforeUnmount(() => {
                                                     min="0"
                                                     step="0.01"
                                                     class="po-beta__control po-beta__control--amount"
-                                                    :disabled="isNew"
+                                                    :disabled="isNew || isOfferLocked"
                                                     @blur="onMerchandiserBlur"
                                                 />
                                                 <select
                                                     v-model="shippingCostCurrency"
                                                     class="po-beta__control po-beta__control--currency"
-                                                    :disabled="isNew"
+                                                    :disabled="isNew || isOfferLocked"
                                                     @change="onMerchandiserBlur"
                                                 >
                                                     <option
@@ -3262,12 +3326,12 @@ onBeforeUnmount(() => {
                                                     min="0"
                                                     step="0.001"
                                                     class="po-beta__control po-beta__control--qty"
-                                                    :disabled="isNew"
+                                                    :disabled="isNew || isOfferLocked"
                                                     @blur="onQuoteShippingWeightBlur"
                                                 />
                                                 <span class="cao-detail__inline-note">kg</span>
                                                 <span class="cao-detail__inline-note">
-                                                    × {{ pricingCaps.shippingCostPerKgCny }} RMB/kg
+                                                    × {{ quoteShippingRatePerKgCny }} RMB/kg
                                                 </span>
                                                 <span
                                                     v-if="quoteShippingWeightPreview"
@@ -3276,6 +3340,12 @@ onBeforeUnmount(() => {
                                                     = {{ quoteShippingWeightPreview }} RMB
                                                 </span>
                                             </div>
+                                            <span
+                                                v-if="order?.shipping_cost_cad"
+                                                class="cao-detail__inline-note"
+                                            >
+                                                = {{ order.shipping_cost_cad }} CAD / unit
+                                            </span>
                                         </div>
                                     </div>
 
@@ -4693,7 +4763,7 @@ onBeforeUnmount(() => {
                                         />
                                         <span class="cao-detail__inline-note">kg</span>
                                         <span class="cao-detail__inline-note">
-                                            × {{ pricingCaps.shippingCostPerKgCny }} RMB/kg
+                                            × {{ actualShippingRatePerKgCny }} RMB/kg
                                         </span>
                                         <span
                                             v-if="actualShippingWeightPreview"
@@ -4702,6 +4772,18 @@ onBeforeUnmount(() => {
                                             = {{ actualShippingWeightPreview }} RMB
                                         </span>
                                     </div>
+                                    <span
+                                        v-if="order?.actual_shipping_cost_cad"
+                                        class="cao-detail__inline-note"
+                                    >
+                                        = {{ order.actual_shipping_cost_cad }} CAD / unit
+                                    </span>
+                                    <span
+                                        v-if="shippingCadVarianceNote"
+                                        class="cao-detail__inline-note"
+                                    >
+                                        {{ shippingCadVarianceNote }}
+                                    </span>
                                 </div>
                             </div>
 
@@ -4807,10 +4889,28 @@ onBeforeUnmount(() => {
                                     :class="{
                                         'is-total': row.isTotal,
                                         'is-primary': row.isPrimary,
-                                        'is-empty': row.cadText === null,
+                                        'is-empty':
+                                            row.editable !== 'merchandiser-commission' &&
+                                            row.cadText === null,
                                     }"
                                 >
-                                    {{ formatReconciliationSummaryCell(row.cadText) }}
+                                    <input
+                                        v-if="row.editable === 'merchandiser-commission'"
+                                        v-model="merchandiserCommissionOverrideCad"
+                                        type="text"
+                                        inputmode="decimal"
+                                        class="cao-detail__pricing-summary-input"
+                                        :placeholder="
+                                            formatMoney2OrEmpty(actualMerchandiserCommissionCad) ||
+                                            'Override'
+                                        "
+                                        @focus="markPricingFieldEditing('merchandiserCommission')"
+                                        @blur="onReconciliationCommissionBlur"
+                                        @keydown="preventEnterSubmit"
+                                    />
+                                    <template v-else>
+                                        {{ formatReconciliationSummaryCell(row.cadText) }}
+                                    </template>
                                 </div>
                             </template>
                         </div>

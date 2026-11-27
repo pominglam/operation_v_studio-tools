@@ -9,6 +9,7 @@ import {
     formatCostDeltaBadge,
     formatLineTotal,
     formatPlamodInstockSyncCompleteMessage,
+    applyStableSkuOrder,
     formatProductPrice,
     plamodRestockRowMatchesSearch,
     releaseDateLabel,
@@ -127,6 +128,21 @@ describe('plamodRestock helpers', () => {
         );
 
         expect(rows.map((row) => row.sku)).toEqual(['100', '200']);
+    });
+
+    it('preserves stable sku order when row values change', () => {
+        const stableOrder = ['B', 'A', 'C'];
+        const rows = applyStableSkuOrder(
+            [
+                { sku: 'A', proposed_qty: 99 },
+                { sku: 'B', proposed_qty: 1 },
+                { sku: 'C', proposed_qty: 5 },
+            ],
+            stableOrder,
+        );
+
+        expect(rows.map((row) => row.sku)).toEqual(['B', 'A', 'C']);
+        expect(rows[1]?.proposed_qty).toBe(99);
     });
 
     it('sorts existing restock rows by preorder committed qty', () => {

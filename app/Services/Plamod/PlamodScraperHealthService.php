@@ -54,6 +54,26 @@ final class PlamodScraperHealthService
     }
 
     /**
+     * @return array{ok: bool, error_message?: string}
+     */
+    public function assertFutureArrivalsReady(): array
+    {
+        return $this->assertRoutesReady([
+            'POST /list-future-arrivals',
+        ]);
+    }
+
+    /**
+     * @return array{ok: bool, error_message?: string}
+     */
+    public function assertPurchaseOrderReconcileReady(): array
+    {
+        return $this->assertRoutesReady([
+            'POST /reconcile-retailer-purchase-orders',
+        ]);
+    }
+
+    /**
      * @param  array<int, string>  $required
      * @return array{ok: bool, error_message?: string}
      */

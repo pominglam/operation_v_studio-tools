@@ -22,6 +22,7 @@ final class ModelKitStorefrontTagResolver
         }
 
         if ($this->isGunplaActionBase($product)) {
+            // Action bases are accessories for POS mix-and-match; do not add pos:bandai-mk.
             return [
                 StorefrontTag::MK_DEPT_MODEL_KITS,
                 StorefrontTag::MK_LINE_GUNPLA,
@@ -30,20 +31,20 @@ final class ModelKitStorefrontTagResolver
         }
 
         if ($this->isGunplaOptionPart($product)) {
-            return [
+            return $this->withBandaiPosTags([
                 StorefrontTag::MK_DEPT_MODEL_KITS,
                 StorefrontTag::MK_LINE_GUNPLA,
                 StorefrontTag::MK_LINE_GUNPLA_OPTION_PARTS,
-            ];
+            ], $product);
         }
 
         if ($this->isGunplaKun($product)) {
-            return [
+            return $this->withBandaiPosTags([
                 StorefrontTag::MK_DEPT_MODEL_KITS,
                 StorefrontTag::MK_LINE_GUNPLA,
                 StorefrontTag::mkGrade('sd'),
                 StorefrontTag::mkSubline('gunpla_kun'),
-            ];
+            ], $product);
         }
 
         if ($this->isFigureRise($product)) {
@@ -56,14 +57,21 @@ final class ModelKitStorefrontTagResolver
                 $tags[] = StorefrontTag::mkSeries($series);
             }
 
-            return $tags;
+            return $this->withBandaiPosTags($tags, $product);
         }
 
-        if (mb_strtolower(trim((string) $product->main_type)) !== 'model kit') {
+        $isModelKitDepartment = mb_strtolower(trim((string) ($product->department ?? ''))) === 'model kits'
+            || mb_strtolower(trim((string) $product->main_type)) === 'model kit';
+
+        if (! $isModelKitDepartment) {
             return [];
         }
 
         $tags = [StorefrontTag::MK_DEPT_MODEL_KITS];
+        if ($this->isBandaiSpiritsManufacturer($product)) {
+            $tags[] = StorefrontTag::MK_MFR_BANDAI_SPIRITS;
+            $tags[] = StorefrontTag::POS_BANDAI_MODEL_KIT;
+        }
 
         $sdSubline = $this->resolveSdSublineFromDescription($product);
 
@@ -193,6 +201,8 @@ final class ModelKitStorefrontTagResolver
             'ARMAMENT VEHICLE',
             'CUSTOMIZE WEAPONS',
             'CUSTOMIZE EFFECT',
+            'CUSTOMIZE SCENE',
+            'SCENE BASE',
             'OPTION',
         ];
 
@@ -463,5 +473,33 @@ final class ModelKitStorefrontTagResolver
             'sdw' => 'sd_gundam_world_heroes',
             default => null,
         };
+    }
+
+    private function isBandaiSpiritsManufacturer(Product $product): bool
+    {
+        return mb_strtolower(trim((string) ($product->manufacturer ?? ''))) === 'bandai spirits';
+    }
+
+    /**
+     * @param  list<string>  $tags
+     * @return list<string>
+     */
+    private function withBandaiPosTags(array $tags, Product $product): array
+    {
+        if (! $this->isBandaiSpiritsManufacturer($product)) {
+            return $tags;
+        }
+
+        // POS mix-and-match is model kits only (not accessories).
+        if (mb_strtolower(trim((string) ($product->department ?? ''))) === 'accessories') {
+            $tags[] = StorefrontTag::MK_MFR_BANDAI_SPIRITS;
+
+            return array_values(array_unique($tags));
+        }
+
+        $tags[] = StorefrontTag::MK_MFR_BANDAI_SPIRITS;
+        $tags[] = StorefrontTag::POS_BANDAI_MODEL_KIT;
+
+        return array_values(array_unique($tags));
     }
 }

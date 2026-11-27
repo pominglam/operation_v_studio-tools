@@ -57,6 +57,27 @@ export function shopifyOrderAllTimeFromDate(): string {
     return '2020-01-01';
 }
 
+/** Deep link to mirrored Shopify orders filtered for a store-preorder SKU (or all when sku empty). */
+export function shopifyStorePreorderOrdersHref(
+    sku: string,
+    options?: { fulfillmentUnfulfilled?: boolean },
+): string {
+    const params = new URLSearchParams({
+        preorder: 'only',
+        status: 'eligible',
+        from: shopifyOrderAllTimeFromDate(),
+    });
+    const trimmed = sku.trim();
+    if (trimmed !== '') {
+        params.set('sku', trimmed);
+    }
+    if (options?.fulfillmentUnfulfilled) {
+        params.set('fulfillment', 'unfulfilled');
+    }
+
+    return `/orders?${params.toString()}`;
+}
+
 export function shopifyOrderDefaultUntilDate(): string {
     return torontoDateOffset(0);
 }

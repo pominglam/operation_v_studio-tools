@@ -96,10 +96,11 @@ final class PushSelectedProductToShopifyJob implements ShouldQueue
 
             if (is_string($batchId) && $batchId !== '') {
                 $batchItems->appendDebugLog($batchId, $this->productUuid, sprintf(
-                    '[job] shopify_push done action=%s gid=%s images=%s',
+                    '[job] shopify_push done action=%s gid=%s images=%s quantities=%s',
                     $result['action'],
                     $result['shopify_gid'],
                     $options->images ? 'enabled' : 'skipped',
+                    $options->quantities ? 'enabled' : 'skipped',
                 ));
                 $batchItems->markSucceeded($batchId, $this->productUuid);
             }
@@ -110,6 +111,7 @@ final class PushSelectedProductToShopifyJob implements ShouldQueue
                 'action' => $result['action'],
                 'shopify_gid' => $result['shopify_gid'],
                 'images' => $options->images,
+                'quantities' => $options->quantities,
             ]);
         } catch (\Throwable $e) {
             if (is_string($batchId) && $batchId !== '') {

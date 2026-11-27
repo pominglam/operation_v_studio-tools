@@ -18,7 +18,11 @@ final class StorePreorderCloseService
         private readonly StorePreorderCollectionReorderScheduler $reorder,
     ) {}
 
-    public function close(string $uuid): StorePreorder
+    /**
+     * @param  bool  $zeroAvailableQty  Normal Close zeros ERP available (cap remaining). Graduation on PO
+     *                                  receive must pass false so arrived stock is kept.
+     */
+    public function close(string $uuid, bool $zeroAvailableQty = true): StorePreorder
     {
         $offer = $this->offers->findByUuidOrFail($uuid);
         if (! $offer->isOpen()) {
@@ -26,7 +30,7 @@ final class StorePreorderCloseService
         }
 
         $product = $offer->product;
-        if ($product !== null) {
+        if ($product !== null && $zeroAvailableQty) {
             $product->available_qty = 0;
             $this->products->save($product);
         }

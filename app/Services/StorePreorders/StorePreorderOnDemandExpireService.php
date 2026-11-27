@@ -158,7 +158,7 @@ final class StorePreorderOnDemandExpireService
         }
 
         try {
-            $result = $this->shopify->pushOpen($uuids);
+            $result = $this->shopify->pushOpenBeforeClose($uuids);
         } catch (\Throwable $exception) {
             return [
                 'pushed' => 0,

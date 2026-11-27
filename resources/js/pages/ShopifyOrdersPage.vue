@@ -36,6 +36,8 @@ const search = ref('');
 const channel = ref('');
 const status = ref<ShopifyOrderStatusFilter>('all');
 const preorder = ref<ShopifyOrderPreorderFilter>('all');
+const skuFilter = ref('');
+const fulfillment = ref<'all' | 'unfulfilled'>('all');
 const sortBy = ref<ShopifyOrderSortKey>('ordered_at');
 const sortDir = ref<'asc' | 'desc'>('desc');
 const page = ref(1);
@@ -117,6 +119,19 @@ function applyRouteQuery(): void {
     if (typeof untilQ === 'string' && DATE_QUERY.test(untilQ)) {
         untilDate.value = untilQ;
     }
+    const skuQ = route.query.sku;
+    if (typeof skuQ === 'string' && skuQ.trim() !== '') {
+        skuFilter.value = skuQ.trim();
+    }
+    const fulfillmentQ = route.query.fulfillment;
+    if (fulfillmentQ === 'unfulfilled' || fulfillmentQ === 'all') {
+        fulfillment.value = fulfillmentQ;
+    }
+}
+
+function clearSkuAndFulfillmentFilters(): void {
+    skuFilter.value = '';
+    fulfillment.value = 'all';
 }
 
 function applyPreset(kind: 'today' | 'week' | 'month'): void {
@@ -147,6 +162,8 @@ async function loadOrders(): Promise<void> {
                 channel: channel.value || undefined,
                 status: status.value,
                 preorder: preorder.value,
+                sku: skuFilter.value.trim() || undefined,
+                fulfillment: fulfillment.value !== 'all' ? fulfillment.value : undefined,
                 sort_by: sortBy.value,
                 sort_dir: sortDir.value,
                 page: page.value,
@@ -229,15 +246,29 @@ async function toggleLines(order: ShopifyOrder): Promise<void> {
     }
 }
 
-watch([fromDate, untilDate, search, channel, status, preorder, sortBy, sortDir], () => {
-    if (bootstrapping) return;
-    if (page.value !== 1) {
-        page.value = 1;
-        return;
-    }
-    persistState();
-    void loadOrders();
-});
+watch(
+    [
+        fromDate,
+        untilDate,
+        search,
+        channel,
+        status,
+        preorder,
+        skuFilter,
+        fulfillment,
+        sortBy,
+        sortDir,
+    ],
+    () => {
+        if (bootstrapping) return;
+        if (page.value !== 1) {
+            page.value = 1;
+            return;
+        }
+        persistState();
+        void loadOrders();
+    },
+);
 
 watch(page, () => {
     if (bootstrapping) return;
@@ -358,6 +389,23 @@ onMounted(() => {
                     <option value="only">Has pre-order item</option>
                 </select>
             </label>
+        </div>
+
+        <div
+            v-if="skuFilter || fulfillment === 'unfulfilled'"
+            class="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950"
+            data-testid="orders-sku-fulfillment-banner"
+        >
+            <span v-if="skuFilter">SKU {{ skuFilter }}</span>
+            <span v-if="fulfillment === 'unfulfilled'">Unfulfilled only</span>
+            <button
+                type="button"
+                class="rounded-md border border-amber-300 bg-white px-2 py-0.5 text-xs font-medium hover:bg-amber-100"
+                data-testid="orders-clear-sku-fulfillment"
+                @click="clearSkuAndFulfillmentFilters"
+            >
+                Clear
+            </button>
         </div>
 
         <div

@@ -22,6 +22,7 @@ export type SourceKey =
     | 'gundamplanet'
     | 'newtype'
     | 'gundamhangar'
+    | 'fuwa_fuwa'
     | 'plamod'
     | 'manual_upload'
     | 'other';
@@ -33,6 +34,7 @@ export const SOURCE_LABELS: Record<SourceKey, string> = {
     gundamplanet: 'GundamPlanet',
     newtype: 'Newtype',
     gundamhangar: 'GundamHangar',
+    fuwa_fuwa: 'Fuwa Fuwa',
     manual_upload: 'Manual upload',
     other: 'Other',
 };
@@ -43,6 +45,7 @@ export const SOURCE_BADGE_CLASSES: Record<SourceKey, string> = {
     newtype: 'border-fuchsia-700 bg-fuchsia-600 text-white',
     gundamplanet: 'border-amber-700 bg-amber-500 text-slate-950',
     gundamhangar: 'border-teal-700 bg-teal-600 text-white',
+    fuwa_fuwa: 'border-violet-700 bg-violet-600 text-white',
     bandai: 'border-sky-700 bg-sky-600 text-white',
     manual_upload: 'border-rose-700 bg-rose-600 text-white',
     other: 'border-slate-700 bg-slate-700 text-white',
@@ -60,6 +63,7 @@ export function normalizeSourceKey(source: string): SourceKey {
     if (s === 'gundamplanet') return 'gundamplanet';
     if (s === 'newtype') return 'newtype';
     if (s === 'gundamhangar') return 'gundamhangar';
+    if (s === 'fuwa_fuwa' || s === 'fuwafuwa' || s === 'fuwa') return 'fuwa_fuwa';
     if (s === 'manual_upload') return 'manual_upload';
     return 'other';
 }

@@ -7,7 +7,6 @@ namespace App\Services\PurchaseOrders;
 use App\DAL\Products\ProductSellingPriceRepository;
 use App\DTOs\Products\ProductSellingPriceUpsertContext;
 use App\Models\Product;
-use App\Models\PurchaseOrder;
 use App\Support\Pricing\OpvStandardCatalogPrice;
 use App\Support\PurchaseOrders\ProductLatestArrivedLandedUnitCostResolver;
 
@@ -21,6 +20,7 @@ final class PurchaseOrderWorkflowSetPricesService
         private readonly PurchaseOrderProductScopeService $scope,
         private readonly ProductSellingPriceRepository $sellingPrices,
         private readonly ProductLatestArrivedLandedUnitCostResolver $latestShippingCostedLanded,
+        private readonly PurchaseOrderWorkflowSetPricesReadinessService $readiness,
     ) {}
 
     /**
@@ -36,11 +36,13 @@ final class PurchaseOrderWorkflowSetPricesService
      */
     public function preview(string $purchaseOrderUuid): array
     {
+        $po = $this->scope->findPoOrFail($purchaseOrderUuid);
         $plan = $this->buildPlan($purchaseOrderUuid);
+        $this->readiness->assertReady($po, $plan['skipped_no_cost']);
 
         return [
             'multiplier' => self::LANDED_COST_MULTIPLIER,
-            'landed_cost_warning' => $plan['landed_cost_warning'],
+            'landed_cost_warning' => null,
             'new_prices' => $plan['new_prices'],
             'updates' => $plan['updates'],
             'unchanged' => $plan['unchanged'],
@@ -54,16 +56,20 @@ final class PurchaseOrderWorkflowSetPricesService
      * @return array{
      *   updated: int,
      *   skipped_no_cost: int,
-     *   skipped_unchanged: int
+     *   skipped_unchanged: int,
+     *   changed_product_uuids: list<string>
      * }
      */
     public function apply(string $purchaseOrderUuid, array $priceOverrides = []): array
     {
         $po = $this->scope->findPoOrFail($purchaseOrderUuid);
         $plan = $this->buildPlan($purchaseOrderUuid);
+        $this->readiness->assertReady($po, $plan['skipped_no_cost']);
         $overridesByProductUuid = $this->normalizeOverrides($priceOverrides);
         $updated = 0;
         $appliedOverrideUuids = [];
+        /** @var list<string> $changedProductUuids */
+        $changedProductUuids = [];
         $historyContext = new ProductSellingPriceUpsertContext('po_workflow', (int) $po->id);
 
         foreach ($this->rowsToApply($plan, $overridesByProductUuid) as $row) {
@@ -81,10 +87,14 @@ final class PurchaseOrderWorkflowSetPricesService
                 continue;
             }
 
+            $before = $this->normalizeMoney($product->sellingPrice?->selling_price);
             $this->sellingPrices->upsertForProduct($product, $proposed, 'CAD', $historyContext);
             $updated++;
             if (array_key_exists($productUuid, $overridesByProductUuid)) {
                 $appliedOverrideUuids[$productUuid] = true;
+            }
+            if ($before !== $proposed) {
+                $changedProductUuids[] = $productUuid;
             }
         }
 
@@ -92,6 +102,7 @@ final class PurchaseOrderWorkflowSetPricesService
             'updated' => $updated,
             'skipped_no_cost' => $this->countRowsWithoutOverrides($plan['skipped_no_cost'], $appliedOverrideUuids),
             'skipped_unchanged' => $this->countRowsWithoutOverrides($plan['unchanged'], $appliedOverrideUuids),
+            'changed_product_uuids' => array_values(array_unique($changedProductUuids)),
         ];
     }
 
@@ -148,21 +159,12 @@ final class PurchaseOrderWorkflowSetPricesService
         $this->sortPreviewRows($skippedNoCost);
 
         return [
-            'landed_cost_warning' => $this->landedCostWarning($po),
+            'landed_cost_warning' => null,
             'new_prices' => $newPrices,
             'updates' => $updates,
             'unchanged' => $unchanged,
             'skipped_no_cost' => $skippedNoCost,
         ];
-    }
-
-    private function landedCostWarning(PurchaseOrder $po): ?string
-    {
-        if ($po->shipping_total !== null) {
-            return null;
-        }
-
-        return 'Shipping total has not been entered for this PO. Landed cost uses the latest PO with an entered shipping total; new products may remain unpriced until shipping is entered.';
     }
 
     /**

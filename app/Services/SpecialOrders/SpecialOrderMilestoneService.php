@@ -41,10 +41,6 @@ final class SpecialOrderMilestoneService
             throw new \InvalidArgumentException('Lock the customer offer before marking balance received.');
         }
 
-        if ($order->deposit_received_at === null) {
-            throw new \InvalidArgumentException('Mark deposit received before marking balance received.');
-        }
-
         if ($order->product_received_at === null) {
             throw new \InvalidArgumentException('Mark product in hand before marking balance received.');
         }

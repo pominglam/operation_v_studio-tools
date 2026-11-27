@@ -152,7 +152,10 @@ final class ModelKitShelfCatalog
                 'mk:series:mobile_suit_gundam_gquuuuuux',
             ]),
             'gundam-reconguista-in-g' => self::singleTag('gundam-reconguista-in-g', 'Gundam Reconguista in G', 'mk:series:gundam_reconguista_in_g'),
-            'gundam-x' => self::singleTag('gundam-x', 'After War Gundam X', 'mk:series:gundam_x'),
+            'gundam-x' => self::orTags('gundam-x', 'After War Gundam X', [
+                'mk:series:gundam_x',
+                'mk:series:after_war_gundam_x',
+            ]),
             'gundam-requiem-for-vengeance' => self::singleTag('gundam-requiem-for-vengeance', 'Gundam: Requiem for Vengeance', 'mk:series:gundam__requiem_for_vengeance'),
             'gundam-sd-franchise' => self::orTags('gundam-sd-franchise', 'SD Gundam', [
                 'mk:series:sd_gundam',
@@ -313,6 +316,9 @@ final class ModelKitShelfCatalog
             StorefrontTag::MK_LINE_EUREKA_SEVEN,
             'mk:series:one_piece',
             StorefrontTag::MK_LINE_ONE_PIECE,
+            // Catch-all parking for small non-Gunpla kit lines (no dedicated mega-menu shelf).
+            'mk:series:hexa_gear',
+            'mk:series:tankhead',
         ];
     }
 

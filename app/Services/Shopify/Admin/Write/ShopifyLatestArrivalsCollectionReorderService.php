@@ -47,13 +47,31 @@ final class ShopifyLatestArrivalsCollectionReorderService
             return $this->skipped('missing_write_products_scope', $collectionGid, 0);
         }
 
+        $collectionMemberGids = $this->collectionProductGids($collectionGid);
+        if ($collectionMemberGids === []) {
+            return $this->skipped('collection_empty', $collectionGid, 0);
+        }
+
+        $memberSet = array_fill_keys($collectionMemberGids, true);
         $ordered = $this->catalogOrder->orderedLatestArrivalProducts();
         $gids = [];
+        $seen = [];
         foreach ($ordered as $product) {
             $gid = $this->productGidForReorder($product);
-            if ($gid !== null) {
-                $gids[] = $gid;
+            if ($gid === null || ! isset($memberSet[$gid]) || isset($seen[$gid])) {
+                continue;
             }
+            $gids[] = $gid;
+            $seen[$gid] = true;
+        }
+
+        // Keep untagged-in-ERP orphans at the end so they do not float above catalog order.
+        foreach ($collectionMemberGids as $gid) {
+            if (isset($seen[$gid])) {
+                continue;
+            }
+            $gids[] = $gid;
+            $seen[$gid] = true;
         }
 
         if ($gids === []) {
@@ -149,6 +167,55 @@ final class ShopifyLatestArrivalsCollectionReorderService
         $gid = $mirror['product_gid'] ?? null;
 
         return is_string($gid) && $gid !== '' ? $gid : null;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function collectionProductGids(string $collectionGid): array
+    {
+        $query = <<<'GQL'
+query LatestArrivalsCollectionProductGids($id: ID!, $cursor: String) {
+  collection(id: $id) {
+    products(first: 100, after: $cursor) {
+      pageInfo { hasNextPage endCursor }
+      edges { node { id } }
+    }
+  }
+}
+GQL;
+
+        $gids = [];
+        $cursor = null;
+        do {
+            $response = $this->client->query($query, [
+                'id' => $collectionGid,
+                'cursor' => $cursor,
+            ]);
+            $products = is_array($response['data']['collection']['products'] ?? null)
+                ? $response['data']['collection']['products']
+                : null;
+            if ($products === null) {
+                break;
+            }
+
+            $edges = is_array($products['edges'] ?? null) ? $products['edges'] : [];
+            foreach ($edges as $edge) {
+                $id = is_array($edge) && is_array($edge['node'] ?? null)
+                    ? ($edge['node']['id'] ?? null)
+                    : null;
+                if (is_string($id) && $id !== '') {
+                    $gids[] = $id;
+                }
+            }
+
+            $pageInfo = is_array($products['pageInfo'] ?? null) ? $products['pageInfo'] : [];
+            $cursor = (($pageInfo['hasNextPage'] ?? false) === true && is_string($pageInfo['endCursor'] ?? null))
+                ? $pageInfo['endCursor']
+                : null;
+        } while ($cursor !== null);
+
+        return $gids;
     }
 
     private function collectionGid(): ?string

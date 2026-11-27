@@ -22,7 +22,8 @@ final class ModelKitCollectionFilterProfileCatalog
             'au-other-hub' => ['grade-gunpla', 'series-au-other', 'price'],
             'grade-simple' => ['grade-gunpla', 'series-gundam', 'price'],
             'subline-shelf' => ['grade-gunpla', 'series-gundam', 'price'],
-            'series-leaf' => ['grade-gunpla', 'price'],
+            // Series SEO shelves are browse hubs: same groups as model-kits (unique URL, full filters).
+            'series-leaf' => ['grade-gunpla', 'series-gundam', 'line-30mm', 'franchise-more', 'brand-other', 'price'],
             'franchise-leaf' => ['grade-gunpla', 'price'],
             'franchise-rollup' => ['franchise', 'grade-gunpla', 'price'],
             '30mm-hub' => ['line-30mm', 'price'],

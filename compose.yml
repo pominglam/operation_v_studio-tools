@@ -8,6 +8,8 @@ services:
       MYSQL_USER: pricing_tool
       MYSQL_PASSWORD: pricing_tool
       MYSQL_ROOT_PASSWORD: root
+    # Align MySQL wall clock with Montreal (named zone loaded by official image)
+    command: ["--default-time-zone=America/Toronto"]
     ports:
       - "3308:3306"
     volumes:
@@ -134,10 +136,144 @@ services:
         "php",
         "artisan",
         "queue:work",
-        "--queue=shopify,default,price_research,pdp_sync,plamod_sync",
+        "--queue=default,price_research,plamod_sync",
         "--sleep=1",
         "--tries=1",
         "--timeout=21600",
+        "--max-time=0",
+      ]
+
+  # Shopify Admin writes must not wait behind Plamod polls / default-queue work.
+  # Bus::batch Shopify jobs are pushed onto this queue (see ProductsBulkPushShopifyService et al.).
+  shopify_queue:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    container_name: pricing-tool-shopify-queue
+    environment:
+      TZ: America/Toronto
+      QUEUE_CONNECTION: database
+      PRICE_RESEARCH_LOCAL_INLINE_FALLBACK: "false"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    volumes:
+      - .:/var/www/html
+      - /var/run/docker.sock:/var/run/docker.sock
+    working_dir: /var/www/html
+    user: "0:0"
+    networks:
+      - pricing_tool_net
+    restart: unless-stopped
+    command:
+      [
+        "php",
+        "artisan",
+        "queue:work",
+        "--queue=shopify",
+        "--sleep=1",
+        "--tries=1",
+        "--timeout=21600",
+        "--max-time=0",
+      ]
+
+  # Special-order competitor price crawls (multi-site, minutes each) must not block
+  # default-queue reconcile / media health / Plamod work.
+  special_orders_queue:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    container_name: pricing-tool-special-orders-queue
+    environment:
+      TZ: America/Toronto
+      QUEUE_CONNECTION: database
+      PRICE_RESEARCH_LOCAL_INLINE_FALLBACK: "false"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    volumes:
+      - .:/var/www/html
+    working_dir: /var/www/html
+    user: "0:0"
+    networks:
+      - pricing_tool_net
+    restart: unless-stopped
+    command:
+      [
+        "php",
+        "artisan",
+        "queue:work",
+        "--queue=special_orders",
+        "--sleep=1",
+        "--tries=1",
+        "--timeout=900",
+        "--max-time=0",
+      ]
+
+  # PDP recrawl / asset sync / missing-info batches can run 10–15+ minutes per SKU.
+  # Isolated worker so Shopify pushes and default-queue ops are not blocked.
+  pdp_sync_queue:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    container_name: pricing-tool-pdp-sync-queue
+    environment:
+      TZ: America/Toronto
+      QUEUE_CONNECTION: database
+      PRICE_RESEARCH_LOCAL_INLINE_FALLBACK: "false"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    volumes:
+      - .:/var/www/html
+      - /var/run/docker.sock:/var/run/docker.sock
+    working_dir: /var/www/html
+    user: "0:0"
+    networks:
+      - pricing_tool_net
+    restart: unless-stopped
+    command:
+      [
+        "php",
+        "artisan",
+        "queue:work",
+        "--queue=pdp_sync",
+        "--sleep=1",
+        "--tries=1",
+        "--timeout=21600",
+        "--max-time=0",
+      ]
+
+  # Cart automation must not wait behind multi-hour plamod_sync exports (in-stock / preorders).
+  # Uses a separate worker so it can run while the main queue is busy on SyncPlamodInstockJob.
+  plamod_cart_queue:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    container_name: pricing-tool-plamod-cart-queue
+    environment:
+      TZ: America/Toronto
+      QUEUE_CONNECTION: database
+      PRICE_RESEARCH_LOCAL_INLINE_FALLBACK: "false"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    volumes:
+      - .:/var/www/html
+    working_dir: /var/www/html
+    user: "0:0"
+    networks:
+      - pricing_tool_net
+    restart: unless-stopped
+    command:
+      [
+        "php",
+        "artisan",
+        "queue:work",
+        "--queue=plamod_cart",
+        "--sleep=1",
+        "--tries=1",
+        "--timeout=7260",
         "--max-time=0",
       ]
 

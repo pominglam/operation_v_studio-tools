@@ -8,20 +8,18 @@ use App\Models\Product;
 use App\Services\MerchantCenter\Exceptions\MerchantCenterDirectFeedGenerationException;
 use App\Services\Products\ShopifyContentExportService;
 use App\Support\MerchantCenter\MerchantCenterDirectFeedPublicPath;
-use App\Support\MerchantCenter\MerchantCenterInitialBatchLoader;
-use App\Support\MerchantCenter\MerchantCenterLaunchEligibility;
 use Illuminate\Support\Facades\Log;
 
 final class MerchantCenterDirectFeedService
 {
     public function __construct(
-        private readonly MerchantCenterInitialBatchLoader $batchLoader,
-        private readonly MerchantCenterLaunchEligibility $eligibility,
+        private readonly MerchantCenterDirectFeedMembershipService $membership,
         private readonly ShopifyContentExportService $contentExport,
         private readonly MerchantCenterDirectFeedShopifySnapshotService $shopifySnapshot,
         private readonly MerchantCenterDirectFeedXmlSerializer $xmlSerializer,
         private readonly MerchantCenterDirectFeedStorageService $storage,
         private readonly MerchantCenterDirectFeedImageUrlResolver $feedImageUrl,
+        private readonly MerchantCenterDirectFeedGate $gate,
     ) {}
 
     /**
@@ -29,19 +27,22 @@ final class MerchantCenterDirectFeedService
      */
     public function generateReport(bool $writeToDisk): array
     {
-        $batchPath = base_path((string) config('merchant_center.initial_batch_csv'));
-        $batch = $this->batchLoader->loadValidated($batchPath);
+        $batch = $this->membership->membershipRows();
         $baseUrl = rtrim((string) config('storefront_classification.storefront_base_url', 'https://operationvstudio.com'), '/');
 
         $items = [];
         $errors = [];
         $availabilityCounts = ['in_stock' => 0, 'out_of_stock' => 0];
+        $imageResizeCases = 0;
 
         foreach ($batch as $row) {
             $sku = $row['sku'];
             try {
-                $item = $this->buildItem($row, $baseUrl);
+                [$item, $resizedImage] = $this->buildItem($row, $baseUrl);
                 $items[] = $item;
+                if ($resizedImage) {
+                    $imageResizeCases++;
+                }
                 $availabilityCounts[$item['availability'] === 'in_stock' ? 'in_stock' : 'out_of_stock']++;
             } catch (MerchantCenterDirectFeedGenerationException $e) {
                 $errors[] = ['sku' => $sku, 'reason' => $e->getMessage()];
@@ -55,6 +56,7 @@ final class MerchantCenterDirectFeedService
             'duplicate_ids' => count($ids) - count(array_unique($ids)),
             'errors' => $errors,
             'availability' => $availabilityCounts,
+            'image_resize_cases' => $imageResizeCases,
             'public_url' => MerchantCenterDirectFeedPublicPath::publicUrl(),
             'xml_valid' => false,
             'written' => false,
@@ -91,7 +93,7 @@ final class MerchantCenterDirectFeedService
 
     /**
      * @param  array<string, string>  $row
-     * @return array<string, string>
+     * @return array{0: array<string, string>, 1: bool}
      */
     private function buildItem(array $row, string $baseUrl): array
     {
@@ -101,66 +103,42 @@ final class MerchantCenterDirectFeedService
             throw new MerchantCenterDirectFeedGenerationException('missing_erp_product');
         }
 
-        if ($this->eligibility->isOpenStorePreorder((int) $product->id)) {
-            throw new MerchantCenterDirectFeedGenerationException('open_deposit_preorder_excluded');
-        }
-
         $snapshot = $this->shopifySnapshot->snapshotForSku($sku);
         if ($snapshot === null) {
             throw new MerchantCenterDirectFeedGenerationException('missing_shopify_mirror');
         }
 
-        if ($this->eligibility->isDepositPreorderListing($product, $snapshot['price'], $snapshot['tags'])) {
-            throw new MerchantCenterDirectFeedGenerationException('deposit_preorder_price_excluded');
-        }
+        $this->gate->assertEligible($product, $row, $snapshot);
 
-        if (! $this->eligibility->descriptionSafe($product)) {
-            throw new MerchantCenterDirectFeedGenerationException('description_not_safe');
-        }
-
-        $brand = $snapshot['vendor'] !== '' ? $snapshot['vendor'] : $row['proposed_shopify_vendor'];
-        if (! in_array($brand, MerchantCenterLaunchEligibility::HIGH_CONFIDENCE_PUBLIC_BRANDS, true)) {
-            throw new MerchantCenterDirectFeedGenerationException('brand_not_high_confidence');
-        }
-
+        $brand = $this->gate->resolvePublicBrand($row, $snapshot);
         $gtin = $snapshot['barcode'] !== '' ? $snapshot['barcode'] : $row['gtin'];
-        if (! $this->eligibility->isValidGtin($gtin)) {
-            throw new MerchantCenterDirectFeedGenerationException('invalid_gtin');
-        }
-
-        if ($snapshot['image_url'] === '' || ! str_starts_with($snapshot['image_url'], 'https://')) {
-            throw new MerchantCenterDirectFeedGenerationException('missing_public_image');
-        }
-
-        if ($snapshot['price'] <= 0) {
-            throw new MerchantCenterDirectFeedGenerationException('missing_price');
-        }
-
         $handle = $snapshot['handle'] !== '' ? $snapshot['handle'] : $row['handle'];
         $title = $snapshot['title'] !== '' ? $snapshot['title'] : $row['title'];
         $html = $this->contentExport->bodyHtmlForProduct($product);
         $description = trim(preg_replace('/\s+/u', ' ', strip_tags($html)) ?? '');
-        if ($description === '') {
-            throw new MerchantCenterDirectFeedGenerationException('empty_description');
-        }
-
         $qty = $snapshot['inventory_quantity'];
 
+        $rawImageUrl = $snapshot['image_url'];
+        $feedImageUrl = $this->feedImageUrl->forGoogleMerchant(
+            $rawImageUrl,
+            $snapshot['image_width'],
+            $snapshot['image_height'],
+        );
+
         return [
-            'id' => $sku,
-            'title' => $title,
-            'description' => mb_substr($description, 0, 5000),
-            'link' => $baseUrl.'/products/'.$handle,
-            'image_link' => $this->feedImageUrl->forGoogleMerchant(
-                $snapshot['image_url'],
-                $snapshot['image_width'],
-                $snapshot['image_height'],
-            ),
-            'availability' => $qty > 0 ? 'in_stock' : 'out_of_stock',
-            'price' => number_format($snapshot['price'], 2, '.', '').' CAD',
-            'condition' => 'new',
-            'brand' => $brand,
-            'gtin' => preg_replace('/\D+/', '', $gtin) ?? '',
+            [
+                'id' => $sku,
+                'title' => $title,
+                'description' => mb_substr($description, 0, 5000),
+                'link' => $baseUrl.'/products/'.$handle,
+                'image_link' => $feedImageUrl,
+                'availability' => $qty > 0 ? 'in_stock' : 'out_of_stock',
+                'price' => number_format($snapshot['price'], 2, '.', '').' CAD',
+                'condition' => 'new',
+                'brand' => $brand,
+                'gtin' => preg_replace('/\D+/', '', $gtin) ?? '',
+            ],
+            $feedImageUrl !== $rawImageUrl,
         ];
     }
 

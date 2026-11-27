@@ -55,7 +55,7 @@ Named shelves (A–Z): Adhesives, Airbrush, Brushes, Decals, Drills & bits, Mark
 | **Adhesives**             | `adhesives`            | Cement, glue, reinforcement (e.g. ETC, MG)        | Small                           |
 | **Nippers & knives**      | `nippers-and-knives`   | `type` NIPPER, knives, blades, pen knives         | ~35+                            |
 | **Sanding**               | `sanding`              | `type` SANDING (supplies + tools)                 | ~58                             |
-| **Tapes**                 | `tapes`                | Masking (`MT-*`) and scribing tape (`MS-03`, `MS-06`) | 8 in pilot                  |
+| **Tapes**                 | `tapes`                | Masking (`MT-*`) and scribing tape (`MS-03`, `MS-06`, DSPIAE `CG-*`) | 8+                |
 | **Markers**               | `markers`              | `type` MARKERS (excl. MS-58)                      | ~70                             |
 | **Paints**                | `paints`               | PAINT, panel line liquids, surfacer, top coat, bundles | ~100+                           |
 | **Panel liners**          | `panel-liners`         | Accent pens, wiper tools + liquid panel liners (dual) | ~20                             |
@@ -249,10 +249,10 @@ Masking tape (`MT-02` … `MT-20`) and scribing tape (`MS-03`, `MS-06`) in pilot
 | Filter        | Values                                                  |
 | ------------- | ------------------------------------------------------- |
 | **Tape type** | Masking · Scribing                                      |
-| **Width**     | 2 mm · 3 mm · 5 mm · 6 mm · 10 mm · 15 mm · 20 mm |
+| **Width**     | 2 mm · 3 mm · 4 mm · 5 mm · 6 mm · 10 mm · 15 mm · 20 mm |
 
 
-Six masking widths plus 6 mm scribing; 3 mm appears on both families.
+Six masking widths plus scribing widths (Stedi `MS-03`/`MS-06`, DSPIAE `CG-*` hard-edge scale guide); 3 mm appears on both families. **4 mm** is for `CG-04`.
 
 **Tag examples:** `ts:tape:masking`, `ts:tape:scribing`, `ts:tape:width:10`
 
@@ -267,7 +267,7 @@ Six masking widths plus 6 mm scribing; 3 mm appears on both families.
 | --------------- | ------------------------------------------------------------ |
 | **Marker type** | Solid colors · Metallic · Fluorescent · Clear *(clear hidden until SKUs exist)* |
 | **Tip**         | Soft tip · Hard tip                                                           |
-| **Brand**       | Dspiae · Stedi                                                                |
+| **Brand**       | Dspiae · Stedi · Gaahleri                                                     |
 
 
 **Tag examples:** `ts:marker:type:solid`, `ts:marker:tip:soft`, `ts:marker:brand:dspiae`
@@ -290,7 +290,11 @@ Six masking widths plus 6 mm scribing; 3 mm appears on both families.
 
 Surfacer / top coat are **Product**, not paint type. Paint type applies mainly to color **Paint** SKUs.
 
-**Tag examples:** `ts:paint:product:surfacer`, `ts:paint:product:bundle`, `ts:paint:app:airbrush`, `ts:paint:type:solid`
+**Tag examples:** `ts:paint:product:surfacer`, `ts:paint:product:bundle`, `ts:paint:app:airbrush`, `ts:paint:type:solid`, `ts:paint:type:clear` (`XSC-*` clear/transparent pre-thinned)
+
+**Titles (XSC clear line):** `{SKU} - Clear {Color} - DSPIAE - 50ml` via `products:rename-dspiae-clear-paints` (same pattern as solid `XG-*`). Storefront Paint type facet includes **Clear**.
+
+**Titles (XSM metallic / NAZCA):** `{SKU} - {Color} - DSPIAE - 50ml` via `products:rename-dspiae-metallic-paints` (NAZCA SKUs keep `NAZCA` in the color name). Paint type **Metallic**.
 
 ---
 
@@ -406,6 +410,7 @@ One `ts:dept:*` per product. Tool families use **separate department tags** (not
 | -------------------------------------------- | --------------------- | ------------------------------------------------ |
 | `MT-*`                                       | Tapes                 | Masking; width from SKU suffix                   |
 | `MS-03`, `MS-06` (description contains Tape) | Tapes                 | Scribing **tape**; width from SKU suffix         |
+| `CG-*` (e.g. `CG-02`, `CG-04`, `CG-05`)      | Tapes                 | DSPIAE hard-edge scribing guide (packaging: Carving Guide); width from SKU suffix |
 | `ETC-01/02`, `MG-01/02`                      | Adhesives             | Cement / glue                                    |
 | `MS-58`                                      | Workshop misc         | Joint reinforcement — mis-tagged MARKERS         |
 | `MP-01B/R`, `MP-02B/R`                       | Workshop misc         | Painting-tool pens (not panel line liquids)      |
@@ -417,7 +422,8 @@ One `ts:dept:*` per product. Tool families use **separate department tags** (not
 | `XPS-*`                                      | Paints     | Surfacer                                         |
 | topcoat / top coat in title                  | Paints     | Top coat product                                 |
 | `MP-*` panel liner                           | Paints     | Panel line product                               |
-| `OVSP-*`                                     | Paints     | Bundle                                           |
+| `OVSP-*`                                     | Paints     | Bundle (e.g. `OVSP-00001`, `OVSP-MIKU-4` Racing Miku 4-pack) |
+| `OVSM-*`                                     | Markers    | Marker bundle (e.g. `OVSM-MIKU-4` Racing Miku 4-pack)        |
 | `PT-AB`, `GHAD-*`                            | Airbrush   | Hardware                                         |
 | `AB-D*`, needles                             | Airbrush   | Parts/supplies                                   |
 | `MS-10*`, `MS-11*`, `MS-104`, `GH-PN`, `PN-` | Cutting    | Nippers                                          |
@@ -449,7 +455,7 @@ Replace naive `main_type` + `type` tags with curated `ts:*` tag set + keep `prod
 
 1. **Per-collection filter UX** (theme `ovs-*-collection-filters` snippets) — for each pilot page, confirm with operator:
    - **Group labels** (e.g. paints first group is **Type**, not “Product”; sanding uses **Type** + **Grit**)
-   - **Option list** — add/remove values based on real catalog (e.g. paints: no Bundle/Clear; cutting: Category + Style)
+   - **Option list** — add/remove values based on real catalog (e.g. paints: no Bundle; Clear enabled for XSC-* clear/transparent; cutting: Category + Style)
    - **Display order** — order of filter groups in sidebar/drawer and order of checkboxes within each group
 2. **Tools & Supplies nav order** — §2 dropdown sequence finalized for shopper clarity (named tool shelves before consumables). Revisit only if SKU counts make a shelf too thin to keep listed.
 3. **ERP `main_type` / `type`** — out of scope for this task; storefront `ts:*` tags remain source of truth until a separate ERP normalization pass.
@@ -868,6 +874,7 @@ Phases 2–8 can be **one phase per deploy** or batched (e.g. 2+3 together) if p
 | 2026-05-25 | Phase 6 markers live; §4.7 MS-58 / misc workshop SKU placement notes |
 | 2026-05-25 | **§2 nav revision:** split general Tools into Brushes / Drills / Tweezers / Scribing / Adhesives + **Other tools & supplies** (`workshop-misc`); clarity-over-brevity principle |
 | 2026-05-25 | Phase 7 live: 7 tool-family + airbrush + workshop-misc collections (79 SKUs) |
+| 2026-11-13 | Wave-1 leftovers: PT-RDB → brushes; B530 matte top coat; Gaahleri airbrush/markers (+ Brand facet); GH-KS sticks sanding; ST-C2 nipper `main_type`; MP-05 workshop-misc; barcode scraper merged into GS-0215. Apply: `products:apply-workshop-taxonomy-leftovers` |
 | 2026-05-25 | Phase 8 live: `tools-and-supplies` hub smart collection (OR union of `ts:dept:*`) + Department filter (`?ovs_ts_dept=`) |
 | 2026-05-25 | Phase 8 UX: hub department sidebar links + shelf breadcrumbs under title; removed hub Department checkbox filter |
 | 2026-05-25 | Phase 9 partial: all tools & supplies collections + hub published via `shopify:storefront-nav-cutover --skip-menu`; nav cutover command + rollback export added |

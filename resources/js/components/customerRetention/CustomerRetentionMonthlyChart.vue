@@ -39,6 +39,9 @@ const NEW_LINE = '#fb923c';
 const RETURNING_LINE = '#a78bfa';
 const TOTAL_LINE = '#64748b';
 const HALO_PREFIX = '_halo:';
+const CHART_LABEL_NEW_REVENUE = 'New revenue';
+const CHART_LABEL_RETURNING_REVENUE = 'Returning revenue';
+const CHART_LABEL_TOTAL_REVENUE = 'Total revenue';
 
 const props = defineProps<{
     months: CustomerRetentionMonthRow[];
@@ -160,7 +163,7 @@ function render(): void {
                     order: 4,
                 },
                 ...spendLine({
-                    label: 'New spend',
+                    label: CHART_LABEL_NEW_REVENUE,
                     data: acquiredSpend,
                     color: NEW_LINE,
                     incomplete,
@@ -170,7 +173,7 @@ function render(): void {
                     order: 2,
                 }),
                 ...spendLine({
-                    label: 'Returning spend',
+                    label: CHART_LABEL_RETURNING_REVENUE,
                     data: returningSpend,
                     color: RETURNING_LINE,
                     incomplete,
@@ -180,7 +183,7 @@ function render(): void {
                     order: 2,
                 }),
                 ...spendLine({
-                    label: 'Total spend',
+                    label: CHART_LABEL_TOTAL_REVENUE,
                     data: spend,
                     color: TOTAL_LINE,
                     incomplete,
@@ -209,13 +212,13 @@ function render(): void {
                         label: (item) => {
                             const name = item.dataset.label ?? '';
                             const row = props.months[item.dataIndex];
-                            if (row !== undefined && name === 'New spend') {
+                            if (row !== undefined && name === CHART_LABEL_NEW_REVENUE) {
                                 return `${name} ${formatRetentionMoney(row.acquired_spend, props.currency)}`;
                             }
-                            if (row !== undefined && name === 'Returning spend') {
+                            if (row !== undefined && name === CHART_LABEL_RETURNING_REVENUE) {
                                 return `${name} ${formatRetentionMoney(row.returning_spend, props.currency)}`;
                             }
-                            if (row !== undefined && name === 'Total spend') {
+                            if (row !== undefined && name === CHART_LABEL_TOTAL_REVENUE) {
                                 return `${name} ${formatRetentionMoney(row.spend, props.currency)}`;
                             }
 
@@ -248,7 +251,7 @@ function render(): void {
                 },
                 ySpend: {
                     position: 'right',
-                    title: { display: true, text: `Spend (${props.currency})`, color: '#94a3b8' },
+                    title: { display: true, text: `Revenue (${props.currency})`, color: '#94a3b8' },
                     grid: { drawOnChartArea: false },
                     beginAtZero: true,
                     ticks: {
@@ -285,15 +288,19 @@ onBeforeUnmount(() => {
 <template>
     <div class="rounded-lg border border-slate-200 bg-white">
         <div class="border-b border-slate-100 px-3 py-2">
-            <h2 class="text-sm font-semibold text-slate-900">Identified buyers and spend</h2>
+            <h2 class="text-sm font-semibold text-slate-900">Identified buyers and revenue</h2>
             <p class="mt-0.5 text-xs text-slate-500">
                 Columns are the main read: New + Returning buyers. Lighter overlay lines are New
-                spend (orange), Returning spend (violet), and Total spend. The current Eastern Time
-                (Montreal) month is faded until it closes.
+                revenue (orange), Returning revenue (violet), and Total revenue. The current Eastern
+                Time (Montreal) month is faded until it closes.
             </p>
         </div>
         <div class="h-80 px-3 py-2 sm:h-96">
-            <canvas ref="canvasRef" role="img" aria-label="Identified buyers and spend by month" />
+            <canvas
+                ref="canvasRef"
+                role="img"
+                aria-label="Identified buyers and revenue by month"
+            />
         </div>
     </div>
 </template>

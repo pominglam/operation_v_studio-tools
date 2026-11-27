@@ -20,6 +20,12 @@ final class InventoryCheckApplyController extends Controller
             ? array_map(static fn ($v): int => (int) $v, (array) $validated['line_item_ids'])
             : null;
 
+        /** @var list<string> $zeroProductIds */
+        $zeroProductIds = array_values(array_map(
+            static fn ($v): string => (string) $v,
+            (array) ($validated['zero_product_ids'] ?? []),
+        ));
+
         return response()->json([
             'data' => $service->apply(
                 $id,
@@ -32,6 +38,7 @@ final class InventoryCheckApplyController extends Controller
                 is_string($validated['progress_token'] ?? null)
                     ? (string) $validated['progress_token']
                     : null,
+                $zeroProductIds,
             ),
         ]);
     }

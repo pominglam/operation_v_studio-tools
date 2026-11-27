@@ -26,6 +26,23 @@ describe('storePreorderAddOfferPayload', () => {
         expect(body.sku).toBe('OVS-e2e-laevatein');
     });
 
+    it('includes operator ETA from Add offer in the manual open payload', () => {
+        const body = storePreorderAddOfferPayload({
+            sku: '5074319',
+            product_name: 'GUNDAM ASSEMBLE STARTER SET 01 [ST01]',
+            description_html: null,
+            selling_price: 45.99,
+            deposit_percent: 20,
+            cap_qty: 10,
+            window_ends_on: '2026-11-15',
+            eta_date: '2026-12-03',
+            photo_ids: [],
+        });
+
+        expect(body.eta_date).toBe('2026-12-03');
+        expect(body.window_ends_on).toBe('2026-11-15');
+    });
+
     it('treats a numeric sell $ as filled so Open stays enabled', () => {
         expect(
             storePreorderAddOfferCanSave({

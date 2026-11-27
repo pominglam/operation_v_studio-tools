@@ -22,6 +22,9 @@ This folder is the **navigation hub** for **what each screen does**, how users m
 | **Plamod preorders** | [screens/preorders.md](screens/preorders.md) |
 | **Store preorders** | [screens/store-preorders.md](screens/store-preorders.md) |
 | **PLAMOD restock (in-stock)** | [screens/plamod-restock.md](screens/plamod-restock.md) |
+| **Plamod future arrivals monitor** | [screens/plamod-future-arrivals.md](screens/plamod-future-arrivals.md) |
+| **Plamod stock watch** | [screens/plamod-stock-watch.md](screens/plamod-stock-watch.md) |
+| **Storefront search aliases** | [screens/storefront-search-aliases.md](screens/storefront-search-aliases.md) |
 | **Maintenance & dangerous ops** | [screens/maintenance.md](screens/maintenance.md) |
 | **Full HTTP/job/service catalog** (dense backend reference) | [backend/system-catalog-services-and-http.md](backend/system-catalog-services-and-http.md) |
 
@@ -54,6 +57,8 @@ Shopify **Online Store theme** workflows (draft theme, static About page handoff
 | Storefront content hierarchy (guides, mega menu CTAs) | [`../requirements/storefront-content-hierarchy.md`](../requirements/storefront-content-hierarchy.md) |
 | Storefront listing CTAs (Add to cart / Sold out / Pre-order; homepage has none) | [`../requirements/model-kit-collection-filters.md#listing-ctas`](../requirements/model-kit-collection-filters.md#listing-ctas) |
 | Model kit shelves (`mk:*` tags → smart collections) | [`../requirements/model-kit-storefront-shelves.md`](../requirements/model-kit-storefront-shelves.md) |
+| Storefront search intent (taxonomy, golden queries) | [`../requirements/storefront-search-intent.md`](../requirements/storefront-search-intent.md) |
+| Storefront search algorithm v2 (shipped 2026-11-04) | [`../requirements/storefront-search-algorithm-v2.md`](../requirements/storefront-search-algorithm-v2.md) |
 | Stuck price run reset | [screens/maintenance.md](screens/maintenance.md) |
 | Store events | [screens/store-events.md](screens/store-events.md) |
 | Marketing notes | [screens/store-marketing-notes.md](screens/store-marketing-notes.md) |
@@ -61,6 +66,8 @@ Shopify **Online Store theme** workflows (draft theme, static About page handoff
 | Plamod preorders | [screens/preorders.md](screens/preorders.md) |
 | Store preorders | [screens/store-preorders.md](screens/store-preorders.md) |
 | PLAMOD restock | [screens/plamod-restock.md](screens/plamod-restock.md) |
+| Plamod future arrivals | [screens/plamod-future-arrivals.md](screens/plamod-future-arrivals.md) |
+| Plamod stock watch | [screens/plamod-stock-watch.md](screens/plamod-stock-watch.md) |
 
 ## Screen ↔ route cheat sheet
 
@@ -92,6 +99,7 @@ Shopify **Online Store theme** workflows (draft theme, static About page handoff
 | `/preorders` | `PreordersPage.vue` |
 | `/store-preorders` | `StorePreordersPage.vue` |
 | `/restocking/plamod` | `PlamodRestockPage.vue` |
+| `/storefront/search-aliases` | `StorefrontSearchAliasesPage.vue` |
 | `/maintenance` | `MaintenancePage.vue` |
 | `/shopify/webhooks` | `ShopifyWebhookLogsPage.vue` |
 

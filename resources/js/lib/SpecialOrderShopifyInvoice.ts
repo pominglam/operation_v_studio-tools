@@ -1,15 +1,18 @@
+export const SHOPIFY_DEPOSIT_INVOICE_LINE_TITLE = 'toys';
+
 export function shopifyInvoiceLineTitle(
-    kind: 'deposit' | 'balance',
-    productName: string | null | undefined,
+  kind: 'deposit' | 'balance',
+  productName: string | null | undefined,
 ): string {
-    const stripped = (productName ?? '')
-        .trim()
-        .replace(/^(Deposit|Balance)\s*[—–-]\s*/i, '')
-        .trim();
+  if (kind === 'deposit') {
+    return SHOPIFY_DEPOSIT_INVOICE_LINE_TITLE;
+  }
 
-    if (stripped === '') {
-        return kind === 'deposit' ? 'Deposit — Special order' : 'Balance — Special order';
-    }
+  const stripped = (productName ?? '')
+    .trim()
+    .replace(/^(Deposit|Balance|toys)\s*[—–-]\s*/i, '')
+    .replace(/^toys$/i, '')
+    .trim();
 
-    return kind === 'deposit' ? `Deposit — ${stripped}` : `Balance — ${stripped}`;
+  return stripped === '' ? 'Special order' : stripped;
 }

@@ -65,6 +65,7 @@ final class DatabaseRestoreService implements DatabaseRestore
                 throw new \RuntimeException("Unsupported database driver for restore: {$driver}");
             }
 
+            $this->restoreBundledExternalAssetImagesTar($tmpDir);
             $this->restoreBundledStorageApp($tmpDir);
         } finally {
             // Best-effort cleanup.
@@ -94,6 +95,30 @@ final class DatabaseRestoreService implements DatabaseRestore
         }
 
         throw new \RuntimeException('Backup archive is missing the database dump.');
+    }
+
+    private function restoreBundledExternalAssetImagesTar(string $tmpDir): void
+    {
+        $tarPath = $tmpDir.'/storage-app-external-assets.tar';
+        if (! File::isFile($tarPath)) {
+            return;
+        }
+
+        $storageAppPrivate = $tmpDir.'/storage/app/private';
+        File::ensureDirectoryExists($storageAppPrivate);
+
+        $process = new Process([
+            'tar',
+            '--extract',
+            '--file='.$tarPath,
+            '--directory='.$storageAppPrivate,
+        ]);
+        $process->setTimeout(null);
+        $process->run();
+
+        if (! $process->isSuccessful()) {
+            throw new ProcessFailedException($process);
+        }
     }
 
     private function restoreBundledStorageApp(string $tmpDir): void

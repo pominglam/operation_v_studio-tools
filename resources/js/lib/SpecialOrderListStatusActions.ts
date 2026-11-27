@@ -89,11 +89,7 @@ export function specialOrderListStatusActions(
         pushAction(actions, 'product_received', 'received');
     } else if (current === 'balance_paid' && order.product_received_at == null) {
         pushAction(actions, 'product_received', 'done');
-    } else if (
-        current === 'received' &&
-        order.deposit_received_at &&
-        order.balance_received_at == null
-    ) {
+    } else if (current === 'received' && order.balance_received_at == null) {
         pushAction(actions, 'balance_received', 'done');
     }
 

@@ -7,6 +7,7 @@ namespace App\Services\Shopify\Admin;
 use App\DAL\Shopify\ShopifySyncStateRepository;
 use App\Jobs\Shopify\PullShopifyInventoryToProductsJob;
 use App\Jobs\Shopify\RebuildProductDemandRollupsJob;
+use App\Jobs\Shopify\RunShopifyMediaHealthCatalogScanJob;
 use App\Jobs\Shopify\ShopifyOrderHistoricalBackfillJob;
 use App\Jobs\Shopify\ShopifyOrderReconcileJob;
 use App\Models\Shopify\ShopifySyncLog;
@@ -24,6 +25,8 @@ final class ShopifyOpsStatusService
     public const string SYNC_KEY_DEMAND_REBUILD = 'demand_rebuild_rollups';
 
     public const string SYNC_KEY_INVENTORY_PULL = 'inventory_pull_to_products';
+
+    public const string SYNC_KEY_MEDIA_HEALTH_CATALOG = 'media_health_catalog_scan';
 
     public function __construct(
         private readonly ShopifySyncStateRepository $syncState,
@@ -77,6 +80,11 @@ final class ShopifyOpsStatusService
                     self::SYNC_KEY_INVENTORY_PULL,
                     'Pull Shopify inventory',
                     PullShopifyInventoryToProductsJob::class,
+                ),
+                $this->taskSnapshot(
+                    self::SYNC_KEY_MEDIA_HEALTH_CATALOG,
+                    'Media health full catalog scan',
+                    RunShopifyMediaHealthCatalogScanJob::class,
                 ),
             ],
         ];

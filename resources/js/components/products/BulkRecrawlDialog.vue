@@ -9,6 +9,7 @@ export type ProductsImageRecrawlSource =
     | 'gundamhangar'
     | 'argama'
     | 'cool_dragon'
+    | 'fuwa_fuwa'
     | 'plamod';
 
 export type ProductsPriceRecrawlSource =
@@ -50,6 +51,7 @@ function defaultImageSources(): Record<ProductsImageRecrawlSource, boolean> {
         gundamhangar: true,
         argama: false,
         cool_dragon: false,
+        fuwa_fuwa: false,
         plamod: true,
     };
 }
@@ -225,6 +227,16 @@ function onConfirm(): void {
 
                     <label class="flex items-center gap-2 text-sm text-slate-800">
                         <input
+                            v-model="imageSources.fuwa_fuwa"
+                            type="checkbox"
+                            class="h-4 w-4 rounded border-slate-300"
+                            :disabled="busy"
+                        />
+                        Fuwa Fuwa PDP (images + description)
+                    </label>
+
+                    <label class="flex items-center gap-2 text-sm text-slate-800">
+                        <input
                             v-model="imageSources.plamod"
                             type="checkbox"
                             class="h-4 w-4 rounded border-slate-300"
@@ -279,7 +291,7 @@ function onConfirm(): void {
                         Tip: open a product’s
                         <span class="font-semibold text-slate-700">Info</span> drawer to compare
                         images by source (Bandai/HLJ/GundamPlanet/Newtype/GundamHangar/Argama/Cool
-                        Dragon/Plamod).
+                        Dragon/Fuwa Fuwa/Plamod).
                     </div>
                 </div>
 

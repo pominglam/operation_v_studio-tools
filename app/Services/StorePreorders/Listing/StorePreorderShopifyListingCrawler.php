@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\StorePreorders\Listing;
 
-use App\Services\PriceResearch\Http\ExternalHtmlClient;
 use App\Services\StorePreorders\Exceptions\StorePreorderListingCrawlException;
-use Illuminate\Http\Client\ConnectionException;
-use Throwable;
+use Illuminate\Support\Facades\Log;
+use Symfony\Component\Process\Process;
 
 final class StorePreorderShopifyListingCrawler implements StorePreorderListingCrawler
 {
@@ -16,9 +15,12 @@ final class StorePreorderShopifyListingCrawler implements StorePreorderListingCr
         'fuwafuwaland.ca',
     ];
 
+    /**
+     * @param  (callable(string): array{status: int, body: string})|null  $productJsFetcher
+     */
     public function __construct(
-        private readonly ExternalHtmlClient $http,
         private readonly StorePreorderListingEtaParser $etas,
+        private readonly mixed $productJsFetcher = null,
     ) {}
 
     /**
@@ -38,27 +40,94 @@ final class StorePreorderShopifyListingCrawler implements StorePreorderListingCr
     {
         $jsUrl = $this->productJsUrl($url);
         $host = StorePreorderListingCrawlerRegistry::hostFromUrl($url);
+        $startedAt = microtime(true);
+
         try {
-            $response = $this->http->get(
-                $jsUrl,
-                ['Accept' => 'application/json, text/javascript, */*'],
-                siteKey: 'store_preorder_listing_'.$host,
-            );
-        } catch (ConnectionException|Throwable $exception) {
+            $fetched = $this->fetchProductJs($jsUrl);
+            for ($attempt = 1; $attempt <= 2 && $fetched['status'] === 429; $attempt++) {
+                sleep(min(2 ** ($attempt - 1), 4));
+                $fetched = $this->fetchProductJs($jsUrl);
+            }
+        } catch (\Throwable $exception) {
+            Log::channel('external_api')->error('store_preorder_shopify_crawl_error', [
+                'url' => $jsUrl,
+                'host' => $host,
+                'error' => $exception->getMessage(),
+                'duration_ms' => (int) round((microtime(true) - $startedAt) * 1000),
+            ]);
             throw StorePreorderListingCrawlException::failed(
                 'Could not fetch the product page: '.$exception->getMessage(),
                 $host,
             );
         }
 
-        if (! $response->successful()) {
-            throw StorePreorderListingCrawlException::failed(
-                'Product page returned HTTP '.$response->status().'.',
-                $host,
-            );
+        Log::channel('external_api')->info('store_preorder_shopify_crawl', [
+            'url' => $jsUrl,
+            'host' => $host,
+            'status' => $fetched['status'],
+            'duration_ms' => (int) round((microtime(true) - $startedAt) * 1000),
+        ]);
+
+        if ($fetched['status'] < 200 || $fetched['status'] >= 300) {
+            $status = $fetched['status'];
+            $message = $status === 429
+                ? 'The store rate-limited the crawl (HTTP 429). Wait a minute and try Crawl again.'
+                : 'Product page returned HTTP '.$status.'.';
+            throw StorePreorderListingCrawlException::failed($message, $host);
         }
 
-        return $this->fromJson($url, $host, $response->json());
+        $json = json_decode($fetched['body'], true);
+
+        return $this->fromJson($url, $host, $json);
+    }
+
+    /**
+     * Use CLI curl (not PHP libcurl): Cloudflare often rate-limits PHP's TLS
+     * fingerprint while system curl still succeeds for the same origin.
+     *
+     * @return array{status: int, body: string}
+     */
+    /**
+     * @return array{status: int, body: string}
+     */
+    private function fetchProductJs(string $jsUrl): array
+    {
+        if (is_callable($this->productJsFetcher)) {
+            /** @var array{status: int, body: string} $fetched */
+            $fetched = ($this->productJsFetcher)($jsUrl);
+
+            return $fetched;
+        }
+
+        // Bare curl UA: Cloudflare often 429s browser-like UAs from this host while
+        // default curl still returns 200 for the same Shopify .js endpoint.
+        $process = new Process([
+            'curl',
+            '-sS',
+            '-L',
+            '-m',
+            '15',
+            '-H',
+            'Accept: application/json',
+            '-w',
+            "\n__HTTP_STATUS__:%{http_code}",
+            $jsUrl,
+        ]);
+        $process->setTimeout(20);
+        $process->run();
+
+        if (! $process->isSuccessful()) {
+            throw new \RuntimeException(trim($process->getErrorOutput().' '.$process->getOutput()) ?: 'curl failed');
+        }
+
+        $output = $process->getOutput();
+        if (! preg_match('/\n__HTTP_STATUS__:(\d+)\s*$/', $output, $matches)) {
+            throw new \RuntimeException('curl response missing status.');
+        }
+        $status = (int) $matches[1];
+        $body = (string) preg_replace('/\n__HTTP_STATUS__:\d+\s*$/', '', $output);
+
+        return ['status' => $status, 'body' => $body];
     }
 
     private function productJsUrl(string $url): string

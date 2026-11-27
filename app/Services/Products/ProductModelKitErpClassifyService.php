@@ -223,6 +223,7 @@ final class ProductModelKitErpClassifyService
     {
         return match (mb_strtoupper(trim((string) $type))) {
             'HGUC' => 'HGUC',
+            'HGTB' => 'HGTB',
             'HGCE' => 'HGCE',
             'HGAC' => 'HGAC',
             'HGAW' => 'HGAW',

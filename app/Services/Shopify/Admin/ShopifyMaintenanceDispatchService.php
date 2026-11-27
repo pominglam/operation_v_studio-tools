@@ -6,6 +6,7 @@ namespace App\Services\Shopify\Admin;
 
 use App\Jobs\Shopify\PullShopifyInventoryToProductsJob;
 use App\Jobs\Shopify\RebuildProductDemandRollupsJob;
+use App\Jobs\Shopify\RunShopifyMediaHealthCatalogScanJob;
 use App\Jobs\Shopify\ShopifyOrderHistoricalBackfillJob;
 use App\Models\Shopify\ShopifySyncLog;
 use App\Services\Shopify\Admin\Auth\ShopifyOrderAccessScopeGuard;
@@ -39,6 +40,14 @@ final class ShopifyMaintenanceDispatchService
     {
         $log = $this->logger->queue(ShopifyOpsStatusService::SYNC_KEY_INVENTORY_PULL);
         PullShopifyInventoryToProductsJob::dispatch($log->id);
+
+        return $log;
+    }
+
+    public function queueMediaHealthCatalogScan(): ShopifySyncLog
+    {
+        $log = $this->logger->queue(ShopifyOpsStatusService::SYNC_KEY_MEDIA_HEALTH_CATALOG);
+        RunShopifyMediaHealthCatalogScanJob::dispatch($log->id);
 
         return $log;
     }

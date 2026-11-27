@@ -43,16 +43,21 @@ Google & YouTube imports **Shopify standard delivery / carrier rates**, not prom
 | Under **$200** | **$15 CAD** flat |
 | **$200+** | **Free** (automatic; no code) |
 
-Canonical customer-facing copy: `/pages/pickup-and-shipping` (updated 2026-10-10).
+Canonical customer-facing copy: `/pages/pickup-and-shipping` (updated 2026-11-18: $100+ free shipping automatic, no code).
 
-### Promotional code (not base MC rate)
+### Limited-time $100+ automatic promo (when active)
 
-**FREESHIPPING100** is a **free-shipping discount code** layered on the standard policy:
+When the **automatic $100+** free-shipping promotion is live, Merchant Center Canada shipping should temporarily show:
 
-- Subtotal **under $100** — code does not apply.
-- **$100–$199.99** — free shipping **with code** at checkout.
-- **$200+** — already free automatically; code unnecessary.
+| Merchandise subtotal | MC shipping |
+| --- | --- |
+| Under **$100** | **$15 CAD** |
+| **$100+** | **FREE** |
 
-**Do not** represent FREESHIPPING100 as the base Merchant Center shipping rate. MC should show the **standard** $15 / $200+ free tiers that customers can obtain without a code at $200+, and with $15 under $200. Post-connect: confirm MC displayed shipping matches Shopify imported settings (not the promo bar alone).
+Rollback when promo ends: **under $200 → $15**, **$200+ → FREE** (see `docs/planning/automatic-100-shipping-promo-cutover.md`).
+
+**FREESHIPPING100** (manual code) is **deprecated** when automatic promo is active — do not advertise the code on storefront.
+
+**Do not** change product feed, Ads, or Found by Google for promo cutover.
 
 OPV checkout uses **OctoZip / carrier tier rates** (see `/pages/pickup-and-shipping`). Shopify variant weights in mirror are often **0** because ERP pushes do not set weight. Confirm displayed shipping in MC after connect; do **not** mass-edit weights in this checkpoint.

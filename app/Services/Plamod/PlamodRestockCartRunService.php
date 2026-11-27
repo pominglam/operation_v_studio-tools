@@ -9,7 +9,8 @@ use App\Services\Products\Http\PlamodScraper;
 
 final class PlamodRestockCartRunService
 {
-    public const string QUEUE = 'plamod_sync';
+    /** Dedicated lane so long in-stock/preorder exports on plamod_sync cannot starve cart runs. */
+    public const string QUEUE = 'plamod_cart';
 
     public function __construct(
         private readonly PlamodRestockCartLineBuilder $lines,

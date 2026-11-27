@@ -10,7 +10,7 @@
 ## Vue root layout
 
 - **Background:** `employeeInventoryScanNotFoundBg` reactive flag can force **full-page red background** during employee scanning when last scan resolves to an “unknown barcode” issue row (paired with **`AppNav`** red header).
-- **Nav:** **`AppNav`** is rendered above page content except on standalone chrome routes (`/purchase-orders/:id/beta`). It stays pinned (`sticky top-0`) while the page scrolls and sets `--app-nav-height` for grids that pin column headers below it.
+- **Nav:** **`AppNav`** is rendered above page content except on standalone chrome routes (`/purchase-orders/:id/beta`, `/purchase-orders/:id/preorder-pick-list`). It stays pinned (`sticky top-0`) while the page scrolls and sets `--app-nav-height` for grids that pin column headers below it.
 - **Content width:**
   - **Default:** `main` is `max-w-screen-2xl` with horizontal padding (`px-4 py-6`).
   - **Pricing / price research:** `route.path.startsWith('/price-research')` → **`max-w-none`** so the competitor table can use full viewport width.
@@ -44,5 +44,6 @@ When `currentAccessRole() !== 'employee'`, **`ADMIN_NAV_ENTRIES`** in `resources
 
 - **`/price-research/reports`** and **`/price-research/runs/:id/logs`** — linked from the Pricing page UI.
 - **`/purchase-orders/:id/beta`** — opt-in PO workspace; hides `AppNav` and uses its own masthead. Classic `/purchase-orders/:id` stays the default.
+- **`/purchase-orders/:id/preorder-pick-list`** — printable store-preorder put-aside list; hides `AppNav` for clean browser print.
 
 **System** dropdown also lists **`/sync-progress`** and **`/shopify/webhooks`** (still reachable from Maintenance cards and in-page links).

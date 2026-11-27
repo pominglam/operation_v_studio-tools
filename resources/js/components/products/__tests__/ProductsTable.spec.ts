@@ -128,6 +128,13 @@ describe('ProductsTable', () => {
                 onRefresh: async () => undefined,
                 onBulkDelete: async () => 0,
                 onBulkArchive: async () => 0,
+                onBulkPlamodStockWatch: async () => ({
+                    created: 0,
+                    skipped_duplicates: [],
+                    skipped_watch_off: [],
+                    skipped_not_plamod: 0,
+                    skipped_missing_sku: 0,
+                }),
                 onBulkUpdate: async () => 0,
                 onBulkRenamePlamodAssets: async () => ({ queued: 0, batchId: '' }),
                 onBulkExportSelected: async () => undefined,

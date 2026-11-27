@@ -2,9 +2,25 @@
 
 **Page:** `resources/js/pages/MaintenancePage.vue` (~1400 LOC — treat sections as isolated “cards”).
 
+**Storefront search resolver** (Maintenance card): pick **legacy v2** / **taxonomy v3** / **shopify_native**; **Compare regression** (`POST /api/v1/maintenance/storefront-search-resolver/compare`); **Apply to storefront** runs full alias + lexicon + `ovs-search-runtime-config.js` publish. Persisted in maintenance notes key `storefront_search_resolver`. Spec: [storefront-search-algorithm-v3.md](../../requirements/storefront-search-algorithm-v3.md).
+
 **Shared UI:** **`ConfirmDialog`** gates each destructive/long-running mutation.
 
 Persisted prefs key: **`page_state:maintenance`** hydrating multi-select **`selectedTypes` / `selectedVendors` / site keys / recrawl status toggles**.
+
+---
+
+## Scheduled tasks (cron)
+
+Read-only table at the top of **`/maintenance`**: every Laravel scheduler entry from **`routes/console.php`**, plus **host-orchestrated DB backup** when **`DB_BACKUP_HOST_ORCHESTRATOR=true`**.
+
+| Action | Endpoint |
+| --- | --- |
+| List frequency, on/off, last/next run | **`GET /api/v1/maintenance/scheduled-tasks`** |
+
+**On/off:** `enabled` reflects config gates (e.g. **`SHOPIFY_MEDIA_HEALTH_HOURLY_ENABLED`**, **`DB_BACKUP_SCHEDULE_ENABLED`** / host orchestrator). **Last run** is recorded on each **`ScheduledTaskFinished`** / **`ScheduledTaskFailed`** event (cache); older runs may backfill from logs or sync/backup rows where implemented.
+
+**Refresh** reloads the table; timezone is **`America/Toronto`** (scheduler container).
 
 ---
 
@@ -35,18 +51,34 @@ Purpose: coarse throttle for scripted crawlers honoring ops safety (see **`Exter
 
 **Scheduler:** Docker service **`scheduler`** runs `schedule:work`; every minute checks whether order reconcile is due (interval from settings). Inventory pull runs daily at **03:15** America/Toronto (`shopify:inventory-pull-to-products`, before the MK index rebuild at 03:45) and skips if a pull is already queued or running. **Queue** worker processes Shopify jobs on **`default`**.
 
+### Shopify product media health (failed image processing)
+
+When bulk PO push succeeds but Shopify async image fetches fail (e.g. tunnel **429**), Admin shows **Media processing failed**.
+
+| Command | Purpose |
+| --- | --- |
+| **`shopify:media-repair-from-logs`** | **Hourly** (scheduler): tail recent `laravel.log` / `shopify.log` for media push failures → queue up to **`SHOPIFY_MEDIA_HEALTH_HOURLY_REPAIR_CAP`** images-only repushes (default **25**). |
+| **`shopify:media-health-daily`** | **Daily** at **`SHOPIFY_MEDIA_HEALTH_DAILY_TIME`** (default **04:30** America/Toronto): full-catalog GraphQL media count vs ERP Shopify-enabled images; when `ready < expected` (or failed media), queue **images-only replace** up to **`SHOPIFY_MEDIA_HEALTH_DAILY_REPAIR_CAP`** (default **100**), respecting repair cooldown. Logs `sku / expected / ready` on the `shopify` channel. |
+| **`shopify:media-health-check --full-catalog`** | Manual audit: GraphQL media status for every ERP product with a handle + Shopify-enabled images (~**7 min** for ~1.3k SKUs). |
+| **`shopify:media-health-check --full-catalog --repair --ignore-cooldown`** | Audit + queue **images-only** repair for all flagged SKUs (uncapped / ignore cooldown; shows on Sync Progress as **`push_selected_products_shopify`**). |
+| **Maintenance UI** | **Run media health full catalog scan** (Shopify sync & demand card) → **`POST /api/v1/shopify/media-health/catalog-scan`** queues **`RunShopifyMediaHealthCatalogScanJob`** (~7 min GraphQL scan, then images-only repairs with no daily cap / ignore cooldown). Status row **Media health full catalog scan** in the sync status table; repair batch on **Sync Progress**. |
+
+Env: **`SHOPIFY_MEDIA_HEALTH_*`** in `.env.example` (`HOURLY_ENABLED`, `DAILY_ENABLED`, `DAILY_TIME`, caps, cooldown). Repairs use the **`shopify`** queue (same as **`PushSelectedProductToShopifyJob`**). Tunnel must be up for image fetches to succeed. Only SKUs with **ERP Shopify-enabled images** are candidates (products with zero ERP images are skipped).
+
 ---
 
 ## Model kit storefront index cache
 
-ERP rebuilds one compact JSON catalog and upserts it into the Shopify theme snippet `snippets/ovs-model-kit-index-cache.liquid` (live Rise + AI Dev by default). Collection pages embed `#ovs-mk-index-cache`; theme JS hydrates the full MK index from that file and synthesizes filter cards so the next visitor does not wait on sequential Shopify section fetches.
+ERP rebuilds one compact JSON catalog and upserts it into the Shopify theme snippet `snippets/ovs-model-kit-index-cache.liquid` (live Rise + AI Dev by default). Collection pages embed `#ovs-mk-index-cache`; theme JS hydrates the full MK index from that file and synthesizes filter cards so the next visitor does not wait on sequential Shopify section fetches. Rebuild resolves card images from Shopify mirror `payload_json.featuredImage` (and Admin GraphQL backfill when the mirror is skinny), then stores CDN-relative filenames under a shared `b` base so the snippet stays under Shopify’s 256 KB Liquid limit.
+
+**Image health loop (cron + poke job):** after each write, ERP checks image coverage. If the index is empty, mostly blank, or still missing images that the Shopify mirror already has, it rebuilds again (fix). Stops at **`SHOPIFY_MK_INDEX_HEALTH_MAX_ATTEMPTS`** (default **5**). If still unhealthy after that, emails **System admin alerts** (`/maintenance` → `system.admin_notify_emails`) and the command/job fails. Tiny residues where Shopify itself has no featured image are treated as OK (unfixable).
 
 Compact purchase flags per row: **`a`** = ERP sellable (in stock), **`pc`** = store preorder actually closed (status or past close date), **`op`** = open store preorder. Open preorders with 0 ERP qty stay `pc=0` / `op=1` so filtered hubs do not treat them as date-closed. Synthesized filter cards still render Dawn listing CTAs from those flags (**Add to cart** / **Sold out** / **Pre-order** / **Preorder full** / **Preorder closed**) after hydrating the Shopify variant id from `/products/{handle}.js`. Homepage featured / latest-arrival cards do **not** show those buttons (see [listing CTAs](../../requirements/model-kit-collection-filters.md#listing-ctas)).
 
 | Trigger                                         | Behavior                                                                                                                                                                                                                                                                                                                                                           |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Successful Shopify **model-kit** product upsert | After ERP is already on Shopify, marks the cache dirty and queues **`RebuildModelKitStorefrontIndexJob`** (unique on the `shopify` queue, 8s delay). The job **recreates the whole file**, not a per-SKU patch. Bursts coalesce. T&S / other department upserts do not poke. ERP-only saves do not poke — the storefront would still show the old Shopify product. |
-| Nightly                                         | Inventory pull at 03:15 (`shopify:inventory-pull-to-products`), then **`php artisan storefront:model-kit-index-rebuild`** at 03:45 America/Toronto.                                                                                                                                                                                                                |
+| Successful Shopify **model-kit** product upsert | After ERP is already on Shopify, marks the cache dirty and queues **`RebuildModelKitStorefrontIndexJob`** (unique on the `shopify` queue, 8s delay). The job **recreates the whole file**, not a per-SKU patch, then runs the image health loop. Bursts coalesce. T&S / other department upserts do not poke. ERP-only saves do not poke — the storefront would still show the old Shopify product. |
+| Nightly                                         | Inventory pull at 03:15 (`shopify:inventory-pull-to-products`), then **`php artisan storefront:model-kit-index-rebuild`** at 03:45 America/Toronto (rebuild + image health loop, max 5 attempts, email on exhaust).                                                                                                                                              |
 | Manual                                          | Same artisan command.                                                                                                                                                                                                                                                                                                                                              |
 
 Disable in tests via `SHOPIFY_MK_INDEX_REBUILD_ENABLED=false`. Theme git keeps an empty stub; do not overwrite the live generated file with the stub.
@@ -89,6 +121,32 @@ Panels:
 **Start / Refresh tunnel** respects `canStartExternalAccessTunnel` computed guard (won’t spam if lacking configured password—even if weird states arise).
 
 📎 Aligns behaviorally with **employee/admin role gating** outlined in **`shared/roles-and-access.md`**.
+
+---
+
+## System admin alerts
+
+Admin-only emails for ERP system issues (Plamod stock watch check timeouts/exceptions, and future system alerts). Defaults to `poming.lam@gmail.com` when unset.
+
+| Action | Endpoint |
+| --- | --- |
+| Load | **`GET /api/v1/maintenance/system-admin-notify`** |
+| Save | **`PUT /api/v1/maintenance/system-admin-notify`** `{ notify_emails_text }` |
+
+Runtime key: `system.admin_notify_emails` (JSON array). Separate from Plamod in-stock / Future Arrivals alert recipients.
+
+---
+
+## Table reservation alerts
+
+Email when an Event RSVP table reservation is created or cancelled. Card sits beside Plamod stock watch alerts on Maintenance.
+
+| Action | Endpoint |
+| --- | --- |
+| Load | **`GET /api/v1/maintenance/event-rsvp-reservation-alerts`** |
+| Save | **`PUT /api/v1/maintenance/event-rsvp-reservation-alerts`** `{ enabled, notify_emails_text }` |
+
+See [event-rsvp.md](event-rsvp.md).
 
 ---
 
@@ -178,7 +236,7 @@ Operational constraints (mysqldump/mysql binaries) enumerated in **`docs/require
 **Scheduled automation** (scheduler container, `America/Toronto`):
 
 - Daily **`db:backup`** — `created_by=system`, description `Scheduled daily backup`
-- Weekly **`db:backup:purge`** — retention: all backups last 14 days, one per ISO week for 180 days, minimum 5 kept
+- Weekly **`db:backup:purge`** — retention: backups last **3 days** (newest per day when dedupe on), minimum **3** kept
 - Daily **`store-preorders:close-expired`** — 00:15; close open store preorders whose closing date is before today (same close path as the UI, Shopify qty 0 first)
 - Daily **`store-preorders:refresh-missing-photos`** — 07:00; attach real Plamod photos for open and closed offers (rejects “No image” placeholders), Shopify-push or clear fake media, recrawl Plamod PDP when a real pick-list shot is also missing
 - Daily **`plamod:instock-sync`** — 05:00; queue the same PLAMOD in-stock restock refresh as **Refresh from PLAMOD** (skips if a refresh is already running)
@@ -186,14 +244,6 @@ Operational constraints (mysqldump/mysql binaries) enumerated in **`docs/require
 - **Off-site push** — daily ~04:00 to consolidation droplet (`local-llm` scripts; see `pricing-tool-offsite-backup.md`)
 - Env: `DB_BACKUP_SCHEDULE_*`, `DB_BACKUP_RETENTION_*` (see `.env.example`)
 - Preview purge: `php artisan db:backup:purge --dry-run`
-
----
-
-## Flush products table
-
-**Confirm dialog** warns **Deletes ALL products** → issues **`DELETE /api/v1/products`** routed to **`ProductMaintenanceController`** → **`flushAll()`** catastrophic wipe for greenfield resets.
-
-⚠ Extremely dangerous—coordinate backups first.
 
 ---
 

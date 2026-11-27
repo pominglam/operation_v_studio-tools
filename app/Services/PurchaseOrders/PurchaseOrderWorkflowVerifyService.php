@@ -67,6 +67,7 @@ final class PurchaseOrderWorkflowVerifyService
         if (in_array($key, [
             'select_and_arrange_product_images',
             'set_selling_price',
+            'check_received_quantity',
             'import_product_available_quantity',
             'update_product_available_with_shopify_current_inventory_quantity',
         ], true)) {

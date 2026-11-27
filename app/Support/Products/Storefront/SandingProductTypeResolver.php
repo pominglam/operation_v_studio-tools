@@ -40,7 +40,7 @@ final class SandingProductTypeResolver
             return 'sheet';
         }
 
-        if (str_contains($description, 'polishing file')) {
+        if (str_contains($description, 'polishing file') || str_contains($description, 'sanding blade')) {
             return 'glass-file';
         }
 
@@ -69,7 +69,7 @@ final class SandingProductTypeResolver
     private function isStickSku(string $sku): bool
     {
         return preg_match('/^MS-E/', $sku) === 1
-            || preg_match('/^GH-KS3-/', $sku) === 1;
+            || preg_match('/^GH-KS/', $sku) === 1;
     }
 
     private function isSpongeSku(string $sku): bool

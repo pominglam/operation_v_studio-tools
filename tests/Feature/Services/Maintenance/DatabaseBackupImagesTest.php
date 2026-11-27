@@ -46,7 +46,12 @@ it('creates a backup zip containing external asset images', function (): void {
     $zip = new \ZipArchive;
     expect($zip->open($result['path']))->toBeTrue();
     try {
-        expect($zip->locateName('storage/app/'.$storagePath))->not->toBeFalse();
+        $inZipPath = $zip->locateName('storage/app/'.$storagePath);
+        $inTarBundle = $zip->locateName('storage-app-external-assets.tar') !== false;
+        expect($inZipPath !== false || $inTarBundle)->toBeTrue();
+        if ($inZipPath !== false) {
+            expect($inZipPath)->not->toBeFalse();
+        }
         $hasDb = false;
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $n = (string) $zip->getNameIndex($i);

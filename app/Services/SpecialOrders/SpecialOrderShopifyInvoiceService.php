@@ -7,11 +7,9 @@ namespace App\Services\SpecialOrders;
 use App\DAL\SpecialOrders\SpecialOrderRepository;
 use App\Models\SpecialOrder;
 use App\Services\Shopify\Admin\Orders\ShopifyDraftOrderWriter;
-use App\Support\SpecialOrders\SpecialOrderContactMedia;
 use App\Support\SpecialOrders\SpecialOrderCustomerPricing;
 use App\Support\SpecialOrders\SpecialOrderQuantity;
 use App\Support\SpecialOrders\SpecialOrderShopifyInvoiceLineTitle;
-use App\Support\SpecialOrders\SpecialOrderShopifyInvoiceNote;
 use Illuminate\Support\Carbon;
 
 final class SpecialOrderShopifyInvoiceService
@@ -31,29 +29,15 @@ final class SpecialOrderShopifyInvoiceService
         $this->assertCanCreateDepositInvoice($order);
 
         $amounts = $this->resolveAmounts($order);
-        $baseTitle = $this->normalizeLineTitle($lineTitle, $order);
-        $title = SpecialOrderShopifyInvoiceLineTitle::forDeposit($baseTitle);
+        // Opaque Shopify title: never send the real product name on deposit invoices.
+        $title = SpecialOrderShopifyInvoiceLineTitle::forDeposit($lineTitle);
 
         $draft = $this->draftOrders->createCustomLineDraftOrder(
             customerGid: $customerGid,
             lineTitle: $title,
             amountCad: $amounts['deposit'],
-            note: SpecialOrderShopifyInvoiceNote::forDeposit(
-                $order->uuid,
-                $amounts['total'],
-                $amounts['deposit'],
-                $amounts['balance'],
-                SpecialOrderContactMedia::label((string) $order->customer_contact_media),
-                (string) $order->customer_contact_value,
-                null,
-            ),
-            customAttributes: [
-                ['key' => 'erp_order_uuid', 'value' => $order->uuid],
-                ['key' => 'invoice_kind', 'value' => 'deposit'],
-                ['key' => 'quoted_total_cad', 'value' => $amounts['total']],
-                ['key' => 'balance_due_cad', 'value' => $amounts['balance']],
-            ],
-            tag: 'special-deposit',
+            note: '',
+            customAttributes: [],
             sendInvoice: $sendInvoice,
         );
 
@@ -90,21 +74,8 @@ final class SpecialOrderShopifyInvoiceService
             customerGid: $customer,
             lineTitle: $title,
             amountCad: $amounts['balance'],
-            note: SpecialOrderShopifyInvoiceNote::forBalance(
-                $order->uuid,
-                $amounts['total'],
-                $amounts['deposit'],
-                $amounts['balance'],
-                $order->shopify_deposit_draft_order_name,
-            ),
-            customAttributes: [
-                ['key' => 'erp_order_uuid', 'value' => $order->uuid],
-                ['key' => 'invoice_kind', 'value' => 'balance'],
-                ['key' => 'quoted_total_cad', 'value' => $amounts['total']],
-                ['key' => 'deposit_paid_cad', 'value' => $amounts['deposit']],
-                ['key' => 'deposit_draft_order_gid', 'value' => (string) $order->shopify_deposit_draft_order_gid],
-            ],
-            tag: 'special-balance',
+            note: '',
+            customAttributes: [],
             sendInvoice: $sendInvoice,
         );
 
@@ -125,6 +96,8 @@ final class SpecialOrderShopifyInvoiceService
         $order = $this->orders->findByUuidOrFail($uuid);
         $this->assertCanClearDepositInvoice($order);
 
+        $this->deleteShopifyDraftIfPresent($order->shopify_deposit_draft_order_gid);
+
         return $this->orders->update($order, [
             'shopify_deposit_draft_order_gid' => null,
             'shopify_deposit_draft_order_legacy_id' => null,
@@ -138,6 +111,8 @@ final class SpecialOrderShopifyInvoiceService
     {
         $order = $this->orders->findByUuidOrFail($uuid);
         $this->assertCanClearBalanceInvoice($order);
+
+        $this->deleteShopifyDraftIfPresent($order->shopify_balance_draft_order_gid);
 
         return $this->orders->update($order, [
             'shopify_balance_draft_order_gid' => null,
@@ -285,5 +260,14 @@ final class SpecialOrderShopifyInvoiceService
         }
 
         throw new \InvalidArgumentException('Line title or product name is required.');
+    }
+
+    private function deleteShopifyDraftIfPresent(?string $draftOrderGid): void
+    {
+        if (! is_string($draftOrderGid) || trim($draftOrderGid) === '') {
+            return;
+        }
+
+        $this->draftOrders->delete($draftOrderGid);
     }
 }

@@ -12,11 +12,13 @@ final class ModelKitStorefrontIndexPurchaseState
      */
     public static function from(array $preorder, int $sellable): array
     {
-        $closed = $preorder['closed'];
-        $open = $preorder['offer'] && ! $closed;
+        $offer = $preorder['offer'];
+        $closed = $offer && $preorder['closed'];
+        $open = $offer && ! $closed;
 
         return [
             'available' => $sellable > 0,
+            // Graduated kits omit the offer (eligibility); never emit Preorder closed from a bare closed flag.
             'preorderClosed' => $closed,
             'openPreorder' => $open,
         ];

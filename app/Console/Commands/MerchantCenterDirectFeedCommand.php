@@ -13,7 +13,7 @@ final class MerchantCenterDirectFeedCommand extends Command
                             {--dry-run : Validate and report without writing}
                             {--write : Regenerate feed and write atomically to disk}';
 
-    protected $description = 'Generate the approved 100-SKU Google Merchant Center direct product feed (XML)';
+    protected $description = 'Generate the Google Merchant Center direct product feed (initial batch + eligible model kits when enabled)';
 
     public function handle(MerchantCenterDirectFeedService $service): int
     {
@@ -33,11 +33,12 @@ final class MerchantCenterDirectFeedCommand extends Command
         $report = $service->generateReport($write);
 
         $this->table(['Metric', 'Value'], [
-            ['Approved batch IDs', $report['approved_ids'] ?? 0],
+            ['Membership rows', $report['approved_ids'] ?? 0],
             ['Records generated', $report['records_generated'] ?? 0],
             ['Duplicate g:id', $report['duplicate_ids'] ?? 0],
             ['In stock', $report['availability']['in_stock'] ?? 0],
             ['Out of stock', $report['availability']['out_of_stock'] ?? 0],
+            ['Feed image resize cases', $report['image_resize_cases'] ?? 0],
             ['Valid XML', ($report['xml_valid'] ?? false) ? 'yes' : 'no'],
             ['Written', ($report['written'] ?? false) ? 'yes' : 'no'],
             ['Public URL', $report['public_url'] ?? ''],
@@ -47,8 +48,9 @@ final class MerchantCenterDirectFeedCommand extends Command
             $this->warn(($error['sku'] ?? '?').': '.($error['reason'] ?? 'error'));
         }
 
-        $ok = ($report['approved_ids'] ?? 0) === 100
-            && ($report['records_generated'] ?? 0) === 100
+        $expected = (int) ($report['approved_ids'] ?? 0);
+        $ok = $expected > 0
+            && ($report['records_generated'] ?? 0) === $expected
             && ($report['duplicate_ids'] ?? 1) === 0
             && ($report['errors'] ?? []) === []
             && ($report['xml_valid'] ?? false);

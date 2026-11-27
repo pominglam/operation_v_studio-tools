@@ -101,7 +101,7 @@ Provision: `php artisan products:model-kit-shelf-collections`
 | Series → IBO | `gundam-iron-blooded-orphans` | Gundam Iron-Blooded Orphans | `mk:series:iron_blooded_orphans` |
 | Series → Mercury | `gundam-witch-from-mercury` | Gundam The Witch from Mercury | OR series witch / gquuuuuux |
 | Series → Reconguista | `gundam-reconguista-in-g` | Gundam Reconguista in G | `mk:series:gundam_reconguista_in_g` |
-| Series → Gundam X | `gundam-x` | After War Gundam X | `mk:series:gundam_x` |
+| Series → Gundam X | `gundam-x` | After War Gundam X | `mk:series:gundam_x` **OR** `mk:series:after_war_gundam_x` (legacy tag) |
 | Series → Requiem | `gundam-requiem-for-vengeance` | Gundam: Requiem for Vengeance | `mk:series:gundam__requiem_for_vengeance` |
 | Patlabor | `patlabor` | Patlabor | `mk:series:patlabor` |
 | Macross Delta | `macross-delta` | Macross Delta | `mk:series:macross_delta` |
@@ -114,7 +114,7 @@ Provision: `php artisan products:model-kit-shelf-collections`
 | Doraemon | `doraemon` | Doraemon | `mk:series:doraemon` |
 | Sakura Wars | `sakura-wars` | Sakura Wars | `mk:series:sakura_wars` |
 | Linebarrels of Iron | `linebarrels-of-iron` | Linebarrels of Iron | `mk:series:linebarrels_of_iron` |
-| Other series (nav: **Others**, &lt;5 kits each) | `other-series` | Other series | OR doraemon, mazinger, getter, jeeg, patlabor, macross, votoms, sakura, linebarrels, eureka, one piece |
+| Other series (nav: **Others**, &lt;5 kits each) | `other-series` | Other series | OR doraemon, mazinger, getter, jeeg, patlabor, macross, votoms, sakura, linebarrels, eureka, one piece, **hexa_gear**, **tankhead** |
 | 30MM | `30-minutes-missions` | 30 Minutes Missions | `mk:grade:30mm` |
 | 30MM Armored Core (line filter) | `30-minutes-armored-core` | 30 Minutes Missions Armored Core | `mk:line:30mm_armored_core` |
 | 30MS | `30-minutes-sisters` | 30 Minutes Sisters | `mk:grade:30ms` |

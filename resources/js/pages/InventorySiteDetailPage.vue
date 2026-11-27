@@ -59,7 +59,7 @@ const checks = ref<InventoryCheckOption[]>([]);
 
 const applyMode = ref<'drop_off' | 'return'>('drop_off');
 const selectedCheckId = ref('');
-const syncShopify = ref(true);
+const syncShopify = ref(false);
 const applying = ref(false);
 const applyError = ref<string | null>(null);
 const applyResult = ref<ApplyResult | null>(null);

@@ -113,6 +113,11 @@ final class StorePreorderExistingProductOpenService
         /** @var ProductSellingPrice $sellingPrice */
         $sellingPrice = $product->sellingPrice;
 
+        $unitCost = $product->latest_unit_cost;
+        $poCost = $unitCost !== null && (float) $unitCost > 0
+            ? number_format((float) $unitCost, 2, '.', '')
+            : null;
+
         return [
             'product_id' => $product->id,
             'plamod_sku' => trim($product->sku),
@@ -123,6 +128,7 @@ final class StorePreorderExistingProductOpenService
             'selling_price_cad' => OpvStandardCatalogPrice::fromEnteredPrice(
                 (string) $sellingPrice->selling_price,
             ),
+            'po_cost_cad' => $poCost,
             'window_ends_on' => $settings['window_ends_on'],
             'eta_date' => $settings['eta_date'],
             'on_demand_missing_count' => 0,

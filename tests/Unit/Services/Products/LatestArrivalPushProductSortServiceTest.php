@@ -399,6 +399,40 @@ it('places Mega Size Model immediately after PG', function (): void {
     ]);
 });
 
+it('places HGTB in the lettered HG bucket (rank 4) with HGUC, not Others', function (): void {
+    $service = new LatestArrivalPushProductSortService(new ProductTypeDerivationService);
+
+    $hgtb = new Product([
+        'sku' => '5063527',
+        'type' => 'Others',
+        'description' => 'HGTB 1/144 Zaku I (Gundam Thunderbolt Ver)',
+    ]);
+    $hgtb->created_at = Carbon::parse('2026-06-01');
+    $hguc = new Product([
+        'sku' => 'HGUC-1',
+        'type' => 'HGUC',
+        'description' => 'HGUC 1/144 Sample',
+    ]);
+    $hguc->created_at = Carbon::parse('2026-05-01');
+    $pokemon = new Product([
+        'sku' => 'PKM-1',
+        'type' => 'POKEMON',
+        'description' => 'Pokemon Model Kit',
+    ]);
+    $pokemon->created_at = Carbon::parse('2026-07-01');
+
+    expect($service->typeRankForProduct($hgtb))->toBe(4);
+    expect($service->typeLabelForProduct($hgtb))->toBe('HGTB');
+
+    $sorted = $service->sortProducts([$pokemon, $hgtb, $hguc]);
+
+    expect(array_map(static fn (Product $p): string => (string) $p->sku, $sorted))->toBe([
+        '5063527',
+        'HGUC-1',
+        'PKM-1',
+    ]);
+});
+
 it('groups HGIBO together before regular HG within rank 3', function (): void {
     $service = new LatestArrivalPushProductSortService(new ProductTypeDerivationService);
 
@@ -641,5 +675,45 @@ it('places all 30MM option parts after all 30MM and Armored Core kits', function
         '5072552',
         '5072549',
         '5072557',
+    ]);
+});
+
+it('ranks bare 1/100 titles with MG and SD G Generation with SD', function (): void {
+    $service = new LatestArrivalPushProductSortService(new ProductTypeDerivationService);
+
+    $oneHundred = new Product([
+        'sku' => '5184109',
+        'type' => 'Others',
+        'grade' => 'HG',
+        'description' => '1/100 DAHGI-IRIS',
+    ]);
+    $oneHundred->created_at = Carbon::parse('2026-06-01');
+
+    $sdGen = new Product([
+        'sku' => '5064114',
+        'type' => 'SD G Generation',
+        'grade' => 'SD',
+        'description' => 'GG Z GUNDAM MS COLLECTION',
+    ]);
+    $sdGen->created_at = Carbon::parse('2026-06-01');
+
+    $mg = new Product([
+        'sku' => 'MG-REF',
+        'type' => 'MG',
+        'grade' => 'MG',
+        'description' => 'MG 1/100 Something',
+    ]);
+    $mg->created_at = Carbon::parse('2026-05-01');
+
+    expect($service->typeLabelForProduct($oneHundred))->toBe('MG')
+        ->and($service->typeRankForProduct($oneHundred))->toBe(6)
+        ->and($service->typeLabelForProduct($sdGen))->toBe('SD')
+        ->and($service->typeRankForProduct($sdGen))->toBe(2);
+
+    $sorted = $service->sortProducts([$sdGen, $oneHundred, $mg]);
+    expect(array_map(static fn (Product $p): string => (string) $p->sku, $sorted))->toBe([
+        '5184109',
+        'MG-REF',
+        '5064114',
     ]);
 });

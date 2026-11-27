@@ -148,7 +148,7 @@ final class ShopifyProductPublicationContract
     private const METAFIELD_SET_KEYS = ['ownerId', 'namespace', 'key', 'type', 'value'];
 
     /** @var list<string> */
-    private const EXACT_TAGS = ['latest arrival', 'sp:store-preorder'];
+    private const EXACT_TAGS = ['latest arrival', 'sp:store-preorder', 'pos:bandai-mk'];
 
     /**
      * @param  array<string, mixed>  $productSet

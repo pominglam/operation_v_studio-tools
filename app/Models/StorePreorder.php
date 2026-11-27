@@ -28,6 +28,8 @@ use Illuminate\Support\Str;
  * @property \Illuminate\Support\Carbon|null $on_demand_checked_on
  * @property \Illuminate\Support\Carbon $opened_at
  * @property \Illuminate\Support\Carbon|null $closed_at
+ * @property int|null $unit_qty Runtime: eligible sold units for this offer cycle (from order stats)
+ * @property int|null $order_count Runtime: eligible order count for this offer cycle
  */
 final class StorePreorder extends Model
 {
@@ -99,6 +101,10 @@ final class StorePreorder extends Model
             return 0;
         }
 
-        return max(0, (int) $this->cap_qty);
+        $sold = array_key_exists('unit_qty', $this->getAttributes())
+            ? max(0, (int) $this->getAttribute('unit_qty'))
+            : 0;
+
+        return max(0, (int) $this->cap_qty - $sold);
     }
 }

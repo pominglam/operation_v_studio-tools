@@ -15,6 +15,7 @@ final class ProductsRecrawlSources
         'gundamhangar',
         'argama',
         'cool_dragon',
+        'fuwa_fuwa',
         'plamod',
     ];
 

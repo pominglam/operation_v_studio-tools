@@ -29,6 +29,11 @@ it('normalizes approved manufacturer aliases', function (string $raw, string $ex
     'Kotobukiya' => ['KOTOBUKIYA', 'Kotobukiya'],
     'SNAA' => ['snaa', 'SNAA'],
     'Stedi' => ['STEDI', 'Stedi'],
+    '52TOYS' => ['52toys', '52TOYS'],
+    'DODOWO' => ['dodowo', 'DODOWO'],
+    'S-FIRE' => ['s-fire', 'S-FIRE'],
+    'BellFine' => ['bellfine', 'BellFine'],
+    'MOSHOWTOYS' => ['moshowtoys', 'MOSHOWTOYS'],
 ]);
 
 it('fails safely when manufacturer is missing or unapproved', function (?string $manufacturer): void {

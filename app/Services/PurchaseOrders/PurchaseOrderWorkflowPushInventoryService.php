@@ -7,6 +7,7 @@ namespace App\Services\PurchaseOrders;
 use App\DAL\Products\ProductRepository;
 use App\Exceptions\Shopify\ShopifyAdminConfigurationException;
 use App\Models\Product;
+use App\Services\Products\LatestArrivalAutoMarkPolicy;
 use App\Services\Products\LatestArrivalPushProductSortService;
 use App\Services\PurchaseOrders\Exceptions\PurchaseOrderWorkflowPushInventoryException;
 use App\Services\Shopify\Admin\Write\ShopifyInventoryLocationResolver;
@@ -31,6 +32,7 @@ final class PurchaseOrderWorkflowPushInventoryService
         private readonly ShopifyImageTunnelLeaseService $tunnelLease,
         private readonly LatestArrivalPushProductSortService $productSort,
         private readonly ShopifyLatestArrivalsCollectionReorderService $collectionReorder,
+        private readonly LatestArrivalAutoMarkPolicy $latestArrivalAutoMark,
     ) {}
 
     /**
@@ -57,6 +59,10 @@ final class PurchaseOrderWorkflowPushInventoryService
         $rows = [];
 
         foreach ($this->scope->productsForPo($purchaseOrderUuid, false) as $product) {
+            // Tools (and other excluded departments) stay off Latest Arrivals push — use Products push.
+            if (! $this->latestArrivalAutoMark->shouldAutoMarkLatestArrival($product)) {
+                continue;
+            }
             $rows[] = $this->buildProductRow($product, $locationGid);
         }
 

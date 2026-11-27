@@ -45,6 +45,7 @@ The history grid uses a capped-height scroll pane with a sticky column header.
 ### Load & download originals
 
 - Fetch **`GET /api/v1/inventory-check/{uuid}`** expanding **all line items**.
+- Summary counts: **Rows** (`items`), **Units** (sum of line **`quantity_in_store`**), Matched / Applied / Unmatched / Ambiguous.
 - **Session note** field at top of page; save with **`PATCH /api/v1/inventory-check/{uuid}`** `{ notes }`.
 - **`Download CSV`** issues browser navigation **`GET /api/v1/inventory-check/{uuid}/download`**.
 
@@ -60,9 +61,10 @@ Interactions:
 | Edit qty + product name drafts per row     | **`PATCH /api/v1/inventory-check/{uuid}/items/{lineId}`** `{ quantity, product_name }`                                                                                                                                                                                                          |
 | Resolve red “No active product found” rows | In-page **`InventoryCheckResolveProductDialog`** (**Resolve**, red) searches **`GET /api/v1/products`**, assigns with **`POST /api/v1/inventory-check/{uuid}/items/{lineId}/assign-product`** `{ product_id }`, or creates through **`POST /api/v1/products`** before assigning the new product |
 | Reassign matched / ambiguous rows          | Same dialog opened via **Reassign** (neutral) on any row while session **`workflow_state`** is not **`applied`**; backend assign endpoint replaces the linked product and refreshes row snapshots                                                                                               |
-| **Apply session** dialog                   | **`POST /api/v1/inventory-check/{uuid}/apply`** `{ apply_quantity, apply_name, apply_quantity_mode ('overwrite'\|'increment'), pull_shopify (default true), push_shopify (default true), progress_token? }` via **`InventoryCheckApplyService`**: optional Shopify pull → **`EmployeeInventoryCountService::applySessionQuantities`** → optional Shopify push (same pull/push stack as Sites). Progress after 5s: **`GET /api/v1/inventory-check/{uuid}/sync-progress/{token}`**. |
+| **Apply session** dialog                   | **`POST /api/v1/inventory-check/{uuid}/apply`** `{ apply_quantity, apply_name, apply_quantity_mode ('overwrite'\|'increment'\|'reconcile'), zero_product_ids? (UUIDs, reconcile only), pull_shopify (default true), push_shopify (default true), progress_token? }` via **`InventoryCheckApplyService`**: optional Shopify pull → (reconcile) **`InventoryCheckReconcileService::zeroSelected`** → **`EmployeeInventoryCountService::applySessionQuantities`** (reconcile uses overwrite for scanned lines) → optional Shopify push (same pull/push stack as Sites; zeroed SKUs included). Progress after 5s: **`GET /api/v1/inventory-check/{uuid}/sync-progress/{token}`**. |
+| **Reconcile preview**                      | **`GET /api/v1/inventory-check/{uuid}/reconcile-preview`** via **`InventoryCheckReconcileService::preview`**: distinct **canonical taxonomy mid-buckets** from matched non-issue lines (`InventoryReconcileTaxonomyScopeResolver`: grade families, product lines, workshop shelves, accessory kinds, departments — **not** legacy `type` / `main_type` / `brand`) → not-archived products with `available_qty > 0` in those scopes, excluding scanned products, agent-test SKUs, and **preorder-only** catalog rows (same as Products `store_preorder=exclude`: open store preorders, and closed shells never received on a PO). Response: `scopes` (labels; `types` alias), `candidates[]` (`id`, `sku`, `description`, `taxonomy_label`, `available_qty`), counts/units. |
 
-**Apply quantities** opens a dialog (Shopify pull + push checkboxes default **on**). Toolbar: **Apply quantity** default on, **Apply name** default off, overwrite vs increment.
+**Apply quantities** opens a dialog (Shopify pull + push checkboxes default **on**). Toolbar: **Apply quantity** default on, **Apply name** default off, qty mode **Overwrite** / **Increment** / **Reconcile**. Reconcile loads the preview checklist (all candidates checked by default); operator unchecks false positives before **Apply & zero selected**.
 
 Filters / search purely client-side: **applied / unmatched / ambiguous** subsets + textual search haystack assembled from row fields. Column headers (except **Actions**) sort the filtered rows in the browser. Text columns start A→Z; **Selling price**, **Qty in store**, **Available amount**, and **Difference** start high→low. Click again to reverse. Empty values stay at the bottom. The resolve dialog stays on `/inventory-check/:id`; successful assign/create refreshes the session data without clearing the page-level search/filter state.
 
@@ -130,7 +132,7 @@ Ends current ephemeral session (**`window.confirm`**) → creates fresh session 
   - Drop-off increases qty at the site and **increases** `hold_qty`; Available unchanged.
   - Return reduces qty at the site and **decreases** hold.
   - Same inventory-check UUID can be applied only once (any site).
-- **Sync Shopify** (default on): pull first (hold before this scan), apply, then **batch-push** sellable via `inventorySetQuantities`. Standalone **Sync Shopify now** → **`POST .../sync-shopify`**. Progress after 5s via **`GET .../sync-progress/{token}`**.
+- **Sync Shopify after apply** checkbox (default **off**): when checked, pull first (hold before this scan), apply, then **batch-push** sellable via `inventorySetQuantities`. Standalone **Sync Shopify now** → **`POST .../sync-shopify`** (always pushes when clicked). Progress after 5s via **`GET .../sync-progress/{token}`**.
 - Do **not** use inventory-check **Apply quantities** for site drop-offs.
 
 ---

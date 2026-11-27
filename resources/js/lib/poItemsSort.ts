@@ -21,7 +21,8 @@ export type PoItemSortKey =
     | 'qty_shipped'
     | 'qty_received'
     | 'qty_applied_to_inventory'
-    | 'qty_damaged';
+    | 'qty_damaged'
+    | 'store_preorder_unfulfilled_qty';
 
 export type PoItemSortRow = {
     sku: string;
@@ -44,6 +45,7 @@ export type PoItemSortRow = {
     qty_received: number | null;
     qty_applied_to_inventory?: number;
     qty_damaged: number;
+    store_preorder_unfulfilled_qty?: number;
 };
 
 function compareNullableNumber(a: number | null, b: number | null): number {
@@ -161,6 +163,11 @@ export function comparePoItems(
             );
         case 'qty_damaged':
             return compareNullableNumber(a.qty_damaged, b.qty_damaged);
+        case 'store_preorder_unfulfilled_qty':
+            return compareNullableNumber(
+                a.store_preorder_unfulfilled_qty ?? 0,
+                b.store_preorder_unfulfilled_qty ?? 0,
+            );
         default:
             return 0;
     }

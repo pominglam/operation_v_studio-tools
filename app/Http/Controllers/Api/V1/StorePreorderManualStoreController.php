@@ -38,7 +38,7 @@ final class StorePreorderManualStoreController extends Controller
 
     /**
      * @param  array<string, mixed>  $validated
-     * @return array{sku: string, product_name: string, description_html: string|null, selling_price: string, deposit_percent: string, cap_qty: int|null, window_ends_on: string|null, eta_date: string|null, photo_ids: list<string>}
+     * @return array{sku: string, product_name: string, description_html: string|null, selling_price: string, po_cost_cad: string|null, deposit_percent: string, cap_qty: int|null, window_ends_on: string|null, eta_date: string|null, photo_ids: list<string>}
      */
     private function payload(array $validated): array
     {
@@ -56,6 +56,9 @@ final class StorePreorderManualStoreController extends Controller
                 ? (string) $validated['description_html']
                 : null,
             'selling_price' => (string) $validated['selling_price'],
+            'po_cost_cad' => isset($validated['po_cost_cad']) && $validated['po_cost_cad'] !== ''
+                ? (string) $validated['po_cost_cad']
+                : null,
             'deposit_percent' => (string) $validated['deposit_percent'],
             'cap_qty' => isset($validated['cap_qty']) ? (int) $validated['cap_qty'] : null,
             'window_ends_on' => isset($validated['window_ends_on']) && $validated['window_ends_on'] !== ''

@@ -195,6 +195,7 @@ const descriptionCards = computed<DescriptionCard[]>(() => {
         'newtype',
         'gundamhangar',
         'gundamplanet',
+        'fuwa_fuwa',
         'plamod',
         'bandai',
         'other',

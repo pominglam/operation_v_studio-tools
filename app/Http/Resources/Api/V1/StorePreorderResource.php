@@ -35,16 +35,32 @@ final class StorePreorderResource extends JsonResource
             'already_ordered_qty' => (int) ($this->already_ordered_qty ?? 0),
             'remaining_qty' => $this->remainingCapQty(),
             'selling_price_cad' => $this->selling_price_cad,
-            'po_cost_cad' => $this->po_cost_cad,
+            'po_cost_cad' => $this->resolvedPoCostCad(),
             'deposit_amount_cad' => $this->depositAmountCad(),
             'window_ends_on' => $this->window_ends_on?->toDateString(),
             'eta_date' => $this->etaDate(),
             'opened_at' => $this->opened_at?->toIso8601String(),
             'closed_at' => $this->closed_at?->toIso8601String(),
-            'order_count' => (int) ($this->resource->getAttribute('order_count') ?? 0),
-            'unit_qty' => (int) ($this->resource->getAttribute('unit_qty') ?? 0),
             'image_url' => $this->imageUrl(),
+            ...$this->orderStatsWhenAttached(),
         ];
+    }
+
+    /**
+     * @return array{order_count?: int, unit_qty?: int}
+     */
+    private function orderStatsWhenAttached(): array
+    {
+        $attributes = $this->resource->getAttributes();
+        $payload = [];
+        if (array_key_exists('order_count', $attributes)) {
+            $payload['order_count'] = (int) $this->resource->getAttribute('order_count');
+        }
+        if (array_key_exists('unit_qty', $attributes)) {
+            $payload['unit_qty'] = (int) $this->resource->getAttribute('unit_qty');
+        }
+
+        return $payload;
     }
 
     private function imageUrl(): string
@@ -84,5 +100,23 @@ final class StorePreorderResource extends JsonResource
         }
 
         return number_format(round($selling * ($percent / 100), 2), 2, '.', '');
+    }
+
+    /**
+     * Offer PO cost when stored; otherwise product latest unit cost (existing-product opens).
+     */
+    private function resolvedPoCostCad(): ?string
+    {
+        $stored = $this->po_cost_cad;
+        if ($stored !== null && trim((string) $stored) !== '' && (float) $stored > 0) {
+            return number_format((float) $stored, 2, '.', '');
+        }
+
+        $unit = $this->product?->latest_unit_cost;
+        if ($unit === null || (float) $unit <= 0) {
+            return null;
+        }
+
+        return number_format((float) $unit, 2, '.', '');
     }
 }

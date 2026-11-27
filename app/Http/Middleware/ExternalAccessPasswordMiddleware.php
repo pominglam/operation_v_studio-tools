@@ -6,7 +6,9 @@ namespace App\Http\Middleware;
 
 use App\Services\Maintenance\ExternalAccessAuthService;
 use App\Services\Maintenance\ExternalAccessSettingsService;
+use App\Support\EventRsvp\EventRsvpStorefrontGate;
 use App\Support\MerchantCenter\MerchantCenterDirectFeedPublicPath;
+use App\Support\Storefront\StorefrontSearchTelemetryGate;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -32,6 +34,14 @@ final class ExternalAccessPasswordMiddleware
         }
 
         if ($this->isMerchantCenterDirectFeedPath($request)) {
+            return $next($request);
+        }
+
+        if (StorefrontSearchTelemetryGate::matchesRequest($request)) {
+            return $next($request);
+        }
+
+        if (EventRsvpStorefrontGate::matchesRequest($request)) {
             return $next($request);
         }
 

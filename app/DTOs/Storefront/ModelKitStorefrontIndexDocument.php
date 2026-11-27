@@ -12,20 +12,26 @@ final class ModelKitStorefrontIndexDocument
     public function __construct(
         public readonly string $generatedAt,
         public readonly array $products,
+        public readonly string $imageCdnBase = '',
     ) {}
 
     /**
-     * @return array{v: int, t: string, p: array<int, array<string, mixed>>}
+     * @return array{v: int, t: string, b?: string, p: array<int, array<string, mixed>>}
      */
     public function toCompactArray(): array
     {
-        return [
-            'v' => 1,
+        $payload = [
+            'v' => 2,
             't' => $this->generatedAt,
             'p' => array_map(
-                static fn (ModelKitStorefrontIndexRow $row): array => $row->toCompactArray(),
+                fn (ModelKitStorefrontIndexRow $row): array => $row->toCompactArray($this->imageCdnBase),
                 $this->products,
             ),
         ];
+        if ($this->imageCdnBase !== '') {
+            $payload['b'] = $this->imageCdnBase;
+        }
+
+        return $payload;
     }
 }

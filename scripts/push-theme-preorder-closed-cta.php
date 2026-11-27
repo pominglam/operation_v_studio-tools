@@ -24,16 +24,20 @@ if (! is_string($themeRoot) || ! is_dir($themeRoot)) {
 $files = [
     'assets/ovs-store-preorder-isolate.js',
     'assets/ovs-store-preorder-isolate.css',
+    'assets/ovs-model-kit-collection-filters.js',
+    'assets/ovs-storefront-product-token-search.js',
     'assets/product-form.js',
     'layout/theme.liquid',
     'sections/main-product.liquid',
     'sections/featured-product.liquid',
     'snippets/buy-buttons.liquid',
     'snippets/card-product.liquid',
+    'snippets/ovs-predictive-search-product-meta.liquid',
     'snippets/ovs-store-preorder-attrs.liquid',
     'snippets/ovs-store-preorder-closed.liquid',
     'snippets/ovs-store-preorder-full.liquid',
     'snippets/ovs-store-preorder-line-properties.liquid',
+    'snippets/ovs-store-preorder-pdp.liquid',
     'snippets/ovs-store-preorder-pricing.liquid',
 ];
 

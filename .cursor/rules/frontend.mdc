@@ -119,7 +119,7 @@ See **`frontend-long-running-progress.mdc`**. If a click can take **>5 seconds**
 
 ## Data grids
 
-- **Sortable columns**: Tabular data grids must support client-side or server-side sorting on every column unless the spec explicitly exempts a column (e.g. action buttons only).
+- **Sortable columns (mandatory)**: See **`spa-table-columns-sortable.mdc`**. Use `resources/js/composables/useClientTableSort.ts` and `components/ui/SortableColumnHeader.vue` for new tables.
 - **Column help**: When a column header needs explanation, include an accessible info control (icon button that opens a visible popover on click, with `aria-label`)—never a decorative ⓘ that does nothing.
 
 ## Code Quality

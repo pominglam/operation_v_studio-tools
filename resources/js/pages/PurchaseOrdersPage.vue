@@ -48,9 +48,11 @@ const DEFAULT_VENDOR_OPTIONS = [
     'Stedi',
     'Other/multi',
     'Gaahleri',
+    'Universal',
     'MSMN',
     'PM',
     'JS',
+    'Shawn',
 ] as const;
 const DEFAULT_SELECTED_STATUSES: PurchaseOrderListRow['status'][] = [
     'draft',
@@ -279,6 +281,8 @@ async function sniffVendorFromCsv(f: File): Promise<string | null> {
         if (head.includes('DSPIAE')) return 'Dspiae';
         if (head.includes('STEDI') || /\bMS-[A-Z0-9]+\b/.test(head)) return 'Stedi';
         if (head.includes('QTY FILLED') && head.includes('ORDER ID')) return 'Plamod';
+        if (head.includes('GAAHLERI') || head.includes('PROFORMA INVOICE')) return 'Gaahleri';
+        if (head.includes('DOCUMENT NO.') && head.includes('VENDOR ITEM NO.')) return 'Universal';
         return null;
     } catch {
         return null;
@@ -386,6 +390,11 @@ function onFileChange(e: Event): void {
     const input = e.target as HTMLInputElement;
     file.value = input.files?.[0] ?? null;
     if (file.value) {
+        const name = file.value.name.toUpperCase();
+        if (name.startsWith('SINV-') && name.endsWith('.XLSX')) {
+            vendor.value = 'Universal';
+            return;
+        }
         void (async () => {
             const detected = await sniffVendorFromCsv(file.value!);
             if (detected) vendor.value = detected;
@@ -830,13 +839,30 @@ onMounted(() => {
 
             <div class="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-6 lg:items-end">
                 <div class="lg:col-span-5">
-                    <label class="text-xs font-medium text-slate-700">CSV / XLSX file</label>
+                    <label class="text-xs font-medium text-slate-700">
+                        {{
+                            vendor === 'Gaahleri'
+                                ? 'Proforma PDF or normalized .txt'
+                                : vendor === 'Universal'
+                                  ? 'Universal SINV XLSX'
+                                  : 'CSV / XLSX file'
+                        }}
+                    </label>
                     <input
                         type="file"
-                        accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                        accept=".csv,.xlsx,.pdf,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/pdf,text/plain"
                         class="mt-1 block w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm"
                         @change="onFileChange"
                     />
+                    <p
+                        v-if="vendor === 'Gaahleri'"
+                        class="mt-1 text-xs text-slate-600"
+                    >
+                        Upload the Gaahleri proforma PDF directly, or a
+                        <code class="text-[11px]">.gaahleri.txt</code> from
+                        <code class="text-[11px]">php artisan purchase-orders:gaahleri-proforma-extract your.pdf</code>
+                        if PDF parsing fails on the server.
+                    </p>
                 </div>
                 <div class="lg:col-span-1">
                     <button
@@ -852,7 +878,11 @@ onMounted(() => {
                                   ? 'Previewing…'
                                   : isPmBrokerVendor(vendor)
                                     ? 'Preview import'
-                                    : 'Import CSV'
+                                    : vendor === 'Gaahleri'
+                                      ? 'Import proforma'
+                                      : vendor === 'Universal'
+                                        ? 'Import SINV'
+                                        : 'Import CSV'
                         }}
                     </button>
                 </div>
